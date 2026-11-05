@@ -14,7 +14,7 @@ import { UpgradeModal } from './UpgradeModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { siteConfig } from '../../config/site';
 
-export function UserMenu() {
+export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
@@ -74,7 +74,12 @@ export function UserMenu() {
             <div className="w-7 h-7 rounded-lg bg-[#0D0D0C] text-[#F3F1EA] flex items-center justify-center text-xs font-mono font-bold shadow-2xs">
               {initial}
             </div>
-            <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#1F5A3A] ring-2 ring-white" />
+            <span
+              className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-white ${
+                hasAlerts ? 'bg-[#D8341B] animate-pulse' : 'bg-[#1F5A3A]'
+              }`}
+              title={hasAlerts ? 'Active drift alerts detected' : 'All systems operational'}
+            />
           </div>
 
           {/* Name & Plan Badge */}
@@ -162,10 +167,15 @@ export function UserMenu() {
                 <Link
                   to="/app/alerts"
                   onClick={() => setIsOpen(false)}
-                  className="flex items-center gap-2.5 px-3 py-2 text-xs font-mono font-medium rounded-lg text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors"
+                  className="flex items-center justify-between px-3 py-2 text-xs font-mono font-medium rounded-lg text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors"
                 >
-                  <Bell className="w-4 h-4 text-[#6B675C]" />
-                  <span>Alert Channels</span>
+                  <div className="flex items-center gap-2.5">
+                    <Bell className="w-4 h-4 text-[#6B675C]" />
+                    <span>Alert Channels</span>
+                  </div>
+                  {hasAlerts && (
+                    <span className="w-2 h-2 rounded-full bg-[#D8341B] animate-pulse" />
+                  )}
                 </Link>
 
                 <button

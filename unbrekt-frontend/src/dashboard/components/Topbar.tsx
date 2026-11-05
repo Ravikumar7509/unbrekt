@@ -1,6 +1,6 @@
 import type { FC } from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { Menu, Bell, ChevronDown, FolderGit2 } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { Menu, ChevronDown, FolderGit2 } from 'lucide-react';
 import { UserMenu } from './UserMenu';
 import { useApi } from '../hooks/useApi';
 import type { ProjectData } from './ProjectCard';
@@ -87,20 +87,8 @@ export const Topbar: FC<TopbarProps> = ({ onOpenMobileMenu, title = 'Overview' }
           </div>
         )}
 
-        {/* Notification Bell */}
-        <Link
-          to="/app/alerts"
-          className="relative p-2 rounded-lg text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors"
-          title="Alert Channels & Settings"
-        >
-          <Bell className="w-4 h-4" />
-          {openRisks > 0 && (
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#D8341B] animate-pulse" />
-          )}
-        </Link>
-
         {/* Polished User Profile Menu */}
-        <UserMenu />
+        <UserMenu hasAlerts={openRisks > 0} />
       </div>
     </header>
   );
