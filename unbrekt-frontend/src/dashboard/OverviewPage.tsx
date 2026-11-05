@@ -241,10 +241,10 @@ export default function OverviewPage() {
             </div>
           </div>
 
-          {/* Grid Layout: Needs Attention (Left 7 cols) & At-Risk Agents (Right 5 cols) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left: Needs Attention */}
-            <div className="lg:col-span-8 space-y-4">
+          {/* Stacked Layout: Needs Attention & At-Risk Agents */}
+          <div className="space-y-8">
+            {/* 1. Needs Attention */}
+            <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-[#D8341B]" />
@@ -334,8 +334,8 @@ export default function OverviewPage() {
               )}
             </div>
 
-            {/* Right: At-Risk AI Agents */}
-            <div className="lg:col-span-4 space-y-4">
+            {/* 2. At-Risk AI Agents */}
+            <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Bot className="w-4 h-4 text-[#0D0D0C]" />
@@ -364,7 +364,7 @@ export default function OverviewPage() {
               ) : (
                 <div className="rounded-xl border border-[#DCD8CB] bg-white overflow-hidden shadow-xs divide-y divide-[#DCD8CB]">
                   {metrics.atRiskAgents.map((agent) => (
-                    <div key={agent.name} className="p-4 space-y-2">
+                    <div key={agent.name} className="p-4 sm:p-5 space-y-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <Cpu className="w-3.5 h-3.5 text-[#6B675C]" />
@@ -381,13 +381,13 @@ export default function OverviewPage() {
                             {agent.changesCount} Warning
                           </span>
                         ) : (
-                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#1F5A3A]/15 text-[#1F5A3A]">
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#1F5A3A]/15 text-[#1F5A3A]">
                             Healthy
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px] font-mono text-[#6B675C]">
+                      <div className="flex items-center justify-between text-xs font-mono text-[#6B675C]">
                         <span>Project: {agent.projectName}</span>
                         <span>{agent.tools.length} mapped tools</span>
                       </div>
@@ -396,7 +396,7 @@ export default function OverviewPage() {
                 </div>
               )}
 
-              {/* Quick tip box */}
+              {/* Blast Radius Tracking tip box */}
               <div className="rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] p-4 text-xs font-mono text-[#6B675C] space-y-1">
                 <span className="font-bold text-[#0D0D0C] uppercase tracking-wide block">
                   Blast Radius Tracking
