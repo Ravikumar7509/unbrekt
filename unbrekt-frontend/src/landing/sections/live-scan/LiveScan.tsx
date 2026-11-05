@@ -30,10 +30,10 @@ export default function LiveScan() {
 
           {/* Active Spike Flag */}
           {activeAlert && (
-            <div className="absolute top-4 right-4 bg-[#3A1A15] border border-[#D8341B]/50 px-3 py-1.5 rounded-md flex items-center gap-2 font-mono text-xs text-[#FF7A66] animate-bounce">
-              <span className="w-2 h-2 rounded-full bg-[#D8341B] animate-ping" />
-              <span className="font-bold uppercase">[{activeAlert.severity}]</span>
-              <span>{activeAlert.tool}: {activeAlert.detail}</span>
+            <div className="absolute top-3 right-3 sm:top-4 sm:right-4 max-w-[calc(100%-1.5rem)] bg-[#3A1A15] border border-[#D8341B]/50 px-3 py-1.5 rounded-md flex items-center gap-2 font-mono text-xs text-[#FF7A66] animate-bounce truncate z-10">
+              <span className="w-2 h-2 rounded-full bg-[#D8341B] animate-ping shrink-0" />
+              <span className="font-bold uppercase shrink-0">[{activeAlert.severity}]</span>
+              <span className="truncate">{activeAlert.tool}: {activeAlert.detail}</span>
             </div>
           )}
         </div>

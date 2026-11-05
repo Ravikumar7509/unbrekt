@@ -164,32 +164,32 @@ export default function AdminPage() {
   return (
     <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] selection:bg-[#C8F031] selection:text-[#0D0D0C] pb-20">
       {/* Top Header */}
-      <header className="bg-white border-b border-[#DCD8CB] sticky top-0 z-40 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
+      <header className="bg-white border-b border-[#DCD8CB] sticky top-0 z-40 px-4 sm:px-6 py-3.5 sm:py-4">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <Link
               to="/app"
-              className="p-1.5 rounded-lg border border-[#DCD8CB] hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
+              className="p-1.5 rounded-lg border border-[#DCD8CB] hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors shrink-0"
               title="Return to App Dashboard"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               <img
                 src={logoImg}
                 alt={`${siteConfig.name} Logo`}
-                className="w-6 h-6 object-contain"
+                className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0"
               />
-              <span className="font-extrabold text-lg uppercase tracking-tight font-sans">
-                {siteConfig.name} Super-Admin Console
+              <span className="font-extrabold text-sm sm:text-lg uppercase tracking-tight font-sans truncate">
+                <span className="hidden sm:inline">{siteConfig.name} </span>Super-Admin
               </span>
             </div>
-            <span className="text-[10px] font-mono font-bold uppercase bg-[#C8F031] text-[#0D0D0C] px-2 py-0.5 rounded shadow-2xs">
+            <span className="hidden md:inline-block text-[10px] font-mono font-bold uppercase bg-[#C8F031] text-[#0D0D0C] px-2 py-0.5 rounded shadow-2xs whitespace-nowrap shrink-0">
               Live Control
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -197,16 +197,16 @@ export default function AdminPage() {
                 reloadUsers();
                 reloadInquiries();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Sync Live</span>
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xs:inline">Sync</span>
             </button>
             <Link
               to="/app"
-              className="text-xs font-mono font-bold text-[#1F5A3A] hover:underline"
+              className="hidden sm:inline-flex text-xs font-mono font-bold text-[#1F5A3A] hover:underline whitespace-nowrap"
             >
-              Go to App Dashboard →
+              Dashboard →
             </Link>
           </div>
         </div>

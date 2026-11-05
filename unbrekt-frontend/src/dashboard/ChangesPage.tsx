@@ -107,9 +107,9 @@ export default function ChangesPage() {
 
       {/* Filter and Search Bar */}
       <div className="bg-white border border-[#DCD8CB] rounded-xl p-4 shadow-xs space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           {/* Search box */}
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-[220px]">
             <Search className="w-4 h-4 text-[#9A978B] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -121,13 +121,13 @@ export default function ChangesPage() {
           </div>
 
           {/* Quick Filters */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 xl:flex xl:items-center gap-2 w-full xl:w-auto">
             {/* Project Filter */}
             {projects && projects.length > 0 && (
               <select
                 value={projectFilter}
                 onChange={(e) => setFilter('projectId', e.target.value)}
-                className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer"
+                className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer w-full xl:w-auto min-w-[130px]"
               >
                 <option value="all">All Projects</option>
                 {projects.map((p) => (
@@ -142,7 +142,7 @@ export default function ChangesPage() {
             <select
               value={riskFilter}
               onChange={(e) => setFilter('risk', e.target.value)}
-              className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer"
+              className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer w-full xl:w-auto min-w-[130px]"
             >
               <option value="all">All Risk Levels</option>
               <option value="critical">Critical</option>
@@ -155,7 +155,7 @@ export default function ChangesPage() {
             <select
               value={statusFilter}
               onChange={(e) => setFilter('status', e.target.value)}
-              className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer"
+              className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer w-full xl:w-auto min-w-[130px]"
             >
               <option value="all">All Statuses</option>
               <option value="open">Open</option>

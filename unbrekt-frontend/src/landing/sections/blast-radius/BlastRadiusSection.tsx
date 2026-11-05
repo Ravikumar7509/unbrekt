@@ -236,7 +236,7 @@ export default function BlastRadiusSection() {
             </AnimatePresence>
 
             {/* View Mode Tabs with smooth sliding indicator */}
-            <div className="flex items-center rounded-lg border border-[#DCD8CB] bg-white p-0.5 text-xs font-mono relative">
+            <div className="flex items-center rounded-lg border border-[#DCD8CB] bg-white p-0.5 text-xs font-mono relative overflow-x-auto max-w-full shrink-0">
               {(['graph', 'diff', 'remediation'] as const).map((mode) => {
                 const isCurrent = viewTab === mode;
                 const label = mode === 'graph' ? 'Dependency Graph' : mode === 'diff' ? 'Schema Diff' : 'PR Patch';
@@ -244,7 +244,7 @@ export default function BlastRadiusSection() {
                   <button
                     key={mode}
                     onClick={() => setViewTab(mode)}
-                    className="relative px-3 py-1 rounded transition-colors cursor-pointer text-xs"
+                    className="relative px-3 py-1 rounded transition-colors cursor-pointer text-xs whitespace-nowrap shrink-0"
                   >
                     {isCurrent && (
                       <motion.span

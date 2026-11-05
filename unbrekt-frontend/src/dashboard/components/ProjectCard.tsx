@@ -39,10 +39,11 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
       <div className="group rounded-xl border border-[#DCD8CB] bg-white p-6 hover:border-[#1F5A3A] transition-all duration-200 shadow-xs flex flex-col justify-between">
         <div>
           {/* Header & Delete */}
-          <div className="flex items-start justify-between gap-4 mb-3">
+          <div className="flex items-start justify-between gap-3 mb-3">
             <Link
               to={`/app/projects/${project._id}`}
-              className="text-lg font-bold font-sans uppercase tracking-tight text-[#0D0D0C] hover:text-[#1F5A3A] transition-colors"
+              className="text-lg font-bold font-sans uppercase tracking-tight text-[#0D0D0C] hover:text-[#1F5A3A] transition-colors truncate flex-1"
+              title={project.name}
             >
               {project.name}
             </Link>
@@ -50,7 +51,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
             <button
               type="button"
               onClick={() => setConfirmOpen(true)}
-              className="p-1.5 text-[#9A978B] hover:text-[#D8341B] rounded hover:bg-[#FDE7E2]/50 transition-colors"
+              className="p-1.5 text-[#9A978B] hover:text-[#D8341B] rounded hover:bg-[#FDE7E2]/50 transition-colors shrink-0"
               title="Delete Project"
             >
               <Trash2 className="w-4 h-4" />
@@ -64,8 +65,8 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
 
           {/* Stats Bar */}
           <div className="flex items-center gap-2 py-2 px-3 bg-[#F3F1EA] rounded-md text-xs font-mono text-[#6B675C]">
-            <Bot className="w-3.5 h-3.5 text-[#1F5A3A]" />
-            <span>
+            <Bot className="w-3.5 h-3.5 text-[#1F5A3A] shrink-0" />
+            <span className="truncate">
               {project.agents?.length || 0} mapped{' '}
               {project.agents?.length === 1 ? 'agent' : 'agents'}
             </span>
@@ -73,13 +74,13 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
         </div>
 
         {/* Footer Link */}
-        <div className="mt-6 pt-4 border-t border-[#DCD8CB]/60 flex items-center justify-between">
-          <span className="font-mono text-[11px] text-[#9A978B] uppercase tracking-wider">
-            View dependencies & changes
+        <div className="mt-6 pt-4 border-t border-[#DCD8CB]/60 flex items-center justify-between gap-2">
+          <span className="font-mono text-[11px] text-[#9A978B] uppercase tracking-wider truncate">
+            Dependencies & changes
           </span>
           <Link
             to={`/app/projects/${project._id}`}
-            className="inline-flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-wider text-[#0D0D0C] group-hover:text-[#1F5A3A] transition-colors"
+            className="inline-flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-wider text-[#0D0D0C] group-hover:text-[#1F5A3A] transition-colors whitespace-nowrap shrink-0"
           >
             <span>Open</span>
             <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />

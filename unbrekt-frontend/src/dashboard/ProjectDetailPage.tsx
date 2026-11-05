@@ -86,20 +86,23 @@ export default function ProjectDetailPage() {
           <span>Back to Projects</span>
         </Link>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+          <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans truncate">
             {project.name}
           </h1>
 
-          <div className="flex items-center gap-3">
-            <div className="font-mono text-xs text-[#6B675C]">
-              ID: <span className="text-[#0D0D0C]">{project._id}</span>
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <div className="font-mono text-xs text-[#6B675C] bg-white px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] flex items-center gap-1.5 shadow-2xs">
+              <span className="text-[#9A978B]">ID:</span>
+              <span className="text-[#0D0D0C] font-bold truncate max-w-[90px] sm:max-w-[140px] md:max-w-none" title={project._id}>
+                {project._id}
+              </span>
             </div>
 
             <button
               type="button"
               onClick={() => setShowDeleteConfirm(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCD8CB] hover:border-[#D8341B]/40 hover:bg-[#FDE7E2]/50 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#D8341B] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCD8CB] hover:border-[#D8341B]/40 hover:bg-[#FDE7E2]/50 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#D8341B] transition-colors cursor-pointer shrink-0"
               title="Delete Project"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -110,26 +113,28 @@ export default function ProjectDetailPage() {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-[#DCD8CB] overflow-x-auto pb-px">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
+      <div className="relative border-b border-[#DCD8CB]">
+        <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto pb-px scroll-smooth">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
 
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer border-b-2 -mb-px ${
-                isActive
-                  ? 'border-[#0D0D0C] text-[#0D0D0C] bg-white rounded-t-lg border-t border-x border-[#DCD8CB]'
-                  : 'border-transparent text-[#6B675C] hover:text-[#0D0D0C]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setTab(tab.id)}
+                className={`flex items-center gap-2 px-3.5 sm:px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
+                  isActive
+                    ? 'border-[#0D0D0C] text-[#0D0D0C] bg-white rounded-t-lg border-t border-x border-[#DCD8CB]'
+                    : 'border-transparent text-[#6B675C] hover:text-[#0D0D0C] hover:bg-white/50 rounded-t-lg'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Tab Panels */}

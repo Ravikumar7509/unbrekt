@@ -223,12 +223,12 @@ export default function ChangeDetailPage() {
                   Detected: <TimeAgo date={change.createdAt} />
                 </span>
                 <span>•</span>
-                <span className="text-[#9A978B]">ID: {change._id}</span>
+                <span className="text-[#9A978B] truncate max-w-[160px] sm:max-w-none" title={change._id}>ID: {change._id}</span>
               </div>
             </div>
 
             {/* Action Triage Buttons */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {change.status !== 'acknowledged' && (
                 <button
                   type="button"
@@ -287,12 +287,12 @@ export default function ChangeDetailPage() {
                   key={idx}
                   className="p-3.5 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/50 space-y-1.5 font-mono text-xs"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#0D0D0C]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-[#0D0D0C] break-words">
                       [{item.severity.toUpperCase()}] Tool: <code className="bg-white px-1.5 py-0.5 rounded border border-[#DCD8CB]">{item.tool}</code>
                     </span>
                     <span
-                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded shrink-0 ${
                         item.severity === 'breaking'
                           ? 'bg-[#D8341B] text-white'
                           : item.severity === 'risky'

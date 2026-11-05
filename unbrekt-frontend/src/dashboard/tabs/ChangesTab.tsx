@@ -46,7 +46,7 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
         </div>
 
         {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-[#DCD8CB] overflow-x-auto self-start sm:self-auto">
+        <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-[#DCD8CB] overflow-x-auto max-w-full self-start sm:self-auto">
           {filterOptions.map((opt) => (
             <button
               key={opt.value}

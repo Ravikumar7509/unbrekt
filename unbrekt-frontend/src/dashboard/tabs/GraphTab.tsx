@@ -128,22 +128,22 @@ export default function GraphTab({ projectId }: GraphTabProps) {
   return (
     <div className="space-y-6">
       {/* Top Banner / Metrics */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl border border-[#DCD8CB] bg-white shadow-xs">
-          <div className="text-xs font-mono text-[#6B675C] uppercase tracking-wider">Upstream Services</div>
-          <div className="text-2xl font-bold font-mono text-[#0D0D0C] mt-1">{servers.length}</div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+        <div className="p-3.5 sm:p-4 rounded-xl border border-[#DCD8CB] bg-white shadow-xs">
+          <div className="text-[10px] sm:text-xs font-mono text-[#6B675C] uppercase tracking-wider truncate">Upstream Services</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono text-[#0D0D0C] mt-1">{servers.length}</div>
         </div>
-        <div className="p-4 rounded-xl border border-[#DCD8CB] bg-white shadow-xs">
-          <div className="text-xs font-mono text-[#6B675C] uppercase tracking-wider">Monitored Tools</div>
-          <div className="text-2xl font-bold font-mono text-[#0D0D0C] mt-1">{tools.length}</div>
+        <div className="p-3.5 sm:p-4 rounded-xl border border-[#DCD8CB] bg-white shadow-xs">
+          <div className="text-[10px] sm:text-xs font-mono text-[#6B675C] uppercase tracking-wider truncate">Monitored Tools</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono text-[#0D0D0C] mt-1">{tools.length}</div>
         </div>
-        <div className="p-4 rounded-xl border border-[#DCD8CB] bg-white shadow-xs">
-          <div className="text-xs font-mono text-[#6B675C] uppercase tracking-wider">Mapped Agents</div>
-          <div className="text-2xl font-bold font-mono text-[#0D0D0C] mt-1">{agents.length}</div>
+        <div className="p-3.5 sm:p-4 rounded-xl border border-[#DCD8CB] bg-white shadow-xs">
+          <div className="text-[10px] sm:text-xs font-mono text-[#6B675C] uppercase tracking-wider truncate">Mapped Agents</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono text-[#0D0D0C] mt-1">{agents.length}</div>
         </div>
-        <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#FDE7E2]/40 shadow-xs">
-          <div className="text-xs font-mono text-[#D8341B] uppercase tracking-wider font-semibold">Active Drift Impact</div>
-          <div className="text-2xl font-bold font-mono text-[#D8341B] mt-1">{impactedAgentsCount} Agents</div>
+        <div className="p-3.5 sm:p-4 rounded-xl border border-[#DCD8CB] bg-[#FDE7E2]/40 shadow-xs">
+          <div className="text-[10px] sm:text-xs font-mono text-[#D8341B] uppercase tracking-wider font-semibold truncate">Active Drift Impact</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono text-[#D8341B] mt-1 truncate">{impactedAgentsCount} Agents</div>
         </div>
       </div>
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { RiskBadge } from './RiskBadge';
+import { tokenStore } from '../../shared/lib/api';
 import { TimeAgo } from './TimeAgo';
 import { ChevronDown, AlertTriangle, ShieldCheck, Bot, GitPullRequest, Sparkles, CheckCircle2 } from 'lucide-react';
 
@@ -44,7 +45,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
       const res = await fetch(`/api/projects/${change.projectId}/changes/${change._id}/create-pr`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+          Authorization: `Bearer ${tokenStore.get() || ''}`,
           'Content-Type': 'application/json'
         }
       });

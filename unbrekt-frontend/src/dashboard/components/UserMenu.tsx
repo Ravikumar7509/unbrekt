@@ -78,8 +78,8 @@ export function UserMenu() {
           </div>
 
           {/* Name & Plan Badge */}
-          <div className="hidden sm:flex flex-col text-left">
-            <span className="text-xs font-sans font-bold text-[#0D0D0C] leading-tight max-w-[140px] truncate">
+          <div className="hidden lg:flex flex-col text-left">
+            <span className="text-xs font-sans font-bold text-[#0D0D0C] leading-tight max-w-[110px] xl:max-w-[150px] truncate">
               {displayName}
             </span>
             <span className="text-[10px] font-mono font-semibold text-[#6B675C] uppercase tracking-wider">

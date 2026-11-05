@@ -353,7 +353,7 @@ export default function ProjectsPage() {
               <span className="text-xs font-mono text-[#6B675C] font-semibold">1-Click Auto-Setup</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {starterTemplates.map((t, idx) => {
                 const Icon = t.icon;
                 const agent = t.agents[0];
@@ -428,7 +428,7 @@ export default function ProjectsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6">
             {filteredProjects.map((proj) => (
               <ProjectCard
                 key={proj._id}
@@ -447,7 +447,7 @@ export default function ProjectsPage() {
               <span className="text-xs font-mono text-[#9A978B]">5 Ready Stacks</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {starterTemplates.map((t, idx) => {
                 const Icon = t.icon;
                 const agent = t.agents[0];

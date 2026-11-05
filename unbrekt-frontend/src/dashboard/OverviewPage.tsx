@@ -133,102 +133,110 @@ export default function OverviewPage() {
       ) : (
         <>
           {/* 4 KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {/* 1. Open Risks */}
-            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C]">
-                  Open Risks
-                </span>
-                <span
-                  className={`w-2.5 h-2.5 rounded-full ${
-                    metrics.openRisks > 0 ? 'bg-[#D8341B] animate-pulse' : 'bg-[#1F5A3A]'
-                  }`}
-                />
+            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C] truncate">
+                    Open Risks
+                  </span>
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                      metrics.openRisks > 0 ? 'bg-[#D8341B] animate-pulse' : 'bg-[#1F5A3A]'
+                    }`}
+                  />
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
+                    {metrics.openRisks}
+                  </span>
+                  <span className="text-xs font-mono text-[#6B675C] whitespace-nowrap">unresolved</span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
-                  {metrics.openRisks}
-                </span>
-                <span className="text-xs font-mono text-[#6B675C]">unresolved</span>
-              </div>
-              <div className="mt-3 text-[11px] font-mono text-[#6B675C]">
+              <div className="mt-3 text-[11px] font-mono text-[#6B675C] truncate">
                 {metrics.openRisks > 0 ? (
                   <Link
                     to="/app/changes?status=open"
-                    className="text-[#D8341B] font-bold hover:underline inline-flex items-center gap-1"
+                    className="text-[#D8341B] font-bold hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                   >
-                    Review open changes <ArrowRight className="w-3 h-3" />
+                    Review open changes <ArrowRight className="w-3 h-3 shrink-0" />
                   </Link>
                 ) : (
-                  <span className="text-[#1F5A3A] font-semibold">Zero schema violations</span>
+                  <span className="text-[#1F5A3A] font-semibold whitespace-nowrap">Zero schema violations</span>
                 )}
               </div>
             </div>
 
             {/* 2. Critical */}
-            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C]">
-                  Critical Drift
-                </span>
-                <ShieldAlert className={`w-4 h-4 ${metrics.critical > 0 ? 'text-[#D8341B]' : 'text-[#9A978B]'}`} />
+            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C] truncate">
+                    Critical Drift
+                  </span>
+                  <ShieldAlert className={`w-4 h-4 shrink-0 ${metrics.critical > 0 ? 'text-[#D8341B]' : 'text-[#9A978B]'}`} />
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
+                    {metrics.critical}
+                  </span>
+                  <span className="text-xs font-mono text-[#6B675C] whitespace-nowrap">breaking</span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
-                  {metrics.critical}
-                </span>
-                <span className="text-xs font-mono text-[#6B675C]">breaking</span>
-              </div>
-              <div className="mt-3 text-[11px] font-mono text-[#6B675C]">
+              <div className="mt-3 text-[11px] font-mono text-[#6B675C] truncate">
                 {metrics.critical > 0 ? (
-                  <span className="text-[#D8341B] font-bold">Immediate attention required</span>
+                  <span className="text-[#D8341B] font-bold whitespace-nowrap">Immediate attention required</span>
                 ) : (
-                  <span>No critical breaking changes</span>
+                  <span className="whitespace-nowrap">No critical breaking changes</span>
                 )}
               </div>
             </div>
 
             {/* 3. Servers Monitored */}
-            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C]">
-                  Servers Monitored
-                </span>
-                <Server className="w-4 h-4 text-[#9A978B]" />
+            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C] truncate">
+                    Servers Monitored
+                  </span>
+                  <Server className="w-4 h-4 text-[#9A978B] shrink-0" />
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
+                    {metrics.serversMonitored}
+                  </span>
+                  <span className="text-xs font-mono text-[#6B675C] whitespace-nowrap">endpoints</span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
-                  {metrics.serversMonitored}
-                </span>
-                <span className="text-xs font-mono text-[#6B675C]">endpoints</span>
-              </div>
-              <div className="mt-3 text-[11px] font-mono text-[#6B675C] flex items-center gap-2">
-                <span className="text-[#1F5A3A] font-semibold">{metrics.healthyServers} healthy</span>
+              <div className="mt-3 text-[11px] font-mono text-[#6B675C] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-[#1F5A3A] font-semibold whitespace-nowrap">{metrics.healthyServers} healthy</span>
                 {metrics.failingServers > 0 && (
                   <>
                     <span>·</span>
-                    <span className="text-[#D8341B] font-semibold">{metrics.failingServers} failing</span>
+                    <span className="text-[#D8341B] font-semibold whitespace-nowrap">{metrics.failingServers} failing</span>
                   </>
                 )}
               </div>
             </div>
 
             {/* 4. Last Scan */}
-            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C]">
-                  Last Scan
-                </span>
-                <Activity className="w-4 h-4 text-[#9A978B]" />
+            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C] truncate">
+                    Last Scan
+                  </span>
+                  <Activity className="w-4 h-4 text-[#9A978B] shrink-0" />
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-xl sm:text-2xl font-extrabold font-mono text-[#0D0D0C] truncate">
+                    {metrics.lastScanAt ? <TimeAgo date={metrics.lastScanAt} /> : 'Never'}
+                  </span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-xl sm:text-2xl font-extrabold font-mono text-[#0D0D0C] truncate">
-                  {metrics.lastScanAt ? <TimeAgo date={metrics.lastScanAt} /> : 'Never'}
-                </span>
-              </div>
-              <div className="mt-3 text-[11px] font-mono text-[#6B675C]">
-                <span>Automated background interval</span>
+              <div className="mt-3 text-[11px] font-mono text-[#6B675C] truncate">
+                <span className="whitespace-nowrap">Automated background interval</span>
               </div>
             </div>
           </div>

@@ -124,11 +124,11 @@ export default function AgentsTab({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
           <Button
             variant="outline"
             onClick={handleAddAgent}
-            className="text-xs py-2 px-3.5 border-[#DCD8CB] hover:bg-[#F3F1EA]"
+            className="text-xs py-2 px-3.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap"
           >
             <Plus className="w-4 h-4 mr-1.5" />
             <span>Add Agent</span>
@@ -138,7 +138,7 @@ export default function AgentsTab({
             variant="primary"
             loading={saving}
             onClick={handleSave}
-            className="text-xs py-2 px-4 font-mono uppercase tracking-wider"
+            className="text-xs py-2 px-4 font-mono uppercase tracking-wider whitespace-nowrap"
           >
             <Save className="w-3.5 h-3.5 mr-1.5" />
             <span>Save Mappings</span>
@@ -232,7 +232,7 @@ export default function AgentsTab({
                   ))}
 
                   {/* Add Tool Input */}
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 w-full sm:w-auto">
                     <input
                       type="text"
                       placeholder="Add tool (e.g. create_issue) + Enter"
@@ -246,12 +246,12 @@ export default function AgentsTab({
                           handleAddTool(idx);
                         }
                       }}
-                      className="px-2.5 py-1 rounded border border-dashed border-[#DCD8CB] text-xs font-mono bg-white focus:outline-none focus:border-[#1F5A3A] w-64"
+                      className="px-2.5 py-1 rounded border border-dashed border-[#DCD8CB] text-xs font-mono bg-white focus:outline-none focus:border-[#1F5A3A] w-full sm:w-64 max-w-full"
                     />
                     <button
                       type="button"
                       onClick={() => handleAddTool(idx)}
-                      className="p-1 rounded bg-[#F3F1EA] hover:bg-[#EAE6D9] text-[#0D0D0C] text-xs font-mono font-bold"
+                      className="p-1 rounded bg-[#F3F1EA] hover:bg-[#EAE6D9] text-[#0D0D0C] text-xs font-mono font-bold shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>

@@ -130,19 +130,19 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#DCD8CB]/50">
             {nameSuccess ? (
               <span className="text-xs font-mono font-bold text-[#1F5A3A] flex items-center gap-1.5 animate-in fade-in">
                 <Check className="w-4 h-4" />
                 Profile updated successfully
               </span>
             ) : (
-              <span className="text-[11px] font-mono text-[#6B675C]">
+              <span className="text-[11px] font-mono text-[#6B675C] truncate">
                 Authentication powered by {siteConfig.name} OTP & JWT Engine
               </span>
             )}
 
-            <Button type="submit" disabled={savingName} className="px-3.5 py-1.5 text-xs font-mono">
+            <Button type="submit" disabled={savingName} className="px-4 py-2 text-xs font-mono self-end sm:self-auto shrink-0 shadow-xs">
               {savingName ? 'Saving...' : 'Save Profile'}
             </Button>
           </div>

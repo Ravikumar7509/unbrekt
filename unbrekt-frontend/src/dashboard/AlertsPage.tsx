@@ -167,32 +167,32 @@ export default function AlertsPage() {
             Select the minimum risk level that triggers an automated security notification.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
             {riskOptions.map((opt) => {
               const isSelected = minRiskLevel === opt.id;
               return (
                 <div
                   key={opt.id}
                   onClick={() => setMinRiskLevel(opt.id)}
-                  className={`p-4 rounded-xl border text-left cursor-pointer transition-colors ${
+                  className={`p-4 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between min-h-[96px] ${
                     isSelected
-                      ? 'border-[#0D0D0C] bg-[#F3F1EA] shadow-xs'
+                      ? 'border-[#0D0D0C] bg-[#F3F1EA] shadow-xs ring-1 ring-[#0D0D0C]'
                       : 'border-[#DCD8CB] bg-white hover:bg-[#F3F1EA]/50'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-mono text-xs font-bold text-[#0D0D0C]">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="font-mono text-xs font-bold text-[#0D0D0C] truncate" title={opt.label}>
                       {opt.label}
                     </span>
                     <span
-                      className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                      className={`w-4 h-4 rounded-full border shrink-0 flex items-center justify-center ${
                         isSelected ? 'border-[#0D0D0C] bg-[#0D0D0C]' : 'border-[#DCD8CB]'
                       }`}
                     >
                       {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-[#C8F031]" />}
                     </span>
                   </div>
-                  <p className="text-[11px] font-mono text-[#6B675C] leading-relaxed">
+                  <p className="text-[11px] font-mono text-[#6B675C] leading-snug line-clamp-2">
                     {opt.desc}
                   </p>
                 </div>
