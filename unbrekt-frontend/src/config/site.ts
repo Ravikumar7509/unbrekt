@@ -39,8 +39,8 @@ export const siteConfig: SiteConfig = {
   company: import.meta.env.VITE_LEGAL_ENTITY_NAME || 'Unbrekt Technologies',
   adminEmail: 'satyaravi612@gmail.com',
   links: {
-    github: import.meta.env.VITE_GITHUB_REPO_URL || 'https://github.com/SATYAMAHI321/snaplint',
-    docs: import.meta.env.VITE_DOCS_URL || 'https://github.com/SATYAMAHI321/snaplint#readme',
+    github: import.meta.env.VITE_GITHUB_REPO_URL || 'https://github.com/SATYAMAHI321/unbrekt',
+    docs: import.meta.env.VITE_DOCS_URL || 'https://github.com/SATYAMAHI321/unbrekt#readme',
     status: 'All systems operational'
   },
   auth: {
