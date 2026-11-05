@@ -138,10 +138,10 @@ export default function AlertsPage() {
           type="button"
           onClick={handleSendTestAlert}
           disabled={testing}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer self-start sm:self-auto disabled:opacity-50"
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer self-start sm:self-auto disabled:opacity-50 whitespace-nowrap shrink-0"
         >
-          <Send className={`w-3.5 h-3.5 ${testing ? 'animate-pulse text-[#E56D00]' : ''}`} />
-          <span>{testing ? 'Dispatching...' : 'Send Test Alert'}</span>
+          <Send className={`w-3.5 h-3.5 shrink-0 ${testing ? 'animate-pulse text-[#E56D00]' : ''}`} />
+          <span className="whitespace-nowrap">{testing ? 'Dispatching...' : 'Send Test Alert'}</span>
         </button>
       </div>
 
