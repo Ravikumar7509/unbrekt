@@ -116,7 +116,7 @@ export default function ProjectDetailPage() {
               <button
                 key={tab.id}
                 onClick={() => setTab(tab.id)}
-                className={`flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 lg:px-3 lg:py-2.5 font-mono text-[11px] lg:text-xs font-bold uppercase tracking-wide whitespace-nowrap transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
+                className={`flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 xl:px-3.5 xl:py-2.5 font-mono text-[11px] xl:text-xs font-bold uppercase tracking-normal whitespace-nowrap transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
                   isActive
                     ? 'border-[#0D0D0C] text-[#0D0D0C] bg-white rounded-t-lg border-t border-x border-[#DCD8CB]'
                     : 'border-transparent text-[#6B675C] hover:text-[#0D0D0C] hover:bg-white/50 rounded-t-lg'

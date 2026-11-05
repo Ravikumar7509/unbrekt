@@ -247,10 +247,10 @@ export default function DependenciesTab({
         <div className="rounded-xl border border-[#DCD8CB] bg-white overflow-hidden shadow-xs divide-y divide-[#DCD8CB]">
           {/* Table Header */}
           <div className="hidden md:grid grid-cols-12 px-6 py-3.5 bg-[#F3F1EA] text-[11px] font-mono uppercase tracking-wider text-[#6B675C] font-semibold items-center">
-            <div className="col-span-5 lg:col-span-4">Server Name & Endpoint</div>
+            <div className="col-span-6">Server Name & Endpoint</div>
             <div className="col-span-3">Status</div>
-            <div className="col-span-2">Last Scan</div>
-            <div className="col-span-2 lg:col-span-3 text-right">Actions</div>
+            <div className="col-span-1">Last Scan</div>
+            <div className="col-span-2 text-right">Actions</div>
           </div>
 
           {/* Table Rows */}
@@ -263,11 +263,11 @@ export default function DependenciesTab({
                 key={dep._id}
                 className="p-4 sm:px-6 sm:py-4 flex flex-col md:grid md:grid-cols-12 md:items-center gap-3 md:gap-4 hover:bg-[#F3F1EA]/30 transition-colors"
               >
-                {/* Column 1: Name and URL */}
-                <div className="md:col-span-5 lg:col-span-4 min-w-0">
+                {/* Column 1: Name and URL (50% table width so name never cuts off) */}
+                <div className="md:col-span-6 min-w-0">
                   <div className="flex items-center gap-2">
                     <Server className="w-4 h-4 text-[#1F5A3A] shrink-0" />
-                    <span className="font-bold text-sm text-[#0D0D0C] font-mono whitespace-nowrap truncate max-w-[180px] sm:max-w-[240px] lg:max-w-[280px]" title={dep.name}>
+                    <span className="font-bold text-sm text-[#0D0D0C] font-mono tracking-tight" title={dep.name}>
                       {dep.name}
                     </span>
                     <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-[#ECE9DF] text-[#6B675C] shrink-0">
@@ -276,7 +276,7 @@ export default function DependenciesTab({
                   </div>
 
                   <div className="flex items-center gap-1.5 mt-1">
-                    <span className="text-xs text-[#6B675C] font-mono truncate max-w-[200px] sm:max-w-[260px] lg:max-w-[320px]" title={dep.url}>
+                    <span className="text-xs text-[#6B675C] font-mono truncate" title={dep.url}>
                       {dep.url}
                     </span>
                     <button
@@ -294,16 +294,16 @@ export default function DependenciesTab({
                   </div>
                 </div>
 
-                {/* Column 2: Status Badge */}
+                {/* Column 2: Status Badge & Full Readable Error */}
                 <div className="md:col-span-3 min-w-0">
                   {hasError ? (
-                    <div className="flex flex-col gap-0.5">
+                    <div className="flex flex-col gap-1">
                       <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[11px] font-bold uppercase tracking-wider bg-[#FDE7E2] text-[#D8341B] border border-[#D8341B]/30 self-start shrink-0">
                         <AlertCircle className="w-3 h-3" />
                         <span>Error</span>
                       </span>
                       {dep.lastError && (
-                        <span className="text-[11px] text-[#D8341B] truncate max-w-[180px] sm:max-w-[220px]" title={dep.lastError}>
+                        <span className="text-[11px] text-[#D8341B] font-mono leading-tight" title={dep.lastError}>
                           {dep.lastError}
                         </span>
                       )}
@@ -340,13 +340,13 @@ export default function DependenciesTab({
                   )}
                 </div>
 
-                {/* Column 3: Last Scan (hidden on mobile, shown in bottom actions bar) */}
-                <div className="hidden md:block md:col-span-2">
+                {/* Column 3: Last Scan */}
+                <div className="hidden md:block md:col-span-1 text-xs text-[#6B675C] whitespace-nowrap">
                   <TimeAgo date={dep.lastScannedAt || dep.createdAt} />
                 </div>
 
                 {/* Column 4: Row Actions */}
-                <div className="md:col-span-2 lg:col-span-3 flex items-center justify-between md:justify-end gap-2.5 pt-2.5 md:pt-0 border-t md:border-t-0 border-[#DCD8CB]/40">
+                <div className="md:col-span-2 flex items-center justify-between md:justify-end gap-2 shrink-0 pt-2.5 md:pt-0 border-t md:border-t-0 border-[#DCD8CB]/40">
                   <div className="md:hidden">
                     <TimeAgo date={dep.lastScannedAt || dep.createdAt} />
                   </div>

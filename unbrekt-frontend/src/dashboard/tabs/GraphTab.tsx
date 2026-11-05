@@ -148,8 +148,8 @@ export default function GraphTab({ projectId }: GraphTabProps) {
       </div>
 
       {/* Main Interactive Graph Canvas */}
-      <div className="p-6 rounded-2xl border border-[#DCD8CB] bg-white shadow-sm overflow-x-auto">
-        <div className="flex items-center justify-between pb-4 border-b border-[#DCD8CB] mb-6">
+      <div className="p-4 sm:p-5 lg:p-5 xl:p-6 rounded-2xl border border-[#DCD8CB] bg-white shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-[#DCD8CB] mb-6 gap-3">
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#1F5A3A]" />
             <h3 className="font-extrabold text-sm uppercase tracking-tight text-[#0D0D0C] font-sans">
@@ -166,8 +166,8 @@ export default function GraphTab({ projectId }: GraphTabProps) {
           </div>
         </div>
 
-        {/* 4 Multi-Hop Columns Grid */}
-        <div className="grid grid-cols-4 gap-6 min-w-[800px] relative">
+        {/* 4 Multi-Hop Columns Fluid Grid (Fits 100% on 1024px with zero horizontal scroll) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 xl:gap-5 w-full relative">
           {/* Column 1: Upstream Providers */}
           <div className="space-y-3">
             <div className="text-[11px] font-mono uppercase tracking-wider text-[#6B675C] font-semibold flex items-center gap-1.5">
@@ -187,15 +187,15 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                     status: 'drift'
                   })
                 }
-                className="p-3.5 rounded-xl border border-[#DCD8CB] bg-[#FAF9F5] hover:border-[#0D0D0C] cursor-pointer transition-all shadow-2xs"
+                className="p-3 rounded-xl border border-[#DCD8CB] bg-[#FAF9F5] hover:border-[#0D0D0C] cursor-pointer transition-all shadow-2xs"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-[#0D0D0C] truncate">{s.name}</span>
+                  <span className="font-mono text-xs font-bold text-[#0D0D0C] truncate" title={s.name}>{s.name}</span>
                   <span className="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-[#ECE9DF] text-[#6B675C] uppercase">
                     {s.type || 'mcp'}
                   </span>
                 </div>
-                <div className="text-[11px] text-[#6B675C] truncate font-mono mt-1">{s.url}</div>
+                <div className="text-[11px] text-[#6B675C] truncate font-mono mt-1" title={s.url}>{s.url}</div>
               </motion.div>
             ))}
           </div>
@@ -219,14 +219,14 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                     status: t.hasDrift ? 'drift' : 'healthy'
                   })
                 }
-                className={`p-3.5 rounded-xl border cursor-pointer transition-all shadow-2xs ${
+                className={`p-3 rounded-xl border cursor-pointer transition-all shadow-2xs ${
                   t.hasDrift
                     ? 'border-[#D8341B]/40 bg-[#FDE7E2]/50 hover:border-[#D8341B]'
                     : 'border-[#DCD8CB] bg-white hover:border-[#0D0D0C]'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-[#0D0D0C] truncate">{t.name}</span>
+                  <span className="font-mono text-xs font-bold text-[#0D0D0C] truncate" title={t.name}>{t.name}</span>
                   {t.hasDrift ? (
                     <AlertTriangle className="w-3.5 h-3.5 text-[#D8341B] shrink-0" />
                   ) : (
@@ -259,14 +259,14 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                     status: a.impacted ? 'drift' : 'healthy'
                   })
                 }
-                className={`p-3.5 rounded-xl border cursor-pointer transition-all shadow-2xs ${
+                className={`p-3 rounded-xl border cursor-pointer transition-all shadow-2xs ${
                   a.impacted
                     ? 'border-[#D8341B]/40 bg-[#FDE7E2]/50 hover:border-[#D8341B]'
                     : 'border-[#DCD8CB] bg-white hover:border-[#0D0D0C]'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-sans text-xs font-bold text-[#0D0D0C] truncate">{a.name}</span>
+                  <span className="font-sans text-xs font-bold text-[#0D0D0C] truncate" title={a.name}>{a.name}</span>
                   {a.impacted ? (
                     <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-[#D8341B] text-white">
                       Impacted
@@ -303,14 +303,14 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                     status: w.risk === 'critical' ? 'drift' : 'healthy'
                   })
                 }
-                className={`p-3.5 rounded-xl border cursor-pointer transition-all shadow-2xs ${
+                className={`p-3 rounded-xl border cursor-pointer transition-all shadow-2xs ${
                   w.risk === 'critical'
                     ? 'border-[#D8341B]/40 bg-[#FDE7E2]/50 hover:border-[#D8341B]'
                     : 'border-[#DCD8CB] bg-white hover:border-[#0D0D0C]'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-sans text-xs font-bold text-[#0D0D0C] truncate">{w.name}</span>
+                  <span className="font-sans text-xs font-bold text-[#0D0D0C] truncate" title={w.name}>{w.name}</span>
                   <span className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded ${
                     w.risk === 'critical' ? 'bg-[#D8341B] text-white' : 'bg-[#ECE9DF] text-[#6B675C]'
                   }`}>
