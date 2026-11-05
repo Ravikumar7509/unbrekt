@@ -1,28 +1,20 @@
 import type { FC } from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { Menu, ChevronDown, FolderGit2, PanelLeftOpen } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { Menu, ChevronDown, FolderGit2 } from 'lucide-react';
 import { UserMenu } from './UserMenu';
 import { useApi } from '../hooks/useApi';
 import type { ProjectData } from './ProjectCard';
-import { BrandLogo } from '../../shared/ui/BrandLogo';
 
 interface TopbarProps {
   onOpenMobileMenu: () => void;
   title?: string;
-  sidebarCollapsed?: boolean;
-  onToggleSidebar?: () => void;
 }
 
 interface OverviewQuick {
   openRisks: number;
 }
 
-export const Topbar: FC<TopbarProps> = ({
-  onOpenMobileMenu,
-  title = 'Overview',
-  sidebarCollapsed = false,
-  onToggleSidebar
-}) => {
+export const Topbar: FC<TopbarProps> = ({ onOpenMobileMenu, title = 'Overview' }) => {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -43,44 +35,24 @@ export const Topbar: FC<TopbarProps> = ({
 
   return (
     <header className="sticky top-0 z-30 h-[65px] bg-white border-b border-[#DCD8CB] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
-      {/* Left: Mobile Toggle, Desktop Unhide & Page Title & Breadcrumbs */}
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-        {/* Mobile menu button */}
+      {/* Left: Mobile & Tablet Hamburger Toggle & Page Title & Breadcrumbs */}
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        {/* Mobile & Tablet Drawer Trigger (Screens < 1024px) */}
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="md:hidden p-2 text-[#6B675C] hover:text-[#0D0D0C] rounded-lg hover:bg-[#F3F1EA] transition-colors shrink-0 cursor-pointer"
+          className="lg:hidden p-2 text-[#6B675C] hover:text-[#0D0D0C] rounded-lg hover:bg-[#F3F1EA] transition-colors shrink-0 cursor-pointer"
           aria-label="Open navigation menu"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        {/* Desktop Unhide Sidebar Button (Visible when sidebar is hidden) */}
-        {sidebarCollapsed && (
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            className="hidden md:flex items-center gap-1.5 p-2 text-[#6B675C] hover:text-[#0D0D0C] rounded-lg hover:bg-[#F3F1EA] transition-colors shrink-0 cursor-pointer"
-            title="Unhide sidebar (Ctrl+B)"
-            aria-label="Unhide sidebar"
-          >
-            <PanelLeftOpen className="w-5 h-5" />
-          </button>
-        )}
-
-        {/* Show mini Brand Logo when sidebar is hidden on desktop */}
-        {sidebarCollapsed && (
-          <Link to="/app" className="hidden md:flex items-center shrink-0 mr-1 group">
-            <BrandLogo size="sm" />
-          </Link>
-        )}
-
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-extrabold text-sm sm:text-base lg:text-lg tracking-tight uppercase font-sans text-[#0D0D0C] whitespace-nowrap truncate">
             {title}
           </span>
-          <span className="text-xs text-[#DCD8CB] font-mono hidden md:inline shrink-0">/</span>
-          <span className="text-xs text-[#6B675C] font-mono uppercase tracking-wider hidden md:inline shrink-0">
+          <span className="text-xs text-[#DCD8CB] font-mono hidden lg:inline shrink-0">/</span>
+          <span className="text-xs text-[#6B675C] font-mono uppercase tracking-wider hidden lg:inline shrink-0">
             Console
           </span>
         </div>

@@ -35,7 +35,7 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
   return (
     <div className="space-y-6">
       {/* Top Header & Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
             Detected Changes & Drift
@@ -46,7 +46,7 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
         </div>
 
         {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-[#DCD8CB] overflow-x-auto max-w-full self-start sm:self-auto">
+        <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-[#DCD8CB] overflow-x-auto max-w-full w-fit self-start xl:self-auto shrink-0">
           {filterOptions.map((opt) => (
             <button
               key={opt.value}

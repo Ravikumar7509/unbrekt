@@ -142,7 +142,7 @@ export default function GraphTab({ projectId }: GraphTabProps) {
           <div className="text-xl sm:text-2xl font-bold font-mono text-[#0D0D0C] mt-1">{agents.length}</div>
         </div>
         <div className="p-3.5 sm:p-4 rounded-xl border border-[#DCD8CB] bg-[#FDE7E2]/40 shadow-xs">
-          <div className="text-[10px] sm:text-xs font-mono text-[#D8341B] uppercase tracking-wider font-semibold truncate">Active Drift Impact</div>
+          <div className="text-[10px] sm:text-xs font-mono text-[#D8341B] uppercase tracking-wider font-semibold truncate" title="Active Drift Impact">Active Drift</div>
           <div className="text-xl sm:text-2xl font-bold font-mono text-[#D8341B] mt-1 truncate">{impactedAgentsCount} Agents</div>
         </div>
       </div>

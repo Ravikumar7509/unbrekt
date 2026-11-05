@@ -8,7 +8,9 @@ import { Topbar } from './components/Topbar';
 export default function DashboardLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    return localStorage.getItem('unbrekt_sidebar_collapsed') === 'true';
+    const saved = localStorage.getItem('unbrekt_sidebar_collapsed');
+    if (saved !== null) return saved === 'true';
+    return false;
   });
   const location = useLocation();
 
@@ -45,7 +47,7 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col md:flex-row selection:bg-[#C8F031] selection:text-[#0D0D0C]">
+    <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col lg:flex-row selection:bg-[#C8F031] selection:text-[#0D0D0C]">
       {/* Sidebar Navigation */}
       <Sidebar
         mobileOpen={mobileOpen}
@@ -59,8 +61,6 @@ export default function DashboardLayout() {
         <Topbar
           onOpenMobileMenu={() => setMobileOpen(true)}
           title={getPageTitle()}
-          sidebarCollapsed={sidebarCollapsed}
-          onToggleSidebar={toggleSidebar}
         />
 
         <AnimatePresence mode="wait">

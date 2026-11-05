@@ -12,12 +12,13 @@ import {
   X,
   Layers,
   ShieldCheck,
-  PanelLeftClose
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { UpgradeModal } from './UpgradeModal';
-import { BrandLogo } from '../../shared/ui/BrandLogo';
+import { logoImg } from '../../shared/ui/BrandLogo';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -94,98 +95,122 @@ export const Sidebar: FC<SidebarProps> = ({
   ];
 
   const content = (
-    <div className="flex flex-col h-full bg-white border-r border-[#DCD8CB] w-[240px] select-none justify-between">
+    <div className={`flex flex-col h-full bg-white border-r border-[#DCD8CB] select-none justify-between transition-all duration-300 relative ${collapsed ? 'w-[68px]' : 'w-[240px]'}`}>
+      {/* Sleek Floating Collapse/Expand Button on Right Border */}
+      <button
+        type="button"
+        onClick={onToggleCollapse}
+        className="hidden lg:flex absolute -right-3 top-6 z-40 w-6 h-6 rounded-full bg-white border border-[#DCD8CB] hover:border-[#0D0D0C] shadow-xs items-center justify-center text-[#6B675C] hover:text-[#0D0D0C] transition-all cursor-pointer"
+        title={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+      >
+        {collapsed ? (
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+        ) : (
+          <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+        )}
+      </button>
+
       {/* Top Part: Brand & Navigation */}
       <div>
         {/* Brand Header */}
-        <div className="h-[65px] px-5 sm:px-6 border-b border-[#DCD8CB] flex items-center justify-between shrink-0">
-          <Link to="/app" onClick={onClose} className="group flex items-center gap-2">
-            <BrandLogo size="md" />
+        <div className={`h-[65px] border-b border-[#DCD8CB] flex items-center shrink-0 ${collapsed ? 'px-3 justify-center' : 'px-5 sm:px-6 justify-between'}`}>
+          <Link to="/app" onClick={onClose} className="group flex items-center gap-2.5">
+            <img src={logoImg} alt="Unbrekt Logo" className="w-7 h-7 object-contain shrink-0" />
+            {!collapsed && (
+              <span className="font-extrabold text-lg tracking-tight font-sans text-[#0D0D0C]">
+                UNBREKT
+              </span>
+            )}
           </Link>
 
-          <div className="flex items-center gap-1">
-            {/* Desktop Hide/Collapse Toggle Button */}
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              className="hidden md:flex p-1.5 text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA] rounded-lg transition-colors cursor-pointer"
-              title="Hide sidebar (Ctrl+B)"
-              aria-label="Hide sidebar"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
-
-            {/* Mobile Close Button */}
-            <button
-              type="button"
-              onClick={onClose}
-              className="md:hidden p-1.5 text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA] rounded-lg transition-colors cursor-pointer"
-              aria-label="Close sidebar"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+          {/* Mobile Close Button */}
+          <button
+            type="button"
+            onClick={onClose}
+            className="lg:hidden p-1.5 text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA] rounded-lg transition-colors cursor-pointer"
+            aria-label="Close sidebar"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         {/* 5 Core Navigation Links */}
-        <div className="p-3.5 space-y-1.5">
-          <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-[#9A978B] font-bold">
-            Monitor & Control
-          </div>
+        <div className={`space-y-1.5 ${collapsed ? 'p-2' : 'p-3.5'}`}>
+          {!collapsed && (
+            <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-[#9A978B] font-bold">
+              Monitor & Control
+            </div>
+          )}
 
           {navItems.map((item) => {
             const Icon = item.icon;
-            const linkClasses = `flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold font-mono tracking-wide transition-colors ${
-              item.isActive
-                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                : 'text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
+            const linkClasses = `relative flex items-center rounded-lg text-xs font-semibold font-mono tracking-wide transition-colors ${
+              collapsed
+                ? `justify-center p-2.5 ${item.isActive ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs' : 'text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'}`
+                : `justify-between px-3 py-2.5 ${item.isActive ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs' : 'text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'}`
             }`;
 
             return (
-              <Link key={item.label} to={item.to} onClick={onClose} className={linkClasses}>
-                <div className="flex items-center gap-2.5">
+              <Link
+                key={item.label}
+                to={item.to}
+                onClick={onClose}
+                className={linkClasses}
+                title={collapsed ? item.label : undefined}
+              >
+                <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2.5'}`}>
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
                       item.isActive ? 'text-[#C8F031]' : 'text-[#6B675C]'
                     }`}
                   />
-                  <span>{item.label}</span>
+                  {!collapsed && <span>{item.label}</span>}
                 </div>
 
                 {item.badge !== null && item.badge !== undefined && (
-                  <span
-                    className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                      item.badgeColor || 'bg-[#D8341B] text-white'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
+                  collapsed ? (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#D8341B] ring-2 ring-white" />
+                  ) : (
+                    <span
+                      className={`text-[9px] font-mono px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                        item.badgeColor || 'bg-[#D8341B] text-white'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )
                 )}
               </Link>
             );
           })}
 
           {isSuperAdmin && (
-            <div className="pt-2 mt-2 border-t border-[#DCD8CB]/70">
-              <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[#9A978B] font-bold">
-                Governance
-              </div>
+            <div className={`pt-2 mt-2 border-t border-[#DCD8CB]/70 ${collapsed ? 'text-center' : ''}`}>
+              {!collapsed && (
+                <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[#9A978B] font-bold">
+                  Governance
+                </div>
+              )}
               <Link
                 to="/admin"
                 onClick={onClose}
-                className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold font-mono tracking-wide transition-colors ${
-                  location.pathname === '/admin'
-                    ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                    : 'text-[#1F5A3A] bg-[#C8F031]/25 hover:bg-[#C8F031]/40 border border-[#1F5A3A]/10'
+                className={`flex items-center rounded-lg text-xs font-semibold font-mono tracking-wide transition-colors ${
+                  collapsed
+                    ? `justify-center p-2.5 ${location.pathname === '/admin' ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs' : 'text-[#1F5A3A] bg-[#C8F031]/25 hover:bg-[#C8F031]/40 border border-[#1F5A3A]/10'}`
+                    : `justify-between px-3 py-2.5 ${location.pathname === '/admin' ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs' : 'text-[#1F5A3A] bg-[#C8F031]/25 hover:bg-[#C8F031]/40 border border-[#1F5A3A]/10'}`
                 }`}
+                title={collapsed ? "Super Admin" : undefined}
               >
-                <div className="flex items-center gap-2.5">
+                <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2.5'}`}>
                   <ShieldCheck className="w-4 h-4 shrink-0 text-[#1F5A3A]" />
-                  <span>Super Admin</span>
+                  {!collapsed && <span>Super Admin</span>}
                 </div>
-                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full font-bold uppercase bg-[#1F5A3A] text-white">
-                  ROOT
-                </span>
+                {!collapsed && (
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full font-bold uppercase bg-[#1F5A3A] text-white">
+                    ROOT
+                  </span>
+                )}
               </Link>
             </div>
           )}
@@ -193,40 +218,52 @@ export const Sidebar: FC<SidebarProps> = ({
       </div>
 
       {/* Bottom Part: Plan Usage Widget & Upgrade Trigger */}
-      <div className="p-3.5 border-t border-[#DCD8CB] bg-[#F3F1EA]/40">
-        <div
-          onClick={() => setUpgradeOpen(true)}
-          className="p-3 rounded-xl border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] transition-colors cursor-pointer space-y-2 group shadow-2xs"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#0D0D0C] flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#C8F031]" />
-              {plan.toUpperCase()} PLAN
-            </span>
-            <span className="text-[10px] font-mono font-bold text-[#E56D00] group-hover:underline">
-              Upgrade
-            </span>
-          </div>
+      <div className={`border-t border-[#DCD8CB] bg-[#F3F1EA]/40 ${collapsed ? 'p-2 flex justify-center' : 'p-3.5'}`}>
+        {collapsed ? (
+          <button
+            type="button"
+            onClick={() => setUpgradeOpen(true)}
+            className="p-2.5 rounded-xl border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] transition-colors cursor-pointer shadow-2xs text-[#0D0D0C] relative group"
+            title={`${plan.toUpperCase()} PLAN · ${serversMonitored}/${maxServers} Endpoints (Click to Upgrade)`}
+          >
+            <Layers className="w-4 h-4 text-[#0D0D0C]" />
+            <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#C8F031] ring-2 ring-white" />
+          </button>
+        ) : (
+          <div
+            onClick={() => setUpgradeOpen(true)}
+            className="p-3 rounded-xl border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] transition-colors cursor-pointer space-y-2 group shadow-2xs"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#0D0D0C] flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-[#C8F031]" />
+                {plan.toUpperCase()} PLAN
+              </span>
+              <span className="text-[10px] font-mono font-bold text-[#E56D00] group-hover:underline">
+                Upgrade
+              </span>
+            </div>
 
-          <div className="flex items-center justify-between text-[11px] font-mono text-[#6B675C]">
-            <span className="flex items-center gap-1">
-              <Layers className="w-3 h-3 text-[#9A978B]" />
-              Dependencies
-            </span>
-            <span className="font-bold text-[#0D0D0C]">
-              {serversMonitored} / {maxServers}
-            </span>
-          </div>
+            <div className="flex items-center justify-between text-[11px] font-mono text-[#6B675C]">
+              <span className="flex items-center gap-1">
+                <Layers className="w-3 h-3 text-[#9A978B]" />
+                Dependencies
+              </span>
+              <span className="font-bold text-[#0D0D0C]">
+                {serversMonitored} / {maxServers}
+              </span>
+            </div>
 
-          <div className="w-full bg-[#DCD8CB] h-1.5 rounded-full overflow-hidden">
-            <div
-              className="bg-[#0D0D0C] h-full transition-all duration-300"
-              style={{
-                width: `${Math.min(100, Math.round((serversMonitored / maxServers) * 100))}%`
-              }}
-            />
+            <div className="w-full bg-[#DCD8CB] h-1.5 rounded-full overflow-hidden">
+              <div
+                className="bg-[#0D0D0C] h-full transition-all duration-300"
+                style={{
+                  width: `${Math.min(100, Math.round((serversMonitored / maxServers) * 100))}%`
+                }}
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <UpgradeModal isOpen={upgradeOpen} onClose={() => setUpgradeOpen(false)} />
@@ -235,12 +272,10 @@ export const Sidebar: FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Persistent Sidebar */}
+      {/* Desktop Persistent Sidebar (Only visible on lg: 1024px and up) */}
       <aside
-        className={`hidden md:block shrink-0 h-screen sticky top-0 transition-all duration-300 ease-in-out z-20 overflow-hidden ${
-          collapsed
-            ? 'w-0 -translate-x-full opacity-0 pointer-events-none'
-            : 'w-[240px] translate-x-0 opacity-100'
+        className={`hidden lg:block shrink-0 h-screen sticky top-0 transition-all duration-300 ease-in-out z-20 ${
+          collapsed ? 'w-[68px]' : 'w-[240px]'
         }`}
       >
         {content}
@@ -249,7 +284,7 @@ export const Sidebar: FC<SidebarProps> = ({
       {/* Mobile Drawer Overlay */}
       <AnimatePresence>
         {mobileOpen && (
-          <div className="fixed inset-0 z-50 md:hidden flex overflow-hidden">
+          <div className="fixed inset-0 z-50 lg:hidden flex overflow-hidden">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}

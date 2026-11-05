@@ -114,7 +114,7 @@ export default function ProjectDetailPage() {
 
       {/* Tabs Navigation */}
       <div className="relative border-b border-[#DCD8CB]">
-        <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto pb-px scroll-smooth">
+        <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto pb-px scroll-smooth">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -123,7 +123,7 @@ export default function ProjectDetailPage() {
               <button
                 key={tab.id}
                 onClick={() => setTab(tab.id)}
-                className={`flex items-center gap-2 px-3.5 sm:px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
+                className={`flex items-center gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5 font-mono text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
                   isActive
                     ? 'border-[#0D0D0C] text-[#0D0D0C] bg-white rounded-t-lg border-t border-x border-[#DCD8CB]'
                     : 'border-transparent text-[#6B675C] hover:text-[#0D0D0C] hover:bg-white/50 rounded-t-lg'
