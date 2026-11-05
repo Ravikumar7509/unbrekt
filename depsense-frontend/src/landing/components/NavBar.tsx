@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { Menu, X, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
+import { siteConfig } from '../../config/site';
 
 /** Production-grade sticky navigation bar with direct anchor links and auth awareness. */
 export default function NavBar() {
@@ -16,7 +17,7 @@ export default function NavBar() {
         <Link to="/" className="flex items-center gap-2 group">
           <span className="w-3.5 h-3.5 bg-[#C8F031] group-hover:rotate-45 transition-transform inline-block" />
           <span className="font-extrabold text-lg tracking-tight uppercase font-sans text-[#0D0D0C]">
-            DepSense
+            {siteConfig.name}
           </span>
         </Link>
 
@@ -35,7 +36,7 @@ export default function NavBar() {
             Pricing
           </a>
           <a
-            href="https://github.com/depsense/depsense"
+            href={siteConfig.links.docs}
             target="_blank"
             rel="noreferrer"
             className="hover:text-[#0D0D0C] transition-colors inline-flex items-center gap-1"
@@ -135,7 +136,7 @@ export default function NavBar() {
                 Pricing
               </a>
               <a
-                href="https://github.com/depsense/depsense"
+                href={siteConfig.links.docs}
                 target="_blank"
                 rel="noreferrer"
                 className="py-1 text-[#0D0D0C] font-medium"

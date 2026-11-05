@@ -6,6 +6,7 @@ import { Button } from '../shared/ui/Button';
 import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
 import { AlertCircle, Eye, EyeOff, Mail, ArrowLeft, RotateCw, CheckCircle2 } from 'lucide-react';
 import { SocialAuthButtons } from './components/SocialAuthButtons';
+import { siteConfig } from '../config/site';
 
 /** Multi-step signup page with 6-digit email OTP verification. */
 export default function SignupPage() {
@@ -185,11 +186,11 @@ export default function SignupPage() {
           <Link to="/" className="inline-flex items-center gap-2 mb-3 group">
             <span className="w-4 h-4 bg-[#C8F031] group-hover:scale-110 transition-transform inline-block" />
             <span className="font-extrabold text-2xl tracking-tight uppercase font-sans text-[#0D0D0C]">
-              DepSense
+              {siteConfig.name}
             </span>
           </Link>
           <p className="text-sm font-mono text-[#6B675C]">
-            AI Agent Dependency & Change Intelligence
+            {siteConfig.tagline}
           </p>
         </div>
 
@@ -298,7 +299,7 @@ export default function SignupPage() {
                 )}
 
                 <p className="text-[11px] font-mono text-[#6B675C] text-center leading-relaxed">
-                  By continuing, you agree to DepSense's{' '}
+                  By continuing, you agree to {siteConfig.name}'s{' '}
                   <Link to="/terms" target="_blank" className="text-[#0D0D0C] font-semibold underline underline-offset-2 hover:text-[#1F5A3A]">
                     Terms of Service
                   </Link>{' '}

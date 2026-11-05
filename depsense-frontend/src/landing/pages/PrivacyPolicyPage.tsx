@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck, Lock, Eye, Trash2, Mail } from 'lucide-react';
+import { siteConfig } from '../../config/site';
 
-/** DepSense Privacy Policy page compliant with Google & GitHub OAuth verification guidelines. */
+/** Privacy Policy page compliant with Google & GitHub OAuth verification guidelines. */
 export default function PrivacyPolicyPage() {
   const lastUpdated = 'November 5, 2026';
 
@@ -13,7 +14,7 @@ export default function PrivacyPolicyPage() {
           <Link to="/" className="inline-flex items-center gap-2 group">
             <span className="w-3.5 h-3.5 bg-[#C8F031] group-hover:rotate-45 transition-transform inline-block rounded-xs" />
             <span className="font-extrabold text-base tracking-tight uppercase font-sans text-[#0D0D0C]">
-              DepSense
+              {siteConfig.name}
             </span>
           </Link>
           <Link
@@ -114,8 +115,8 @@ export default function PrivacyPolicyPage() {
               For questions regarding privacy, GDPR/CCPA data export requests, or security vulnerability disclosures, please reach our administrative office directly:
             </p>
             <div className="p-4 rounded-xl bg-[#F3F1EA] border border-[#DCD8CB] font-mono text-xs space-y-1">
-              <p><strong>Primary Administrative Contact:</strong> satyaravi612@gmail.com</p>
-              <p><strong>Support Channel:</strong> hello@depsense.dev</p>
+              <p><strong>Primary Administrative Contact:</strong> {siteConfig.adminEmail}</p>
+              <p><strong>Support Channel:</strong> {siteConfig.supportEmail}</p>
               <p><strong>Response SLA:</strong> Within 24 business hours</p>
             </div>
           </section>

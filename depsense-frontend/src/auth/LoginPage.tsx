@@ -6,8 +6,9 @@ import { Button } from '../shared/ui/Button';
 import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { SocialAuthButtons } from './components/SocialAuthButtons';
+import { siteConfig } from '../config/site';
 
-/** Editorial login page for DepSense user authentication. */
+/** Editorial login page for user authentication. */
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -50,11 +51,11 @@ export default function LoginPage() {
           <Link to="/" className="inline-flex items-center gap-2 mb-3 group">
             <span className="w-4 h-4 bg-[#C8F031] group-hover:scale-110 transition-transform inline-block" />
             <span className="font-extrabold text-2xl tracking-tight uppercase font-sans text-[#0D0D0C]">
-              DepSense
+              {siteConfig.name}
             </span>
           </Link>
           <p className="text-sm font-mono text-[#6B675C]">
-            AI Agent Dependency & Change Intelligence
+            {siteConfig.tagline}
           </p>
         </div>
 

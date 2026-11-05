@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../../auth/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { UpgradeModal } from './UpgradeModal';
+import { siteConfig } from '../../config/site';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -93,7 +94,7 @@ export const Sidebar: FC<SidebarProps> = ({ mobileOpen, onClose }) => {
           <Link to="/app" onClick={onClose} className="flex items-center gap-2 group">
             <span className="w-3.5 h-3.5 bg-[#C8F031] group-hover:rotate-45 transition-transform inline-block rounded-xs" />
             <span className="font-extrabold text-lg tracking-tight uppercase font-sans text-[#0D0D0C]">
-              DepSense
+              {siteConfig.name}
             </span>
           </Link>
           <button

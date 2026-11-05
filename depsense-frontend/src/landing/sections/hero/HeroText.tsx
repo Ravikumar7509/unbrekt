@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
+import { siteConfig } from '../../../config/site';
 
 /** Central hero headlines, badges, and primary action buttons. */
 export default function HeroText() {
@@ -35,7 +36,7 @@ export default function HeroText() {
         transition={{ duration: 0.6, delay: 0.2, ease: 'easeOut' }}
         className="text-[#6B675C] text-sm sm:text-lg md:text-xl max-w-xl sm:max-w-2xl mx-auto leading-relaxed mb-6 sm:mb-10 font-normal"
       >
-        DepSense watches the MCP servers your agents call, flags breaking changes in their tools, and shows which of your agents are affected. APIs, SDKs and models are coming next.
+        {siteConfig.name} watches the MCP servers your agents call, flags breaking changes in their tools, and shows which of your agents are affected. APIs, SDKs and models are coming next.
       </motion.p>
 
       {/* Action Buttons */}

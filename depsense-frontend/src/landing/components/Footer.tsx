@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
+import { siteConfig } from '../../config/site';
 
-/** Minimalist editorial footer with branding and link columns. */
+/** Minimalist editorial footer with dynamic branding and link columns. */
 export default function Footer() {
   return (
     <footer className="bg-[#F3F1EA] border-t border-[#DCD8CB] py-14 text-sm text-[#6B675C]">
@@ -11,11 +12,11 @@ export default function Footer() {
             <Link to="/" className="inline-flex items-center gap-2">
               <span className="w-3.5 h-3.5 bg-[#C8F031] rounded-xs inline-block" />
               <span className="font-extrabold text-lg tracking-tight uppercase font-sans text-[#0D0D0C]">
-                DepSense
+                {siteConfig.name}
               </span>
             </Link>
             <p className="text-sm text-[#6B675C] max-w-sm leading-relaxed">
-              Real-time dependency and change intelligence for AI agents, MCP servers, and LLM tool stacks.
+              {siteConfig.description}
             </p>
             <p className="font-mono text-xs text-[#0D0D0C]">
               Built for production AI engineering teams.
@@ -31,7 +32,7 @@ export default function Footer() {
               <li><a href="#how" className="hover:text-[#0D0D0C] transition-colors">How it works</a></li>
               <li><a href="#diff" className="hover:text-[#0D0D0C] transition-colors">Diff Viewer</a></li>
               <li><a href="#pricing" className="hover:text-[#0D0D0C] transition-colors">Pricing</a></li>
-              <li><a href="https://github.com/depsense/depsense" target="_blank" rel="noreferrer" className="hover:text-[#0D0D0C] transition-colors">Documentation ↗</a></li>
+              <li><a href={siteConfig.links.docs} target="_blank" rel="noreferrer" className="hover:text-[#0D0D0C] transition-colors">Documentation ↗</a></li>
             </ul>
           </div>
 
@@ -42,7 +43,7 @@ export default function Footer() {
             </div>
             <ul className="space-y-2 text-xs font-medium">
               <li><a href="#contact" className="hover:text-[#0D0D0C] transition-colors">Contact</a></li>
-              <li><a href="mailto:hello@depsense.dev" className="hover:text-[#0D0D0C] transition-colors">hello@depsense.dev</a></li>
+              <li><a href={`mailto:${siteConfig.supportEmail}`} className="hover:text-[#0D0D0C] transition-colors">{siteConfig.supportEmail}</a></li>
             </ul>
           </div>
 
@@ -60,9 +61,9 @@ export default function Footer() {
         </div>
 
         <div className="pt-8 border-t border-[#DCD8CB] flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-xs text-[#6B675C]">
-          <div>© {new Date().getFullYear()} DepSense. All rights reserved.</div>
+          <div>© {new Date().getFullYear()} {siteConfig.name}. All rights reserved.</div>
           <div className="flex items-center gap-6">
-            <span>Status: All systems operational</span>
+            <span>Status: {siteConfig.links.status}</span>
           </div>
         </div>
       </div>

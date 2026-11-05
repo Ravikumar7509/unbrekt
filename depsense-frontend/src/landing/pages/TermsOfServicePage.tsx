@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft, FileText, CheckCircle2, AlertTriangle, ShieldCheck, Mail } from 'lucide-react';
+import { siteConfig } from '../../config/site';
 
-/** DepSense Terms of Service page detailing acceptable use, subscriptions, and SLA. */
+/** Terms of Service page detailing acceptable use, subscriptions, and SLA. */
 export default function TermsOfServicePage() {
   const lastUpdated = 'November 5, 2026';
 
@@ -13,7 +14,7 @@ export default function TermsOfServicePage() {
           <Link to="/" className="inline-flex items-center gap-2 group">
             <span className="w-3.5 h-3.5 bg-[#C8F031] group-hover:rotate-45 transition-transform inline-block rounded-xs" />
             <span className="font-extrabold text-base tracking-tight uppercase font-sans text-[#0D0D0C]">
-              DepSense
+              {siteConfig.name}
             </span>
           </Link>
           <Link
@@ -105,8 +106,8 @@ export default function TermsOfServicePage() {
               All formal notices, copyright infringement notices, or contractual questions should be directed to the administrator:
             </p>
             <div className="p-4 rounded-xl bg-[#F3F1EA] border border-[#DCD8CB] font-mono text-xs space-y-1">
-              <p><strong>Super Administrator:</strong> satyaravi612@gmail.com</p>
-              <p><strong>DepSense Support:</strong> hello@depsense.dev</p>
+              <p><strong>Super Administrator:</strong> {siteConfig.adminEmail}</p>
+              <p><strong>Support Channel:</strong> {siteConfig.supportEmail}</p>
             </div>
           </section>
         </article>
