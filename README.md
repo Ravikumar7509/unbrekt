@@ -45,6 +45,7 @@ The shared diff engine currently checks tool additions/removals, descriptions, p
 - **Projects and dependencies:** Create projects, register endpoints, manage dependencies, and trigger manual scans.
 - **Snapshots and drift history:** Save tool definitions and hashes, create change records, and review or update their status.
 - **Agent mappings:** Associate agent names with tool names to estimate which configured agents may be affected.
+- **Interactive blast radius topology:** Visual node graph connecting Upstream Protocols ➔ Tool Schemas ➔ Mapped AI Agents ➔ Target Workflows with dynamic SVG Bézier curves, pan/drag canvas navigation, zoom controls (20%–140%), and embedded zero-shift telemetry.
 - **Dashboard:** View project, dependency, change, alert, and impact information.
 - **Notifications:** Configure email and Slack alert preferences. Email delivery uses Resend when configured; without it, some flows log messages locally.
 - **CLI:** Scan supported endpoints, export a JSON snapshot, and compare two local snapshots.
@@ -89,7 +90,7 @@ unbrekt version
 - **Impact mapping:** Affected agents are identified from user-configured agent-to-tool mappings; the application does not discover those relationships from agent source code.
 - **GitHub PR generation:** A PR route exists, but the service can return a simulated PR. Confirm that a real GitHub token, repository permissions, and a complete change/patch workflow are configured before treating it as automated remediation.
 - **Billing:** Plan limits and a plan-update endpoint exist, but a payment processor and verified payment lifecycle are not implemented in the inspected code.
-- **Self-hosting:** `docker-compose.yml` references Dockerfiles that were not present in the inspected project tree. It also supplies `AES_KEY`, while the API configuration requires `ENCRYPTION_KEY`. Review and reconcile deployment configuration before using Compose.
+- **Self-hosting:** Review and reconcile deployment configuration before using Compose; ensure the `ENCRYPTION_KEY` environment variable is defined in the deployment environment.
 - **Production readiness:** Validate security, tenant isolation, error handling, endpoint compatibility, persistence, alert delivery, tests, and deployment settings before exposing this to production workloads.
 
 ## Market and positioning
@@ -121,13 +122,10 @@ The root npm workspace contains `apps/*` and `packages/*`; the frontend is a sep
 npm install
 npm run build:core
 npm run build:api
-npm run dev:api
-
-# In a separate terminal, from unbrekt-frontend
-npm install
-npm run dev
+npm run dev:api         # Starts backend API (port 4000)
+npm run dev:frontend    # Starts frontend console (port 5174)
 ```
 
 The API validates its configuration at startup. Set the required `MONGODB_URI`, `JWT_SECRET` (at least 32 characters), and `ENCRYPTION_KEY` (64 hexadecimal characters) in the API process environment or its dotenv configuration. Set `RESEND_API_KEY` to enable Resend email delivery. Use non-production credentials for local development.
 
-The root scripts provide API/core build and API development commands. Check each package's `package.json` for the currently available scripts.
+The root scripts provide API/core build and dev commands. Check each package's `package.json` for the currently available scripts.

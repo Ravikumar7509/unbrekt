@@ -10,7 +10,7 @@ Unbrekt can be deployed completely on-premise or within your private AWS/GCP/Azu
 
 1. Clone or copy your private Unbrekt deployment directory:
 ```bash
-git clone https://github.com/unbrekt/unbrekt.git
+git clone https://github.com/SATYAMAHI321/unbrekt.git
 cd unbrekt
 ```
 

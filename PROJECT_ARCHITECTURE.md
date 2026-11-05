@@ -78,7 +78,7 @@ flowchart TD
 Aapka pura codebase ek organized npm workspace monorepo hai:
 
 ```
-C:\Users\SHREYA\Desktop\depense/
+unbrekt/                             # Monorepo Root
 ├── apps/
 │   └── api/                         # Backend REST API (Express + TypeScript + MongoDB)
 │       ├── src/
