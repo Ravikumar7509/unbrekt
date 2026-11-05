@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:6.0
+    container_name: depsense-mongo
+    restart: always
+    environment:
+      MONGO_INITDB_DATABASE: depsense
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - depsense-net
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: depsense-api
+    restart: always
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      MONGODB_URI: mongodb://mongodb:27017/depsense
+      JWT_SECRET: ${JWT_SECRET:-3f3f9bfb95bf1adbbe04f5234469d4fed17c001467abad90e65b965b556af836}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-7959e890374410a48a4477f9c883e81255095fd1373238c0b0d2d4d592b673eb}
+      API_URL: ${API_URL:-http://localhost:4000}
+      APP_URL: ${APP_URL:-http://localhost:80}
+    ports:
+      - '4000:4000'
+    depends_on:
+      - mongodb
+    networks:
+      - depsense-net
+
+  web:
+    build:
+      context: ./depsense-frontend
+      dockerfile: Dockerfile
+    container_name: depsense-web
+    restart: always
+    ports:
+      - '80:80'
+    depends_on:
+      - api
+    networks:
+      - depsense-net
+
+networks:
+  depsense-net:
+    driver: bridge
+
+volumes:
+  mongo-data:
+    driver: local

@@ -1,0 +1,195 @@
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Link } from 'react-router-dom';
+import { Menu, X, ArrowRight } from 'lucide-react';
+import { useAuth } from '../../auth/AuthContext';
+
+/** Production-grade sticky navigation bar with direct anchor links and auth awareness. */
+export default function NavBar() {
+  const { isLoggedIn, user, logout } = useAuth();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  return (
+    <nav className="sticky top-0 z-50 bg-[#F3F1EA]/85 backdrop-blur-md border-b border-[#DCD8CB]">
+      <div className="max-w-7xl mx-auto px-6 h-[62px] flex items-center justify-between">
+        {/* Brand Logo */}
+        <Link to="/" className="flex items-center gap-2 group">
+          <span className="w-3.5 h-3.5 bg-[#C8F031] group-hover:rotate-45 transition-transform inline-block" />
+          <span className="font-extrabold text-lg tracking-tight uppercase font-sans text-[#0D0D0C]">
+            DepSense
+          </span>
+        </Link>
+
+        {/* Center Desktop Navigation */}
+        <div className="hidden md:flex items-center gap-7 text-sm font-medium text-[#6B675C]">
+          <a href="#features" className="hover:text-[#0D0D0C] transition-colors">
+            Features
+          </a>
+          <a href="#how" className="hover:text-[#0D0D0C] transition-colors">
+            How it works
+          </a>
+          <a href="#security" className="hover:text-[#0D0D0C] transition-colors">
+            Security
+          </a>
+          <a href="#pricing" className="hover:text-[#0D0D0C] transition-colors">
+            Pricing
+          </a>
+          <a
+            href="https://github.com/depsense/depsense"
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-[#0D0D0C] transition-colors inline-flex items-center gap-1"
+          >
+            <span>Docs</span>
+            <span className="text-[10px] text-[#6B675C]">↗</span>
+          </a>
+        </div>
+
+        {/* Right Desktop CTA / Auth State */}
+        <div className="hidden md:flex items-center gap-4">
+          {isLoggedIn ? (
+            <>
+              <span className="text-xs font-mono text-[#6B675C]">
+                {user?.email}
+              </span>
+              <Link
+                to="/app"
+                className="inline-flex items-center gap-1.5 rounded-md py-2 px-4 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors"
+              >
+                <span>Dashboard</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+              <button
+                type="button"
+                onClick={logout}
+                className="text-xs text-[#6B675C] hover:text-[#0D0D0C] font-mono cursor-pointer transition-colors"
+              >
+                Log out
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className="text-xs font-semibold text-[#0D0D0C] hover:text-[#1F5A3A] transition-colors"
+              >
+                Log in
+              </Link>
+              <Link
+                to="/signup"
+                className="rounded-md py-2 px-4 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors"
+              >
+                Start free
+              </Link>
+            </>
+          )}
+        </div>
+
+        {/* Mobile Hamburger Toggle */}
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          className="md:hidden p-2 text-[#0D0D0C] cursor-pointer"
+        >
+          {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
+        </button>
+      </div>
+
+      {/* Mobile Menu Drawer (Absolute Overlay to prevent page content shift) */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="md:hidden absolute top-full left-0 right-0 w-full bg-[#F3F1EA]/95 backdrop-blur-md border-b border-[#DCD8CB] px-6 py-6 flex flex-col gap-4 shadow-2xl z-50 max-h-[calc(100vh-62px)] overflow-y-auto"
+          >
+            <div className="flex flex-col gap-3 text-sm">
+              <a
+                href="#features"
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-1 text-[#0D0D0C] font-medium"
+              >
+                Features
+              </a>
+              <a
+                href="#how"
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-1 text-[#0D0D0C] font-medium"
+              >
+                How it works
+              </a>
+              <a
+                href="#security"
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-1 text-[#0D0D0C] font-medium"
+              >
+                Security
+              </a>
+              <a
+                href="#pricing"
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-1 text-[#0D0D0C] font-medium"
+              >
+                Pricing
+              </a>
+              <a
+                href="https://github.com/depsense/depsense"
+                target="_blank"
+                rel="noreferrer"
+                className="py-1 text-[#0D0D0C] font-medium"
+              >
+                Docs ↗
+              </a>
+            </div>
+
+            <div className="pt-4 border-t border-[#DCD8CB] flex flex-col gap-2.5">
+              {isLoggedIn ? (
+                <>
+                  <div className="text-xs font-mono text-[#6B675C]">
+                    Signed in as {user?.email}
+                  </div>
+                  <Link
+                    to="/app"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-center py-2.5 rounded-md bg-[#C8F031] font-semibold text-xs text-[#0D0D0C]"
+                  >
+                    Go to Dashboard
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      logout();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="text-center py-2 text-xs text-[#6B675C]"
+                  >
+                    Log out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    to="/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-center py-2 text-xs font-semibold text-[#0D0D0C]"
+                  >
+                    Log in
+                  </Link>
+                  <Link
+                    to="/signup"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="block text-center py-2.5 rounded-md bg-[#C8F031] font-semibold text-xs text-[#0D0D0C]"
+                  >
+                    Start free
+                  </Link>
+                </>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </nav>
+  );
+}

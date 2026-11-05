@@ -1,0 +1,24 @@
+{
+  "name": "@depsense/cli",
+  "version": "1.0.0",
+  "description": "Developer CLI scanner for MCP servers, OpenAI tool schemas, and upstream API drift",
+  "type": "module",
+  "bin": {
+    "depsense": "./bin/depsense.js"
+  },
+  "scripts": {
+    "start": "node ./bin/depsense.js",
+    "test": "node ./bin/depsense.js --help"
+  },
+  "dependencies": {
+    "@depsense/core": "*"
+  },
+  "keywords": [
+    "mcp",
+    "ai-agents",
+    "schema-drift",
+    "cli"
+  ],
+  "author": "DepSense",
+  "license": "MIT"
+}

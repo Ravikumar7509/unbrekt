@@ -1,0 +1,114 @@
+import { motion } from 'motion/react';
+
+const chainSteps = [
+  { num: '01', label: 'What changed', title: 'Stripe subscription API: required parameter changed', status: 'normal' },
+  { num: '02', label: 'Dependency', title: 'Stripe SDK in billing-service', status: 'normal' },
+  { num: '03', label: 'Affected agent', title: 'Billing Agent', status: 'hit' },
+  { num: '04', label: 'Affected workflow', title: 'Subscription cancellation', status: 'hit' },
+  { num: '05', label: 'Recommended fix', title: 'Update the Stripe integration before deployment.', status: 'fix' },
+];
+
+const questions = [
+  { num: '1', q: 'What changed?', a: 'Schema, parameter, scope or version differences between snapshots.' },
+  { num: '2', q: 'Do my agents depend on it?', a: 'The dependency graph links each change to your agents and tools.' },
+  { num: '3', q: 'What will break?', a: 'A risk level from low to critical, with a confidence score.' },
+  { num: '4', q: 'What should I do?', a: 'A specific fix, sent by email and shown in your dashboard.' },
+];
+
+/** Impact analysis chain and 4 core questions with animated left-to-right lime hover effect. */
+export default function ImpactSection() {
+  return (
+    <section id="how" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB]">
+      <div className="max-w-7xl mx-auto px-6">
+        {/* Header */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.5 }}
+          className="mb-12"
+        >
+          <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
+            From change to fix, in one chain.
+          </h2>
+        </motion.div>
+
+        {/* 5-Step Horizontal Impact Chain */}
+        <motion.div
+          initial={{ opacity: 0, y: 24 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.6, delay: 0.1 }}
+          className="grid grid-cols-1 md:grid-cols-5 rounded-xl border border-[#DCD8CB] bg-white divide-y md:divide-y-0 md:divide-x divide-[#DCD8CB] shadow-sm mb-16 overflow-hidden"
+        >
+          {chainSteps.map((step, idx) => {
+            const isHit = step.status === 'hit';
+            const isFix = step.status === 'fix';
+
+            return (
+              <motion.div
+                key={idx}
+                whileHover={{ y: -2 }}
+                transition={{ duration: 0.2 }}
+                className={`p-6 sm:p-7 relative transition-colors ${
+                  isHit ? 'bg-[#FDE7E2]/40 hover:bg-[#FDE7E2]/70' : isFix ? 'bg-[#DDF2E8]/40 hover:bg-[#DDF2E8]/70' : 'bg-white hover:bg-[#F9F8F5]'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-4">
+                  <span className="font-mono text-xs uppercase tracking-wider text-[#6B675C]">
+                    {step.num} · {step.label}
+                  </span>
+                  {idx < chainSteps.length - 1 && (
+                    <span className="hidden md:inline-block text-[#6B675C] font-mono text-xs">
+                      →
+                    </span>
+                  )}
+                </div>
+
+                <p
+                  className={`text-sm sm:text-base font-semibold leading-snug ${
+                    isHit ? 'text-[#D8341B]' : isFix ? 'text-[#1F5A3A]' : 'text-[#0D0D0C]'
+                  }`}
+                >
+                  {step.title}
+                </p>
+              </motion.div>
+            );
+          })}
+        </motion.div>
+
+        {/* The 4 Core Questions List with Left-to-Right Hover animation */}
+        <div className="border-t border-[#DCD8CB]">
+          {questions.map((q, idx) => (
+            <motion.div
+              key={idx}
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.4, delay: idx * 0.08 }}
+              className="group relative overflow-hidden flex flex-col md:flex-row md:items-center py-6 sm:py-7 px-4 sm:px-8 border-b border-[#DCD8CB] transition-colors cursor-default select-none"
+            >
+              {/* Lime slide-in hover effect from left to right */}
+              <div className="absolute inset-0 bg-[#C8F031] -translate-x-full group-hover:translate-x-0 transition-transform duration-300 ease-out z-0 pointer-events-none" />
+
+              {/* 1. Large Number */}
+              <div className="relative z-10 w-16 sm:w-24 shrink-0 font-black text-4xl sm:text-6xl text-[#0D0D0C] tracking-tight leading-none mb-2 md:mb-0">
+                {q.num}
+              </div>
+
+              {/* 2. Question */}
+              <div className="relative z-10 md:w-80 lg:w-96 shrink-0 font-bold text-lg sm:text-xl text-[#0D0D0C] leading-snug mb-1 md:mb-0 pr-4">
+                {q.q}
+              </div>
+
+              {/* 3. Answer */}
+              <div className="relative z-10 grow text-sm sm:text-base text-[#524E43] group-hover:text-[#0D0D0C] transition-colors leading-relaxed">
+                {q.a}
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}

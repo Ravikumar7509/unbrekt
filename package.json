@@ -1,0 +1,18 @@
+{
+  "name": "depsense-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=apps/api run dev",
+    "dev:frontend": "npm --prefix depsense-frontend run dev",
+    "build:core": "npm --workspace=packages/core run build",
+    "build:api": "npm --workspace=apps/api run build",
+    "build:frontend": "npm --prefix depsense-frontend run build",
+    "build": "npm run build:core && npm run build:api && npm run build:frontend",
+    "start:api": "npm --workspace=apps/api run start"
+  }
+}

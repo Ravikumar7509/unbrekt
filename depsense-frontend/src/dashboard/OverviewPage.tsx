@@ -1,0 +1,407 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useApi } from './hooks/useApi';
+import { RiskBadge } from './components/RiskBadge';
+import { TimeAgo } from './components/TimeAgo';
+import { Spinner } from './components/Spinner';
+import { ErrorBox } from './components/ErrorBox';
+import { Button } from '../shared/ui/Button';
+import { UpgradeModal } from './components/UpgradeModal';
+import {
+  ShieldAlert,
+  Server,
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  Plus,
+  RefreshCw,
+  Bot,
+  CheckCircle2,
+  Cpu
+} from 'lucide-react';
+
+interface OverviewMetrics {
+  openRisks: number;
+  critical: number;
+  serversMonitored: number;
+  healthyServers: number;
+  failingServers: number;
+  lastScanAt: string | null;
+  projectsCount: number;
+  needsAttention: Array<{
+    _id: string;
+    projectId?: { _id: string; name: string };
+    dependencyId?: { _id: string; name: string; url: string };
+    risk: 'critical' | 'high' | 'medium' | 'low' | 'none';
+    confidence: number;
+    changes: Array<{ tool: string; severity: string; detail: string }>;
+    affectedAgents: string[];
+    status: 'open' | 'acknowledged' | 'resolved' | 'muted';
+    createdAt: string;
+  }>;
+  atRiskAgents: Array<{
+    name: string;
+    projectName: string;
+    changesCount: number;
+    criticalCount: number;
+    tools: string[];
+  }>;
+}
+
+export default function OverviewPage() {
+  const navigate = useNavigate();
+  const { data: metrics, error, loading, reload } = useApi<OverviewMetrics>('/overview');
+  const [refreshing, setRefreshing] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await reload();
+    setRefreshing(false);
+  };
+
+  if (loading && !metrics) {
+    return <Spinner label="Loading workspace overview..." />;
+  }
+
+  if (error || !metrics) {
+    return <ErrorBox message={error || 'Failed to load workspace overview'} onRetry={reload} />;
+  }
+
+  const hasNoData = metrics.serversMonitored === 0 && metrics.projectsCount === 0;
+
+  return (
+    <div className="space-y-8 animate-in fade-in duration-200">
+      {/* Header bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#DCD8CB]/70">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans">
+            Overview
+          </h1>
+          <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
+            Continuous drift surveillance across all registered MCP servers and agent tool contracts.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+
+          <Button
+            onClick={() => navigate('/app/projects')}
+            className="px-3.5 py-2 font-mono text-xs font-bold uppercase tracking-wider whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5 mr-1.5" />
+            New Project
+          </Button>
+        </div>
+      </div>
+
+      {/* Empty State Banner if no servers registered */}
+      {hasNoData ? (
+        <div className="rounded-xl border border-[#DCD8CB] bg-white p-8 sm:p-12 text-center shadow-xs">
+          <div className="w-14 h-14 rounded-2xl bg-[#C8F031]/25 border border-[#C8F031] flex items-center justify-center mx-auto mb-4 text-[#0D0D0C]">
+            <Server className="w-7 h-7" />
+          </div>
+          <h2 className="text-xl font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
+            Connect your first MCP server
+          </h2>
+          <p className="text-xs sm:text-sm font-mono text-[#6B675C] max-w-lg mx-auto mt-2 leading-relaxed">
+            DepSense monitors MCP JSON-RPC tool declarations and OpenAPI endpoints for unexpected schema drift, parameter mutations, and breaking changes.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <Button onClick={() => navigate('/welcome')}>
+              Launch Quick Setup Wizard
+            </Button>
+            <button
+              type="button"
+              onClick={() => navigate('/app/projects')}
+              className="px-4 py-2.5 rounded-lg border border-[#DCD8CB] text-xs font-mono font-bold text-[#0D0D0C] bg-white hover:bg-[#F3F1EA] transition-colors"
+            >
+              Browse Projects
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* 4 KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* 1. Open Risks */}
+            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C]">
+                  Open Risks
+                </span>
+                <span
+                  className={`w-2.5 h-2.5 rounded-full ${
+                    metrics.openRisks > 0 ? 'bg-[#D8341B] animate-pulse' : 'bg-[#1F5A3A]'
+                  }`}
+                />
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
+                  {metrics.openRisks}
+                </span>
+                <span className="text-xs font-mono text-[#6B675C]">unresolved</span>
+              </div>
+              <div className="mt-3 text-[11px] font-mono text-[#6B675C]">
+                {metrics.openRisks > 0 ? (
+                  <Link
+                    to="/app/changes?status=open"
+                    className="text-[#D8341B] font-bold hover:underline inline-flex items-center gap-1"
+                  >
+                    Review open changes <ArrowRight className="w-3 h-3" />
+                  </Link>
+                ) : (
+                  <span className="text-[#1F5A3A] font-semibold">Zero schema violations</span>
+                )}
+              </div>
+            </div>
+
+            {/* 2. Critical */}
+            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C]">
+                  Critical Drift
+                </span>
+                <ShieldAlert className={`w-4 h-4 ${metrics.critical > 0 ? 'text-[#D8341B]' : 'text-[#9A978B]'}`} />
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
+                  {metrics.critical}
+                </span>
+                <span className="text-xs font-mono text-[#6B675C]">breaking</span>
+              </div>
+              <div className="mt-3 text-[11px] font-mono text-[#6B675C]">
+                {metrics.critical > 0 ? (
+                  <span className="text-[#D8341B] font-bold">Immediate attention required</span>
+                ) : (
+                  <span>No critical breaking changes</span>
+                )}
+              </div>
+            </div>
+
+            {/* 3. Servers Monitored */}
+            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C]">
+                  Servers Monitored
+                </span>
+                <Server className="w-4 h-4 text-[#9A978B]" />
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
+                  {metrics.serversMonitored}
+                </span>
+                <span className="text-xs font-mono text-[#6B675C]">endpoints</span>
+              </div>
+              <div className="mt-3 text-[11px] font-mono text-[#6B675C] flex items-center gap-2">
+                <span className="text-[#1F5A3A] font-semibold">{metrics.healthyServers} healthy</span>
+                {metrics.failingServers > 0 && (
+                  <>
+                    <span>·</span>
+                    <span className="text-[#D8341B] font-semibold">{metrics.failingServers} failing</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* 4. Last Scan */}
+            <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C]">
+                  Last Scan
+                </span>
+                <Activity className="w-4 h-4 text-[#9A978B]" />
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-xl sm:text-2xl font-extrabold font-mono text-[#0D0D0C] truncate">
+                  {metrics.lastScanAt ? <TimeAgo date={metrics.lastScanAt} /> : 'Never'}
+                </span>
+              </div>
+              <div className="mt-3 text-[11px] font-mono text-[#6B675C]">
+                <span>Automated background interval</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Grid Layout: Needs Attention (Left 7 cols) & At-Risk Agents (Right 5 cols) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left: Needs Attention */}
+            <div className="lg:col-span-8 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-[#D8341B]" />
+                  <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#0D0D0C]">
+                    Needs Attention (Latest Unresolved)
+                  </h2>
+                </div>
+                <Link
+                  to="/app/changes"
+                  className="text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C] inline-flex items-center gap-1"
+                >
+                  View all ({metrics.openRisks}) <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+
+              {metrics.needsAttention.length === 0 ? (
+                <div className="rounded-xl border border-[#DCD8CB] bg-white p-8 text-center shadow-xs">
+                  <CheckCircle2 className="w-8 h-8 text-[#1F5A3A] mx-auto mb-2" />
+                  <p className="font-mono text-xs font-semibold text-[#0D0D0C]">
+                    No changes needing attention
+                  </p>
+                  <p className="font-mono text-[11px] text-[#6B675C] mt-1">
+                    All tools and schemas match their baseline snapshots.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-[#DCD8CB] bg-white overflow-hidden shadow-xs divide-y divide-[#DCD8CB]">
+                  {metrics.needsAttention.map((change) => {
+                    const firstChange = change.changes[0];
+                    return (
+                      <Link
+                        key={change._id}
+                        to={`/app/changes/${change._id}`}
+                        className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F3F1EA]/60 transition-colors group block"
+                      >
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <RiskBadge risk={change.risk} />
+                            <span className="text-xs font-mono font-bold text-[#0D0D0C] truncate">
+                              {change.dependencyId?.name || 'MCP Server'}
+                            </span>
+                            {change.projectId?.name && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F3F1EA] text-[#6B675C]">
+                                {change.projectId.name}
+                              </span>
+                            )}
+                            <span className="text-[11px] font-mono text-[#9A978B] ml-auto sm:ml-0">
+                              <TimeAgo date={change.createdAt} />
+                            </span>
+                          </div>
+
+                          <div className="text-xs font-mono text-[#44423C] truncate">
+                            {firstChange ? (
+                              <span>
+                                <span className="font-bold text-[#0D0D0C]">{firstChange.tool}</span>: {firstChange.detail}
+                              </span>
+                            ) : (
+                              'Schema drift detected across tools'
+                            )}
+                          </div>
+
+                          {/* Affected Agents chips */}
+                          {change.affectedAgents && change.affectedAgents.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <span className="text-[10px] font-mono text-[#6B675C]">Affects:</span>
+                              {change.affectedAgents.map((agent) => (
+                                <span
+                                  key={agent}
+                                  className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-[#D8341B]/10 text-[#D8341B] border border-[#D8341B]/20"
+                                >
+                                  {agent}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                          <span className="text-xs font-mono font-bold text-[#6B675C] group-hover:text-[#0D0D0C] flex items-center gap-1">
+                            Inspect Diff <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                          </span>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right: At-Risk AI Agents */}
+            <div className="lg:col-span-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Bot className="w-4 h-4 text-[#0D0D0C]" />
+                  <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#0D0D0C]">
+                    At-Risk Agents
+                  </h2>
+                </div>
+                <Link
+                  to="/app/projects"
+                  className="text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C]"
+                >
+                  Manage
+                </Link>
+              </div>
+
+              {metrics.atRiskAgents.length === 0 ? (
+                <div className="rounded-xl border border-[#DCD8CB] bg-white p-6 text-center shadow-xs">
+                  <Bot className="w-6 h-6 text-[#9A978B] mx-auto mb-2" />
+                  <p className="font-mono text-xs font-semibold text-[#0D0D0C]">
+                    All agents operational
+                  </p>
+                  <p className="font-mono text-[11px] text-[#6B675C] mt-1">
+                    No active drift impacting mapped agent tools.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-[#DCD8CB] bg-white overflow-hidden shadow-xs divide-y divide-[#DCD8CB]">
+                  {metrics.atRiskAgents.map((agent) => (
+                    <div key={agent.name} className="p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Cpu className="w-3.5 h-3.5 text-[#6B675C]" />
+                          <span className="font-mono text-xs font-bold text-[#0D0D0C]">
+                            {agent.name}
+                          </span>
+                        </div>
+                        {agent.criticalCount > 0 ? (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#D8341B] text-white">
+                            {agent.criticalCount} Critical
+                          </span>
+                        ) : agent.changesCount > 0 ? (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#E56D00] text-white">
+                            {agent.changesCount} Warning
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#1F5A3A]/15 text-[#1F5A3A]">
+                            Healthy
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] font-mono text-[#6B675C]">
+                        <span>Project: {agent.projectName}</span>
+                        <span>{agent.tools.length} mapped tools</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Quick tip box */}
+              <div className="rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] p-4 text-xs font-mono text-[#6B675C] space-y-1">
+                <span className="font-bold text-[#0D0D0C] uppercase tracking-wide block">
+                  Blast Radius Tracking
+                </span>
+                <p className="text-[11px] leading-relaxed">
+                  Map tools to your agents under Project Settings to get instant alerts whenever an upstream MCP schema mutation breaks specific agent tools.
+                </p>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      <UpgradeModal isOpen={upgradeOpen} onClose={() => setUpgradeOpen(false)} />
+    </div>
+  );
+}

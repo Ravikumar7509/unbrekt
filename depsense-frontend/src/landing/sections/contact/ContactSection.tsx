@@ -1,0 +1,140 @@
+import { useState, type FormEvent } from 'react';
+import { Mail, Check, Send, AlertCircle } from 'lucide-react';
+import { Button } from '../../../shared/ui/Button';
+import { api } from '../../../shared/lib/api';
+
+/** Contact section with direct email link and server-side inquiry form. */
+export default function ContactSection() {
+  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [message, setMessage] = useState('');
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      await api('/auth/contact', {
+        method: 'POST',
+        body: { name: name.trim(), email: email.trim(), message: message.trim() }
+      });
+      setSubmitted(true);
+      setName('');
+      setEmail('');
+      setMessage('');
+      setTimeout(() => setSubmitted(false), 5000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to send message. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <section id="contact" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB]">
+      <div className="max-w-7xl mx-auto px-6">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-12 items-start">
+          {/* Left Column */}
+          <div className="md:col-span-5 space-y-4">
+            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
+              Questions? <br />
+              Talk to us.
+            </h2>
+            <p className="text-base text-[#6B675C] leading-relaxed">
+              Early access inquiries, enterprise self-hosting setups, or MCP integrations. We read every message and respond within 24 hours.
+            </p>
+
+            <div className="pt-4">
+              <a
+                href="mailto:hello@depsense.dev"
+                className="inline-flex items-center gap-2 font-mono text-sm text-[#0D0D0C] border-b border-[#1F5A3A] pb-0.5 hover:text-[#1F5A3A] transition-colors"
+              >
+                <Mail className="w-4 h-4" />
+                <span>hello@depsense.dev</span>
+              </a>
+            </div>
+          </div>
+
+          {/* Right Column: Inquiry Form */}
+          <div className="md:col-span-7">
+            <form
+              onSubmit={handleSubmit}
+              className="p-6 sm:p-8 rounded-xl border border-[#DCD8CB] bg-white shadow-sm space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-mono uppercase tracking-wider text-[#6B675C] mb-1.5">
+                  Name
+                </label>
+                <input
+                  required
+                  type="text"
+                  placeholder="Your Name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-md border border-[#DCD8CB] bg-[#F3F1EA] text-sm text-[#0D0D0C] focus:outline-none focus:border-[#1F5A3A]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono uppercase tracking-wider text-[#6B675C] mb-1.5">
+                  Email
+                </label>
+                <input
+                  required
+                  type="email"
+                  placeholder="name@company.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-md border border-[#DCD8CB] bg-[#F3F1EA] text-sm text-[#0D0D0C] focus:outline-none focus:border-[#1F5A3A]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono uppercase tracking-wider text-[#6B675C] mb-1.5">
+                  Message
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  placeholder="Tell us about your AI agents stack and what dependencies you are monitoring..."
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-md border border-[#DCD8CB] bg-[#F3F1EA] text-sm text-[#0D0D0C] focus:outline-none focus:border-[#1F5A3A] resize-y"
+                />
+              </div>
+
+              {errorMsg && (
+                <div className="p-3 rounded-md bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs text-[#D8341B] font-mono">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              <div className="pt-2 flex items-center justify-between">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={submitting}
+                  className="font-mono text-xs uppercase tracking-wider py-2.5 px-5"
+                >
+                  <Send className="w-3.5 h-3.5 mr-2" />
+                  <span>{submitting ? 'Sending...' : 'Send Message'}</span>
+                </Button>
+
+                {submitted && (
+                  <span className="flex items-center gap-1.5 text-xs text-[#1F5A3A] font-semibold">
+                    <Check className="w-4 h-4 text-[#1F5A3A]" />
+                    <span>Sent! We'll reply shortly.</span>
+                  </span>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

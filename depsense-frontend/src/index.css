@@ -1,0 +1,254 @@
+
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Roboto:ital,wght@0,100..900;1,100..900&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap');
+@import "tailwindcss";
+:root {
+  color-scheme: light;
+  /* Page backgrounds & structural elements */
+  --bg: #F3F1EA;          /* page background (cream) */
+  --surface: #FFFFFF;     /* cards, sidebar, inputs */
+  --surface-2: #ECE9DF;   /* hover rows, nested panels */
+  --line: #DCD8CB;        /* borders, dividers */
+  --line-strong: #B9B8AE; /* hover borders */
+ 
+  /* Typography / Text */
+  --ink: #0D0D0C;         /* main text, primary dark buttons */
+  --muted: #6B675C;       /* secondary text, labels */
+  --faint: #9A978B;       /* placeholders, disabled */
+ 
+  /* Brand Accents */
+  --lime: #C8F031;        /* primary accent: buttons, badges, highlights (fill only, never text on cream) */
+  --lime-hover: #B8DD22;
+  --forest: #1F5A3A;      /* accent for text/links/numbers on cream */
+  --forest-bg: #E3EFE7;
+ 
+  /* Risk levels (badges, alerts, diff) */
+  --critical: #D8341B;
+  --critical-bg: #FDE7E2;
+  --high: #C2570C;
+  --high-bg: #FBEBDD;
+  --medium: #8A6D00;
+  --medium-bg: #F6EFCF;
+  --low: #55606B;
+  --low-bg: #E8EAEC;
+  --ok: #2E7D4F;
+  --ok-bg: #DDF2E8;
+ 
+  /* Dark terminal / diff viewer (dark block on light page) */
+  --term-bg: #0D0D0C;
+  --term-line: #2A2B31;
+  --term-text: #C9C6BA;
+  --term-dim: #77746A;
+  --term-type: #A9D6B8;      /* types, strings */
+  --term-add: #C8F031;       /* added line text */
+  --term-add-bg: rgba(141,181,128,.16);
+  --term-del: #FF9A8A;       /* removed line text */
+  --term-del-bg: rgba(216,52,27,.18);
+  --term-risk: #FF7A66;
+ 
+  /* Shape / Border Radii */
+  --radius: 8px;
+  --radius-sm: 6px;
+ 
+  /* Typography Families */
+  --sans: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+
+@theme {
+  /* Page backgrounds & structural elements */
+  --color-bg: #F3F1EA;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #ECE9DF;
+  --color-line: #DCD8CB;
+  --color-line-strong: #B9B8AE;
+
+  /* Typography */
+  --color-ink: #0D0D0C;
+  --color-muted: #6B675C;
+  --color-faint: #9A978B;
+
+  /* Brand Accents */
+  --color-lime: #C8F031;
+  --color-lime-hover: #B8DD22;
+  --color-forest: #1F5A3A;
+  --color-forest-bg: #E3EFE7;
+
+  /* Risk levels & Alerts */
+  --color-critical: #D8341B;
+  --color-critical-bg: #FDE7E2;
+  --color-high: #C2570C;
+  --color-high-bg: #FBEBDD;
+  --color-medium: #8A6D00;
+  --color-medium-bg: #F6EFCF;
+  --color-low: #55606B;
+  --color-low-bg: #E8EAEC;
+  --color-ok: #2E7D4F;
+  --color-ok-bg: #DDF2E8;
+
+  /* Dark Terminal / Diff Viewer */
+  --color-term-bg: #0D0D0C;
+  --color-term-line: #2A2B31;
+  --color-term-text: #C9C6BA;
+  --color-term-dim: #77746A;
+  --color-term-type: #A9D6B8;
+  --color-term-add: #C8F031;
+  --color-term-add-bg: rgba(141, 181, 128, 0.16);
+  --color-term-del: #FF9A8A;
+  --color-term-del-bg: rgba(216, 52, 27, 0.18);
+  --color-term-risk: #FF7A66;
+
+  /* Border Radii */
+  --radius-default: 8px;
+  --radius-sm: 6px;
+
+  /* Typography Families */
+  --font-sans: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+/* Universal High-Contrast Selection Style: Always dark ink on brand lime accent */
+::selection {
+  background-color: #C8F031;
+  color: #0D0D0C !important;
+}
+
+::-moz-selection {
+  background-color: #C8F031;
+  color: #0D0D0C !important;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 76px;
+  scrollbar-width: thin;
+  scrollbar-color: #C9C5B8 #F3F1EA;
+}
+
+body {
+  margin: 0;
+  background-color: #F3F1EA;
+  color: #0D0D0C;
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-marquee {
+  display: inline-flex;
+  white-space: nowrap;
+  animation: marquee 55s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulseGlow {
+  0%, 100% { opacity: 0.6; filter: drop-shadow(0 0 2px rgba(200, 240, 49, 0.4)); }
+  50% { opacity: 1; filter: drop-shadow(0 0 8px rgba(200, 240, 49, 0.8)); }
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes signalFlow {
+  0% { transform: translateX(-100%); opacity: 0; }
+  50% { opacity: 1; }
+  100% { transform: translateX(100%); opacity: 0; }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-pulseGlow {
+  animation: pulseGlow 2.5s ease-in-out infinite;
+}
+
+.animate-floatSlow {
+  animation: floatSlow 3.5s ease-in-out infinite;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom Editorial Cream Scrollbar matching Website Palette */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F3F1EA;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: #C9C5B8;
+  border-radius: 9999px;
+  border: 2px solid #F3F1EA;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: #9A978B;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: #0D0D0C;
+}
+
+::-webkit-scrollbar-corner {
+  background: #F3F1EA;
+}
+
+/* Remove default clunky Windows scrollbar arrows */
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Dark code & terminal blocks scrollbar */
+pre::-webkit-scrollbar,
+.terminal-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+pre::-webkit-scrollbar-track,
+.terminal-scrollbar::-webkit-scrollbar-track {
+  background: #0D0D0C;
+}
+
+pre::-webkit-scrollbar-thumb,
+.terminal-scrollbar::-webkit-scrollbar-thumb {
+  background-color: #2A2B31;
+  border-radius: 9999px;
+  border: 1px solid #0D0D0C;
+}
+
+pre::-webkit-scrollbar-thumb:hover,
+.terminal-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: #77746A;
+}
+

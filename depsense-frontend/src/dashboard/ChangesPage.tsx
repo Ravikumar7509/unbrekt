@@ -1,0 +1,294 @@
+import { useState, useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useApi } from './hooks/useApi';
+import { RiskBadge } from './components/RiskBadge';
+import { TimeAgo } from './components/TimeAgo';
+import { Spinner } from './components/Spinner';
+import { ErrorBox } from './components/ErrorBox';
+import type { ProjectData } from './components/ProjectCard';
+import {
+  CheckCircle2,
+  ArrowRight,
+  RefreshCw,
+  Search
+} from 'lucide-react';
+
+interface ChangeItem {
+  _id: string;
+  projectId?: { _id: string; name: string };
+  dependencyId?: { _id: string; name: string; url: string; type: string };
+  risk: 'critical' | 'high' | 'medium' | 'low' | 'none';
+  confidence: number;
+  changes: Array<{ tool: string; severity: string; detail: string }>;
+  affectedAgents: string[];
+  status: 'open' | 'acknowledged' | 'resolved' | 'muted';
+  createdAt: string;
+}
+
+interface ChangesResponse {
+  changes: ChangeItem[];
+  total: number;
+  hasMore: boolean;
+}
+
+export default function ChangesPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const riskFilter = searchParams.get('risk') || 'all';
+  const statusFilter = searchParams.get('status') || 'all';
+  const projectFilter = searchParams.get('projectId') || 'all';
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const { data: projects } = useApi<ProjectData[]>('/projects');
+
+  const queryUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    if (riskFilter !== 'all') params.set('risk', riskFilter);
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    if (projectFilter !== 'all') params.set('projectId', projectFilter);
+    params.set('limit', '50');
+    return `/changes?${params.toString()}`;
+  }, [riskFilter, statusFilter, projectFilter]);
+
+  const { data, error, loading, reload } = useApi<ChangesResponse>(queryUrl);
+
+  const setFilter = (key: string, value: string) => {
+    const updated = new URLSearchParams(searchParams);
+    if (value === 'all') {
+      updated.delete(key);
+    } else {
+      updated.set(key, value);
+    }
+    setSearchParams(updated);
+  };
+
+  const filteredChanges = useMemo(() => {
+    if (!data?.changes) return [];
+    if (!searchTerm.trim()) return data.changes;
+    const term = searchTerm.toLowerCase().trim();
+    return data.changes.filter(
+      (c) =>
+        c.dependencyId?.name.toLowerCase().includes(term) ||
+        c.projectId?.name.toLowerCase().includes(term) ||
+        c.changes.some((item) => item.tool.toLowerCase().includes(term) || item.detail.toLowerCase().includes(term)) ||
+        c.affectedAgents.some((a) => a.toLowerCase().includes(term))
+    );
+  }, [data?.changes, searchTerm]);
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-200">
+      {/* Page Title */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#DCD8CB]/70">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans">
+              Changes & Drift Feed
+            </h1>
+            {data && data.total > 0 && (
+              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-full bg-[#0D0D0C] text-[#C8F031]">
+                {data.total}
+              </span>
+            )}
+          </div>
+          <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
+            Every schema drift, parameter addition, and breaking signature change detected across your MCP servers.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => reload()}
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer self-start sm:self-auto"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className="bg-white border border-[#DCD8CB] rounded-xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          {/* Search box */}
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#9A978B] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search by tool name, server, or affected agent..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/40 text-[#0D0D0C] placeholder-[#9A978B] focus:outline-hidden focus:border-[#0D0D0C]"
+            />
+          </div>
+
+          {/* Quick Filters */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Project Filter */}
+            {projects && projects.length > 0 && (
+              <select
+                value={projectFilter}
+                onChange={(e) => setFilter('projectId', e.target.value)}
+                className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer"
+              >
+                <option value="all">All Projects</option>
+                {projects.map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {/* Risk Filter */}
+            <select
+              value={riskFilter}
+              onChange={(e) => setFilter('risk', e.target.value)}
+              className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer"
+            >
+              <option value="all">All Risk Levels</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+
+            {/* Status Filter */}
+            <select
+              value={statusFilter}
+              onChange={(e) => setFilter('status', e.target.value)}
+              className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer"
+            >
+              <option value="all">All Statuses</option>
+              <option value="open">Open</option>
+              <option value="acknowledged">Acknowledged</option>
+              <option value="resolved">Resolved</option>
+              <option value="muted">Muted</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      {loading && !data ? (
+        <Spinner label="Loading drift events..." />
+      ) : error ? (
+        <ErrorBox message={error} onRetry={reload} />
+      ) : filteredChanges.length === 0 ? (
+        <div className="rounded-xl border border-[#DCD8CB] bg-white p-12 text-center shadow-xs">
+          <CheckCircle2 className="w-10 h-10 text-[#1F5A3A] mx-auto mb-3" />
+          <h3 className="font-sans font-bold text-lg uppercase text-[#0D0D0C] tracking-tight">
+            No changes found
+          </h3>
+          <p className="font-mono text-xs text-[#6B675C] max-w-md mx-auto mt-1 leading-relaxed">
+            {searchTerm || riskFilter !== 'all' || statusFilter !== 'all'
+              ? 'No change records match your active search filters.'
+              : 'All registered MCP tools currently match their baseline schemas. No drift detected.'}
+          </p>
+          {(searchTerm || riskFilter !== 'all' || statusFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('');
+                setSearchParams({});
+              }}
+              className="mt-4 px-3 py-1.5 rounded-lg border border-[#DCD8CB] text-xs font-mono font-bold text-[#0D0D0C] hover:bg-[#F3F1EA] cursor-pointer"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-[#DCD8CB] bg-white overflow-hidden shadow-xs divide-y divide-[#DCD8CB]">
+          {filteredChanges.map((change) => {
+            const firstChange = change.changes[0];
+            const extraChangesCount = change.changes.length - 1;
+
+            return (
+              <Link
+                key={change._id}
+                to={`/app/changes/${change._id}`}
+                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#F3F1EA]/60 transition-colors group block"
+              >
+                <div className="space-y-2 flex-1 min-w-0">
+                  {/* Row 1: Badges & Timestamps */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <RiskBadge risk={change.risk} />
+
+                    <span className="text-xs font-mono font-bold text-[#0D0D0C]">
+                      {change.dependencyId?.name || 'MCP Server'}
+                    </span>
+
+                    {change.projectId?.name && (
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F3F1EA] text-[#6B675C]">
+                        {change.projectId.name}
+                      </span>
+                    )}
+
+                    {/* Status badge */}
+                    <span
+                      className={`text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full ${
+                        change.status === 'open'
+                          ? 'bg-[#D8341B]/15 text-[#D8341B] border border-[#D8341B]/30'
+                          : change.status === 'acknowledged'
+                          ? 'bg-[#E56D00]/15 text-[#E56D00] border border-[#E56D00]/30'
+                          : change.status === 'resolved'
+                          ? 'bg-[#1F5A3A]/15 text-[#1F5A3A] border border-[#1F5A3A]/30'
+                          : 'bg-[#9A978B]/20 text-[#6B675C]'
+                      }`}
+                    >
+                      {change.status}
+                    </span>
+
+                    <span className="text-[11px] font-mono text-[#9A978B] ml-auto sm:ml-0">
+                      <TimeAgo date={change.createdAt} />
+                    </span>
+                  </div>
+
+                  {/* Row 2: Detail message */}
+                  <div className="text-xs font-mono text-[#33312C] leading-relaxed">
+                    {firstChange ? (
+                      <div>
+                        <span className="font-bold text-[#0D0D0C] font-mono">
+                          [{firstChange.severity.toUpperCase()}] {firstChange.tool}
+                        </span>
+                        : {firstChange.detail}
+                        {extraChangesCount > 0 && (
+                          <span className="text-[#6B675C] ml-1.5 font-semibold">
+                            (+{extraChangesCount} more tool mutation{extraChangesCount > 1 ? 's' : ''})
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      'Detected schema drift across MCP tool declarations'
+                    )}
+                  </div>
+
+                  {/* Row 3: Affected Agents */}
+                  {change.affectedAgents && change.affectedAgents.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[10px] font-mono text-[#6B675C]">Affected Agents:</span>
+                      {change.affectedAgents.map((agent) => (
+                        <span
+                          key={agent}
+                          className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-[#D8341B]/10 text-[#D8341B] border border-[#D8341B]/20"
+                        >
+                          {agent}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Arrow Action */}
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  <span className="text-xs font-mono font-bold text-[#6B675C] group-hover:text-[#0D0D0C] flex items-center gap-1">
+                    Diff & Triage <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                  </span>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
