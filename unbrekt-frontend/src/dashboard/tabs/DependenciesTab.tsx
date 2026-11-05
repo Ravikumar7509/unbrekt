@@ -230,7 +230,7 @@ export default function DependenciesTab({
         </Button>
       </div>
 
-      {/* Dependencies Table or States */}
+      {/* Dependencies Modern Resource List */}
       {loading && !dependencies ? (
         <Spinner label="Loading MCP dependencies..." />
       ) : error ? (
@@ -245,15 +245,6 @@ export default function DependenciesTab({
         />
       ) : (
         <div className="rounded-xl border border-[#DCD8CB] bg-white overflow-hidden shadow-xs divide-y divide-[#DCD8CB]">
-          {/* Table Header */}
-          <div className="hidden md:grid grid-cols-12 px-6 py-3.5 bg-[#F3F1EA] text-[11px] font-mono uppercase tracking-wider text-[#6B675C] font-semibold items-center">
-            <div className="col-span-6">Server Name & Endpoint</div>
-            <div className="col-span-3">Status</div>
-            <div className="col-span-1">Last Scan</div>
-            <div className="col-span-2 text-right">Actions</div>
-          </div>
-
-          {/* Table Rows */}
           {dependencies.map((dep) => {
             const hasError = !!dep.lastError || dep.lastScanStatus === 'error';
             const isScanning = scanningId === dep._id;
@@ -261,11 +252,11 @@ export default function DependenciesTab({
             return (
               <div
                 key={dep._id}
-                className="p-4 sm:px-6 sm:py-4 flex flex-col md:grid md:grid-cols-12 md:items-center gap-3 md:gap-4 hover:bg-[#F3F1EA]/30 transition-colors"
+                className="p-4 sm:p-5 hover:bg-[#F3F1EA]/30 transition-colors space-y-2.5"
               >
-                {/* Column 1: Name and URL (50% table width so name never cuts off) */}
-                <div className="md:col-span-6 min-w-0">
-                  <div className="flex items-center gap-2">
+                {/* Top Line: Server Name, Type Badge, Status Badge & Actions */}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <Server className="w-4 h-4 text-[#1F5A3A] shrink-0" />
                     <span className="font-bold text-sm text-[#0D0D0C] font-mono tracking-tight" title={dep.name}>
                       {dep.name}
@@ -273,90 +264,37 @@ export default function DependenciesTab({
                     <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-[#ECE9DF] text-[#6B675C] shrink-0">
                       {dep.type || 'mcp'}
                     </span>
-                  </div>
 
-                  <div className="flex items-center gap-1.5 mt-1">
-                    <span className="text-xs text-[#6B675C] font-mono truncate" title={dep.url}>
-                      {dep.url}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyUrl(dep._id, dep.url)}
-                      className="p-1 text-[#9A978B] hover:text-[#0D0D0C] transition-colors shrink-0"
-                      title="Copy URL"
-                    >
-                      {copiedId === dep._id ? (
-                        <Check className="w-3.5 h-3.5 text-[#1F5A3A]" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Column 2: Status Badge & Full Readable Error */}
-                <div className="md:col-span-3 min-w-0">
-                  {hasError ? (
-                    <div className="flex flex-col gap-1">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[11px] font-bold uppercase tracking-wider bg-[#FDE7E2] text-[#D8341B] border border-[#D8341B]/30 self-start shrink-0">
+                    {/* Status Badge (Directly alongside server name) */}
+                    {hasError ? (
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#FDE7E2] text-[#D8341B] border border-[#D8341B]/30 shrink-0">
                         <AlertCircle className="w-3 h-3" />
                         <span>Error</span>
                       </span>
-                      {dep.lastError && (
-                        <span className="text-[11px] text-[#D8341B] font-mono leading-tight" title={dep.lastError}>
-                          {dep.lastError}
-                        </span>
-                      )}
-                    </div>
-                  ) : dep.lastScanStatus === 'first_snapshot' ? (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[11px] font-bold uppercase tracking-wider bg-[#E8F4FD] text-[#0A66C2] border border-[#0A66C2]/30 self-start shrink-0">
-                      <span>Baseline</span>
-                    </span>
-                  ) : dep.lastScanStatus === 'changed' ? (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[11px] font-bold uppercase tracking-wider bg-[#FFF0E6] text-[#DD5C1B] border border-[#DD5C1B]/30 self-start shrink-0">
-                      <span>Drift Detected</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[11px] font-bold uppercase tracking-wider bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/30 self-start shrink-0">
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>Healthy</span>
-                    </span>
-                  )}
-
-                  {/* Inline Toast Notification for this row */}
-                  {scanToast?.id === dep._id && (
-                    <div className="mt-1.5 text-[11px] font-mono flex items-center gap-1.5 text-[#0D0D0C]">
-                      <span>{scanToast.message}</span>
-                      {scanToast.isChange && onNavigateToChanges && (
-                        <button
-                          type="button"
-                          onClick={onNavigateToChanges}
-                          className="text-[#1F5A3A] font-bold underline cursor-pointer"
-                        >
-                          View Changes
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Column 3: Last Scan */}
-                <div className="hidden md:block md:col-span-1 text-xs text-[#6B675C] whitespace-nowrap">
-                  <TimeAgo date={dep.lastScannedAt || dep.createdAt} />
-                </div>
-
-                {/* Column 4: Row Actions */}
-                <div className="md:col-span-2 flex items-center justify-between md:justify-end gap-2 shrink-0 pt-2.5 md:pt-0 border-t md:border-t-0 border-[#DCD8CB]/40">
-                  <div className="md:hidden">
-                    <TimeAgo date={dep.lastScannedAt || dep.createdAt} />
+                    ) : dep.lastScanStatus === 'first_snapshot' ? (
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#E8F4FD] text-[#0A66C2] border border-[#0A66C2]/30 shrink-0">
+                        <span>Baseline</span>
+                      </span>
+                    ) : dep.lastScanStatus === 'changed' ? (
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#FFF0E6] text-[#DD5C1B] border border-[#DD5C1B]/30 shrink-0">
+                        <span>Drift Detected</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/30 shrink-0">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>Healthy</span>
+                      </span>
+                    )}
                   </div>
-                  <div className="flex items-center gap-2">
+
+                  {/* Actions (Scan & Delete) aligned neatly to the right */}
+                  <div className="flex items-center gap-2 shrink-0">
                     <Button
                       variant="outline"
                       disabled={isScanning}
                       loading={isScanning}
                       onClick={() => handleScanNow(dep)}
-                      className="text-xs py-1.5 px-2.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap shadow-2xs"
+                      className="text-xs py-1 px-2.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap shadow-2xs font-mono font-semibold"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isScanning ? 'animate-spin' : ''}`} />
                       <span>Scan</span>
@@ -372,6 +310,58 @@ export default function DependenciesTab({
                     </button>
                   </div>
                 </div>
+
+                {/* Sub Line: Full Endpoint URL & Last Scan Timestamp */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B675C] font-mono">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="truncate max-w-[320px] sm:max-w-[500px]" title={dep.url}>
+                      {dep.url}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyUrl(dep._id, dep.url)}
+                      className="p-0.5 text-[#9A978B] hover:text-[#0D0D0C] transition-colors shrink-0 cursor-pointer"
+                      title="Copy URL"
+                    >
+                      {copiedId === dep._id ? (
+                        <Check className="w-3.5 h-3.5 text-[#1F5A3A]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  <span className="text-[#DCD8CB] hidden sm:inline">·</span>
+
+                  <span className="text-[11px] text-[#9A978B] flex items-center gap-1">
+                    <span>Scanned:</span>
+                    <TimeAgo date={dep.lastScannedAt || dep.createdAt} />
+                  </span>
+                </div>
+
+                {/* Error Banner Callout (Full width on single line, clearly readable) */}
+                {hasError && dep.lastError && (
+                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[#FDE7E2]/60 border border-[#D8341B]/20 text-[#D8341B] text-xs font-mono">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span className="font-semibold leading-normal">{dep.lastError}</span>
+                  </div>
+                )}
+
+                {/* Inline Toast Notification for this row */}
+                {scanToast?.id === dep._id && (
+                  <div className="text-[11px] font-mono flex items-center gap-1.5 text-[#0D0D0C] bg-[#F3F1EA] p-2 rounded-lg">
+                    <span>{scanToast.message}</span>
+                    {scanToast.isChange && onNavigateToChanges && (
+                      <button
+                        type="button"
+                        onClick={onNavigateToChanges}
+                        className="text-[#1F5A3A] font-bold underline cursor-pointer ml-auto"
+                      >
+                        View Changes
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
