@@ -167,7 +167,7 @@ export default function AlertsPage() {
             Select the minimum risk level that triggers an automated security notification.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 pt-1">
             {riskOptions.map((opt) => {
               const isSelected = minRiskLevel === opt.id;
               return (
