@@ -476,9 +476,9 @@ export default function GraphTab({ projectId }: GraphTabProps) {
             </h3>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Legend */}
-            <div className="hidden sm:flex items-center gap-3.5 text-xs font-mono text-[#6B675C] mr-1">
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            {/* Legend - visible on all screens */}
+            <div className="flex items-center gap-2.5 sm:gap-3 text-[11px] sm:text-xs font-mono text-[#6B675C] mr-0.5 sm:mr-1">
               <span className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-[#2E7D4F]" /> Healthy
               </span>
@@ -836,73 +836,67 @@ export default function GraphTab({ projectId }: GraphTabProps) {
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Live Pipeline Connection Flow Ribbon */}
-      {activeNode && (
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="p-3.5 rounded-xl bg-white border border-[#DCD8CB] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#9A978B]">
-              Active Path:
-            </span>
-            <span className="font-bold text-[#0D0D0C] px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB]">
-              {activeNode.type.toUpperCase()}: {activeNode.id}
-            </span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#1F5A3A]" />
-            <span className="text-[#1F5A3A] font-semibold">
-              {activeNode.type === 'agent'
-                ? `${agents.find((a) => a.id === activeNode.id)?.tools.length || 0} Tools Connected · 1 Target Workflow Pipeline`
-                : activeNode.type === 'tool'
-                ? `Powers ${agents.filter((a) => a.tools.includes(activeNode.id)).length} AI Agent(s)`
-                : activeNode.type === 'server'
-                ? `Upstream Host for ${tools.filter((t) => t.server === activeNode.id || servers.some((s) => s._id === activeNode.id && s.name === t.server)).length} Monitored Tools`
-                : 'Execution Workflow Pipeline Connected'}
-            </span>
-          </div>
-
-          <span className="text-[10px] text-[#9A978B] font-mono">
-            Hover any node to trace wire connection
-          </span>
-        </motion.div>
-      )}
-
-      {/* Node Inspector Drawer */}
-      {selectedNode && (
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="p-5 rounded-xl border border-[#DCD8CB] bg-white shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-        >
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono uppercase font-bold text-[#6B675C]">
-                {selectedNode.type} Node:
-              </span>
-              <span className="font-bold text-sm text-[#0D0D0C] font-sans">
-                {selectedNode.title}
-              </span>
-              {selectedNode.status === 'drift' && (
-                <span className="text-[10px] font-mono font-bold bg-[#D8341B] text-white px-2 py-0.5 rounded uppercase">
-                  Drift Warning
+        {/* Permanent Fixed Status Bar (Zero Layout Shift - 100% Stable Height) */}
+        <div className="h-11 px-4 py-2 border-t border-[#DCD8CB] bg-[#FAF9F5] flex items-center justify-between gap-3 text-xs font-mono shrink-0 select-none">
+          {selectedNode ? (
+            <div className="flex items-center justify-between w-full gap-3 truncate">
+              <div className="flex items-center gap-2 truncate">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#9A978B] shrink-0">
+                  {selectedNode.type.toUpperCase()}:
                 </span>
-              )}
+                <span className="font-bold text-[#0D0D0C] truncate font-sans">
+                  {selectedNode.title}
+                </span>
+                {selectedNode.status === 'drift' && (
+                  <span className="text-[9px] font-mono font-bold bg-[#D8341B] text-white px-1.5 py-0.2 rounded uppercase shrink-0">
+                    Drift Warning
+                  </span>
+                )}
+                <span className="text-[#6B675C] truncate text-[11px] hidden sm:inline">
+                  · {selectedNode.detail}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedNode(null)}
+                className="px-2 py-0.5 rounded border border-[#DCD8CB] text-[10px] font-mono text-[#6B675C] hover:text-[#0D0D0C] hover:border-[#0D0D0C] bg-white cursor-pointer shrink-0"
+              >
+                Clear
+              </button>
             </div>
-            <p className="text-xs font-mono text-[#6B675C]">{selectedNode.detail}</p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setSelectedNode(null)}
-            className="px-3 py-1.5 rounded-md border border-[#DCD8CB] text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C] hover:border-[#0D0D0C] cursor-pointer"
-          >
-            Close Inspector
-          </button>
-        </motion.div>
-      )}
+          ) : activeNode ? (
+            <div className="flex items-center justify-between w-full gap-3 truncate">
+              <div className="flex items-center gap-2 truncate">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#9A978B] shrink-0">
+                  Active Path:
+                </span>
+                <span className="font-bold text-[#0D0D0C] px-1.5 py-0.2 rounded bg-white border border-[#DCD8CB] text-[11px] shrink-0">
+                  {activeNode.type.toUpperCase()}: {activeNode.id}
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-[#1F5A3A] shrink-0" />
+                <span className="text-[#1F5A3A] font-semibold truncate text-[11px]">
+                  {activeNode.type === 'agent'
+                    ? `${agents.find((a) => a.id === activeNode.id)?.tools.length || 0} Tools Connected · 1 Target Workflow`
+                    : activeNode.type === 'tool'
+                    ? `Powers ${agents.filter((a) => a.tools.includes(activeNode.id)).length} AI Agent(s)`
+                    : activeNode.type === 'server'
+                    ? `Upstream Host for ${tools.filter((t) => t.server === activeNode.id || servers.some(s => s._id === activeNode.id && s.name === t.server)).length} Monitored Tools`
+                    : 'Target Execution Workflow Pipeline'}
+                </span>
+              </div>
+              <span className="text-[10px] text-[#9A978B] font-mono shrink-0 hidden md:inline">
+                Click node to lock details
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between w-full text-[11px] text-[#9A978B]">
+              <span>Hover or click any node to trace connection path & details</span>
+              <span className="hidden sm:inline text-[10px]">Pannable Canvas · Zoom: {Math.round(zoom * 100)}%</span>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
