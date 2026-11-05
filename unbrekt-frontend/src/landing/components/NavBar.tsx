@@ -12,7 +12,7 @@ export default function NavBar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <nav className="sticky top-0 z-50 bg-[#F3F1EA]/85 backdrop-blur-md border-b border-[#DCD8CB]">
+    <nav className={`sticky top-0 z-50 ${mobileMenuOpen ? 'bg-[#F3F1EA]' : 'bg-[#F3F1EA]/85 backdrop-blur-md'} border-b border-[#DCD8CB] transition-colors`}>
       <div className="max-w-7xl mx-auto px-6 h-[62px] flex items-center justify-between">
         {/* Brand Logo */}
         <Link to="/" className="group">
@@ -94,16 +94,29 @@ export default function NavBar() {
         </button>
       </div>
 
-      {/* Mobile Menu Drawer (Absolute Overlay to prevent page content shift) */}
+      {/* Mobile Menu Drawer & Full Page Backdrop Blur */}
       <AnimatePresence>
         {mobileMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="md:hidden absolute top-full left-0 right-0 w-full bg-[#F3F1EA]/95 backdrop-blur-md border-b border-[#DCD8CB] px-6 py-6 flex flex-col gap-4 shadow-2xl z-50 max-h-[calc(100vh-62px)] overflow-y-auto"
-          >
+          <>
+            {/* Full-screen Backdrop Blur (Blurs everything behind the menu) */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMobileMenuOpen(false)}
+              className="md:hidden fixed inset-0 top-[62px] bg-[#0D0D0C]/40 backdrop-blur-xl z-40"
+              aria-hidden="true"
+            />
+
+            {/* Menu Container */}
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="md:hidden absolute top-full left-0 right-0 w-full bg-[#FAF9F5] border-b border-[#DCD8CB] px-6 py-6 flex flex-col gap-4 shadow-2xl z-50 max-h-[calc(100vh-62px)] overflow-y-auto"
+            >
             <div className="flex flex-col gap-3 text-sm">
               <a
                 href="#features"
@@ -187,8 +200,9 @@ export default function NavBar() {
               )}
             </div>
           </motion.div>
-        )}
-      </AnimatePresence>
+        </>
+      )}
+    </AnimatePresence>
     </nav>
   );
 }
