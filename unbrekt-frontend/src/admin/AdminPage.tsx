@@ -178,7 +178,7 @@ export default function AdminPage() {
               <img
                 src={logoImg}
                 alt={`${siteConfig.name} Logo`}
-                className="w-6 h-6 rounded-md object-cover shadow-2xs"
+                className="w-6 h-6 object-contain"
               />
               <span className="font-extrabold text-lg uppercase tracking-tight font-sans">
                 {siteConfig.name} Super-Admin Console

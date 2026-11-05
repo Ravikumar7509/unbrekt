@@ -1,5 +1,5 @@
 import React from 'react';
-import logoImg from '../../assets/unbrekt_app_icon.png';
+import logoImg from '../../assets/Neon Lime U Logo Icon.png';
 import { siteConfig } from '../../config/site';
 
 export { logoImg };
@@ -21,9 +21,9 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   textClassName = ''
 }) => {
   const sizeMap = {
-    sm: { img: 'w-6 h-6 rounded-md', text: 'text-base' },
-    md: { img: 'w-7 h-7 rounded-md', text: 'text-lg' },
-    lg: { img: 'w-8 h-8 rounded-lg', text: 'text-2xl' }
+    sm: { img: 'w-6 h-6', text: 'text-base' },
+    md: { img: 'w-7 h-7', text: 'text-lg' },
+    lg: { img: 'w-8 h-8', text: 'text-2xl' }
   };
 
   const current = sizeMap[size];
@@ -33,7 +33,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       <img
         src={logoImg}
         alt={`${siteConfig.name} Logo`}
-        className={`${current.img} object-cover shadow-2xs group-hover:scale-105 transition-transform shrink-0 ${imageClassName}`}
+        className={`${current.img} object-contain group-hover:scale-105 transition-transform shrink-0 ${imageClassName}`}
       />
       {showText && (
         <span
