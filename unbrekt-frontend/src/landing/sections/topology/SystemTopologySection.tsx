@@ -570,7 +570,7 @@ export default function SystemTopologySection() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.6, delay: 0.48, ease: [0.16, 1, 0.3, 1] }}
-                className="bg-white border border-[#DCD8CB] rounded-xl p-4 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-5"
+                className="bg-white border border-[#DCD8CB] rounded-xl p-4 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5"
               >
                 <div className="flex items-start sm:items-center gap-3 sm:gap-4">
                   <div className="p-2.5 sm:p-3 rounded-xl bg-[#C8F031] text-[#0D0D0C] shrink-0 mt-0.5 sm:mt-0 shadow-xs">
@@ -589,13 +589,13 @@ export default function SystemTopologySection() {
                   </div>
                 </div>
 
-                <div className="shrink-0 w-full md:w-auto">
+                <div className="shrink-0 w-full lg:w-auto">
                   {simulatedPr?.url ? (
                     <a
                       href={simulatedPr.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-[#0D0D0C] text-[#C8F031] font-mono text-xs font-bold uppercase tracking-wider shadow-sm hover:bg-[#2A2B31] transition-all"
+                      className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-[#0D0D0C] text-[#C8F031] font-mono text-xs font-bold uppercase tracking-wider shadow-sm hover:bg-[#2A2B31] transition-all"
                     >
                       <GitPullRequest className="w-4 h-4 text-[#C8F031]" />
                       <span>PR #{simulatedPr.number} Opened ↗</span>
@@ -605,7 +605,7 @@ export default function SystemTopologySection() {
                       type="button"
                       disabled={simulatedPr?.loading}
                       onClick={handleSimulatePr}
-                      className="w-full md:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer shadow-xs transition-colors"
+                      className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer shadow-xs transition-colors"
                     >
                       <GitPullRequest className="w-4 h-4 text-[#0D0D0C]" />
                       <span>{simulatedPr?.loading ? 'Creating Branch & PR...' : 'Generate Automated PR'}</span>

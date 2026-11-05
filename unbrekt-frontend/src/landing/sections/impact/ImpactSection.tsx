@@ -39,7 +39,7 @@ export default function ImpactSection() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6, delay: 0.1 }}
-          className="grid grid-cols-1 md:grid-cols-5 rounded-xl border border-[#DCD8CB] bg-white divide-y md:divide-y-0 md:divide-x divide-[#DCD8CB] shadow-sm mb-16 overflow-hidden"
+          className="grid grid-cols-1 lg:grid-cols-5 rounded-xl border border-[#DCD8CB] bg-white divide-y lg:divide-y-0 lg:divide-x divide-[#DCD8CB] shadow-sm mb-16 overflow-hidden"
         >
           {chainSteps.map((step, idx) => {
             const isHit = step.status === 'hit';
@@ -86,18 +86,18 @@ export default function ImpactSection() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.4, delay: idx * 0.08 }}
-              className="group relative overflow-hidden flex flex-col md:flex-row md:items-center py-6 sm:py-7 px-4 sm:px-8 border-b border-[#DCD8CB] transition-colors cursor-default select-none"
+              className="group relative overflow-hidden flex flex-col lg:flex-row lg:items-center py-6 sm:py-7 px-4 sm:px-8 border-b border-[#DCD8CB] transition-colors cursor-default select-none"
             >
               {/* Lime slide-in hover effect from left to right */}
               <div className="absolute inset-0 bg-[#C8F031] -translate-x-full group-hover:translate-x-0 transition-transform duration-300 ease-out z-0 pointer-events-none" />
 
               {/* 1. Large Number */}
-              <div className="relative z-10 w-16 sm:w-24 shrink-0 font-black text-4xl sm:text-6xl text-[#0D0D0C] tracking-tight leading-none mb-2 md:mb-0">
+              <div className="relative z-10 w-16 sm:w-24 shrink-0 font-black text-4xl sm:text-6xl text-[#0D0D0C] tracking-tight leading-none mb-2 lg:mb-0">
                 {q.num}
               </div>
 
               {/* 2. Question */}
-              <div className="relative z-10 md:w-80 lg:w-96 shrink-0 font-bold text-lg sm:text-xl text-[#0D0D0C] leading-snug mb-1 md:mb-0 pr-4">
+              <div className="relative z-10 lg:w-96 shrink-0 font-bold text-lg sm:text-xl text-[#0D0D0C] leading-snug mb-2 lg:mb-0 pr-4">
                 {q.q}
               </div>
 

@@ -12,7 +12,7 @@ export default function FinalCta() {
           whileInView={{ opacity: 1, y: 0, scale: 1 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6 }}
-          className="rounded-2xl bg-[#C8F031] p-8 sm:p-14 flex flex-col md:flex-row md:items-center justify-between gap-8 shadow-sm relative overflow-hidden"
+          className="rounded-2xl bg-[#C8F031] p-8 sm:p-12 lg:p-14 flex flex-col lg:flex-row lg:items-center justify-between gap-8 shadow-sm relative overflow-hidden"
         >
           <div className="max-w-xl relative z-10">
             <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans leading-tight">

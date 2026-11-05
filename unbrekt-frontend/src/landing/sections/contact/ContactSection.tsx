@@ -37,9 +37,9 @@ export default function ContactSection() {
   return (
     <section id="contact" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB]">
       <div className="max-w-7xl mx-auto px-6">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-12 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           {/* Left Column */}
-          <div className="md:col-span-5 space-y-4">
+          <div className="lg:col-span-5 space-y-4">
             <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
               Questions? <br />
               Talk to us.
@@ -60,7 +60,7 @@ export default function ContactSection() {
           </div>
 
           {/* Right Column: Inquiry Form */}
-          <div className="md:col-span-7">
+          <div className="lg:col-span-7">
             <form
               onSubmit={handleSubmit}
               className="p-6 sm:p-8 rounded-xl border border-[#DCD8CB] bg-white shadow-sm space-y-4"

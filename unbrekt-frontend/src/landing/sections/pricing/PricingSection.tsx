@@ -18,7 +18,7 @@ export default function PricingSection() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.5 }}
-          className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12"
+          className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12"
         >
           <div>
             <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
@@ -30,7 +30,7 @@ export default function PricingSection() {
           </div>
 
           {/* Monthly / Annual Billing Toggle */}
-          <div className="flex items-center gap-3 bg-white p-1.5 rounded-lg border border-[#DCD8CB] self-start md:self-end shadow-xs">
+          <div className="flex items-center gap-3 bg-white p-1.5 rounded-lg border border-[#DCD8CB] self-start lg:self-end shadow-xs">
             <motion.button
               type="button"
               whileTap={{ scale: 0.96 }}
@@ -86,14 +86,14 @@ export default function PricingSection() {
             return (
               <div
                 key={idx}
-                className={`p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 transition-colors duration-200 ${
+                className={`p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 transition-colors duration-200 ${
                   p.isPick
                     ? 'bg-[#0D0D0C] text-[#F3F1EA]'
                     : 'bg-white hover:bg-[#C8F031]/10 text-[#0D0D0C]'
                 }`}
               >
                 {/* Plan Name & Tag */}
-                <div className="md:w-44 shrink-0">
+                <div className="lg:w-44 shrink-0">
                   <div className="flex items-center gap-2.5">
                     <h3 className="font-extrabold text-xl tracking-tight font-sans">
                       {p.name}
@@ -107,7 +107,7 @@ export default function PricingSection() {
                 </div>
 
                 {/* Price Display */}
-                <div className="md:w-48 shrink-0">
+                <div className="lg:w-48 shrink-0">
                   <div className="flex flex-col font-mono">
                     <div className="flex items-baseline gap-1">
                       <span className="text-3xl sm:text-4xl font-extrabold tracking-tight">
@@ -151,18 +151,18 @@ export default function PricingSection() {
                 </div>
 
                 {/* Action CTA */}
-                <div className="md:w-44 shrink-0 flex items-center justify-start md:justify-end">
+                <div className="lg:w-44 shrink-0 flex items-center justify-start lg:justify-end">
                   {p.href.startsWith('#') ? (
                     <a
                       href={p.href}
-                      className="inline-flex items-center justify-center w-full sm:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#0D0D0C] text-[#0D0D0C] border border-[#DCD8CB] text-center"
+                      className="inline-flex items-center justify-center w-full lg:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#0D0D0C] text-[#0D0D0C] border border-[#DCD8CB] text-center"
                     >
                       {p.cta}
                     </a>
                   ) : (
                     <Link
                       to={p.href}
-                      className={`inline-flex items-center justify-center w-full sm:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors text-center ${
+                      className={`inline-flex items-center justify-center w-full lg:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors text-center ${
                         p.isPick
                           ? 'bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C]'
                           : 'bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#0D0D0C] text-[#0D0D0C] border border-[#DCD8CB]'

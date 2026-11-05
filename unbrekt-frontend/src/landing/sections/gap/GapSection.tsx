@@ -27,10 +27,10 @@ export default function GapSection() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6, delay: 0.1 }}
-          className="grid grid-cols-1 md:grid-cols-2 rounded-xl border border-[#DCD8CB] overflow-hidden bg-white shadow-sm"
+          className="grid grid-cols-1 lg:grid-cols-2 rounded-xl border border-[#DCD8CB] overflow-hidden bg-white shadow-sm"
         >
           {/* Vendor Alert Card */}
-          <div className="p-8 sm:p-12 bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgba(13,13,12,0.035)_10px_11px)] border-b md:border-b-0 md:border-r border-[#DCD8CB] flex flex-col justify-between transition-colors hover:bg-white/80">
+          <div className="p-8 sm:p-12 bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgba(13,13,12,0.035)_10px_11px)] border-b lg:border-b-0 lg:border-r border-[#DCD8CB] flex flex-col justify-between transition-colors hover:bg-white/80">
             <div>
               <span className="font-mono text-xs uppercase tracking-wider text-[#6B675C] font-semibold block mb-4">
                 The vendor alert
