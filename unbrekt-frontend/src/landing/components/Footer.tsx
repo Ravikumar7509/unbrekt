@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { siteConfig } from '../../config/site';
+import { BrandLogo } from '../../shared/ui/BrandLogo';
 
 /** Minimalist editorial footer with dynamic branding and link columns. */
 export default function Footer() {
@@ -9,11 +10,8 @@ export default function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-5 gap-10 mb-12">
           {/* Brand Info */}
           <div className="md:col-span-2 space-y-3">
-            <Link to="/" className="inline-flex items-center gap-2">
-              <span className="w-3.5 h-3.5 bg-[#C8F031] rounded-xs inline-block" />
-              <span className="font-extrabold text-lg tracking-tight uppercase font-sans text-[#0D0D0C]">
-                {siteConfig.name}
-              </span>
+            <Link to="/" className="inline-flex group">
+              <BrandLogo size="md" />
             </Link>
             <p className="text-sm text-[#6B675C] max-w-sm leading-relaxed">
               {siteConfig.description}

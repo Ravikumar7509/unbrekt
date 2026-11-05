@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../shared/lib/api';
 import { Button } from '../shared/ui/Button';
 import { ArrowRight } from 'lucide-react';
-import { siteConfig } from '../config/site';
+import { BrandLogo } from '../shared/ui/BrandLogo';
 
 export default function WelcomePage() {
   const navigate = useNavigate();
@@ -54,11 +54,8 @@ export default function WelcomePage() {
   return (
     <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-center items-center p-4 sm:p-6 selection:bg-[#C8F031] selection:text-[#0D0D0C]">
       {/* Brand logo */}
-      <div className="flex items-center gap-2 mb-8">
-        <span className="w-4 h-4 bg-[#C8F031] inline-block rounded-xs" />
-        <span className="font-extrabold text-xl tracking-tight uppercase font-sans text-[#0D0D0C]">
-          {siteConfig.name}
-        </span>
+      <div className="mb-8">
+        <BrandLogo size="lg" />
       </div>
 
       <div className="bg-white border border-[#DCD8CB] rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-xl space-y-6">

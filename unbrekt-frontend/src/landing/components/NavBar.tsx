@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Menu, X, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { siteConfig } from '../../config/site';
+import { BrandLogo } from '../../shared/ui/BrandLogo';
 
 /** Production-grade sticky navigation bar with direct anchor links and auth awareness. */
 export default function NavBar() {
@@ -14,11 +15,8 @@ export default function NavBar() {
     <nav className="sticky top-0 z-50 bg-[#F3F1EA]/85 backdrop-blur-md border-b border-[#DCD8CB]">
       <div className="max-w-7xl mx-auto px-6 h-[62px] flex items-center justify-between">
         {/* Brand Logo */}
-        <Link to="/" className="flex items-center gap-2 group">
-          <span className="w-3.5 h-3.5 bg-[#C8F031] group-hover:rotate-45 transition-transform inline-block" />
-          <span className="font-extrabold text-lg tracking-tight uppercase font-sans text-[#0D0D0C]">
-            {siteConfig.name}
-          </span>
+        <Link to="/" className="group">
+          <BrandLogo size="md" />
         </Link>
 
         {/* Center Desktop Navigation */}

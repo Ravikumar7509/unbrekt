@@ -16,7 +16,7 @@ import {
 import { useAuth } from '../../auth/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { UpgradeModal } from './UpgradeModal';
-import { siteConfig } from '../../config/site';
+import { BrandLogo } from '../../shared/ui/BrandLogo';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -91,11 +91,8 @@ export const Sidebar: FC<SidebarProps> = ({ mobileOpen, onClose }) => {
       <div>
         {/* Brand Header */}
         <div className="h-[65px] px-6 border-b border-[#DCD8CB] flex items-center justify-between shrink-0">
-          <Link to="/app" onClick={onClose} className="flex items-center gap-2 group">
-            <span className="w-3.5 h-3.5 bg-[#C8F031] group-hover:rotate-45 transition-transform inline-block rounded-xs" />
-            <span className="font-extrabold text-lg tracking-tight uppercase font-sans text-[#0D0D0C]">
-              {siteConfig.name}
-            </span>
+          <Link to="/app" onClick={onClose} className="group">
+            <BrandLogo size="md" />
           </Link>
           <button
             type="button"

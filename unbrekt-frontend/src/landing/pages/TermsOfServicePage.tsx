@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft, FileText, CheckCircle2, AlertTriangle, ShieldCheck, Mail } from 'lucide-react';
 import { siteConfig } from '../../config/site';
+import { BrandLogo } from '../../shared/ui/BrandLogo';
 
 /** Terms of Service page detailing acceptable use, subscriptions, and SLA. */
 export default function TermsOfServicePage() {
@@ -11,11 +12,8 @@ export default function TermsOfServicePage() {
       {/* Top Navbar */}
       <header className="sticky top-0 z-40 bg-[#FDFCF7]/90 backdrop-blur-md border-b border-[#DCD8CB]">
         <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
-          <Link to="/" className="inline-flex items-center gap-2 group">
-            <span className="w-3.5 h-3.5 bg-[#C8F031] group-hover:rotate-45 transition-transform inline-block rounded-xs" />
-            <span className="font-extrabold text-base tracking-tight uppercase font-sans text-[#0D0D0C]">
-              {siteConfig.name}
-            </span>
+          <Link to="/" className="inline-flex group">
+            <BrandLogo size="sm" />
           </Link>
           <Link
             to="/"

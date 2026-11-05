@@ -5,6 +5,7 @@ import { Button } from '../shared/ui/Button';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { LogOut, ShieldCheck, Box, Server, Sparkles } from 'lucide-react';
 import { siteConfig } from '../config/site';
+import { BrandLogo } from '../shared/ui/BrandLogo';
 
 /** Protected dashboard home page displaying user credentials and active plan. */
 export default function DashboardPage() {
@@ -24,11 +25,8 @@ export default function DashboardPage() {
       <header className="bg-white border-b border-[#DCD8CB] px-6 py-4">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Link to="/" className="flex items-center gap-2">
-              <span className="w-3.5 h-3.5 bg-[#C8F031] inline-block" />
-              <span className="font-extrabold text-lg tracking-tight uppercase font-sans">
-                {siteConfig.name}
-              </span>
+            <Link to="/" className="group">
+              <BrandLogo size="md" />
             </Link>
             <span className="text-[#DCD8CB]">/</span>
             <span className="text-xs font-mono uppercase tracking-wider text-[#6B675C]">

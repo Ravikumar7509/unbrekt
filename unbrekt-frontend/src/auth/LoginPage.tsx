@@ -7,6 +7,7 @@ import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { SocialAuthButtons } from './components/SocialAuthButtons';
 import { siteConfig } from '../config/site';
+import { BrandLogo } from '../shared/ui/BrandLogo';
 
 /** Editorial login page for user authentication. */
 export default function LoginPage() {
@@ -48,11 +49,8 @@ export default function LoginPage() {
       <div className="relative z-10 w-full flex flex-col items-center pointer-events-none">
         {/* Brand Header */}
         <div className="text-center mb-8 pointer-events-auto">
-          <Link to="/" className="inline-flex items-center gap-2 mb-3 group">
-            <span className="w-4 h-4 bg-[#C8F031] group-hover:scale-110 transition-transform inline-block" />
-            <span className="font-extrabold text-2xl tracking-tight uppercase font-sans text-[#0D0D0C]">
-              {siteConfig.name}
-            </span>
+          <Link to="/" className="inline-flex mb-3 group">
+            <BrandLogo size="lg" />
           </Link>
           <p className="text-sm font-mono text-[#6B675C]">
             {siteConfig.tagline}

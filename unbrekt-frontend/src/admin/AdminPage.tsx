@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import { useApi } from '../dashboard/hooks/useApi';
 import { api } from '../shared/lib/api';
 import { siteConfig } from '../config/site';
+import { logoImg } from '../shared/ui/BrandLogo';
 import { Spinner } from '../dashboard/components/Spinner';
 import { ErrorBox } from '../dashboard/components/ErrorBox';
 import { TimeAgo } from '../dashboard/components/TimeAgo';
 import { ConfirmDialog } from '../dashboard/components/ConfirmDialog';
 import {
   Users,
-  Shield,
   Layers,
   Activity,
   Server,
@@ -174,10 +174,12 @@ export default function AdminPage() {
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
-            <div className="flex items-center gap-2">
-              <span className="w-3.5 h-3.5 bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center rounded-xs">
-                <Shield className="w-2.5 h-2.5" />
-              </span>
+            <div className="flex items-center gap-2.5">
+              <img
+                src={logoImg}
+                alt={`${siteConfig.name} Logo`}
+                className="w-6 h-6 rounded-md object-cover shadow-2xs"
+              />
               <span className="font-extrabold text-lg uppercase tracking-tight font-sans">
                 {siteConfig.name} Super-Admin Console
               </span>

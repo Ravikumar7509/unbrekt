@@ -5,7 +5,7 @@ import { Button } from '../shared/ui/Button';
 import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
 import { api } from '../shared/lib/api';
 import { AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { siteConfig } from '../config/site';
+import { BrandLogo } from '../shared/ui/BrandLogo';
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
@@ -70,11 +70,8 @@ export default function ResetPasswordPage() {
       <div className="relative z-10 w-full flex flex-col items-center pointer-events-none">
         {/* Brand Header */}
         <div className="text-center mb-8 pointer-events-auto">
-          <Link to="/" className="inline-flex items-center gap-2 mb-3 group">
-            <span className="w-4 h-4 bg-[#C8F031] group-hover:scale-110 transition-transform inline-block" />
-            <span className="font-extrabold text-2xl tracking-tight uppercase font-sans text-[#0D0D0C]">
-              {siteConfig.name}
-            </span>
+          <Link to="/" className="inline-flex mb-3 group">
+            <BrandLogo size="lg" />
           </Link>
           <p className="text-sm font-mono text-[#6B675C]">
             AI Agent Dependency & Change Intelligence
