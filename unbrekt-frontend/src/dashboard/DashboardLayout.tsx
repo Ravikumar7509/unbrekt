@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sidebar } from './components/Sidebar';
@@ -7,7 +7,30 @@ import { Topbar } from './components/Topbar';
 /** Root layout wrapper for all authenticated dashboard pages. */
 export default function DashboardLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    return localStorage.getItem('unbrekt_sidebar_collapsed') === 'true';
+  });
   const location = useLocation();
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem('unbrekt_sidebar_collapsed', String(next));
+      return next;
+    });
+  }, []);
+
+  // Keyboard shortcut Ctrl+B or Cmd+B to toggle sidebar hide/unhide
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [toggleSidebar]);
 
   // Dynamic header title based on current path
   const getPageTitle = () => {
@@ -24,11 +47,21 @@ export default function DashboardLayout() {
   return (
     <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col md:flex-row selection:bg-[#C8F031] selection:text-[#0D0D0C]">
       {/* Sidebar Navigation */}
-      <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
+      <Sidebar
+        mobileOpen={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebar}
+      />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <Topbar onOpenMobileMenu={() => setMobileOpen(true)} title={getPageTitle()} />
+      <div className="flex-1 flex flex-col min-w-0 transition-all duration-300">
+        <Topbar
+          onOpenMobileMenu={() => setMobileOpen(true)}
+          title={getPageTitle()}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={toggleSidebar}
+        />
 
         <AnimatePresence mode="wait">
           <motion.main

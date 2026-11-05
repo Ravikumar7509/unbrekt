@@ -11,7 +11,8 @@ import {
   Settings,
   X,
   Layers,
-  ShieldCheck
+  ShieldCheck,
+  PanelLeftClose
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useApi } from '../hooks/useApi';
@@ -21,6 +22,8 @@ import { BrandLogo } from '../../shared/ui/BrandLogo';
 interface SidebarProps {
   mobileOpen: boolean;
   onClose: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 interface NavItem {
@@ -37,7 +40,12 @@ interface OverviewQuick {
   serversMonitored: number;
 }
 
-export const Sidebar: FC<SidebarProps> = ({ mobileOpen, onClose }) => {
+export const Sidebar: FC<SidebarProps> = ({
+  mobileOpen,
+  onClose,
+  collapsed = false,
+  onToggleCollapse
+}) => {
   const location = useLocation();
   const { user } = useAuth();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
@@ -90,18 +98,33 @@ export const Sidebar: FC<SidebarProps> = ({ mobileOpen, onClose }) => {
       {/* Top Part: Brand & Navigation */}
       <div>
         {/* Brand Header */}
-        <div className="h-[65px] px-6 border-b border-[#DCD8CB] flex items-center justify-between shrink-0">
-          <Link to="/app" onClick={onClose} className="group">
+        <div className="h-[65px] px-5 sm:px-6 border-b border-[#DCD8CB] flex items-center justify-between shrink-0">
+          <Link to="/app" onClick={onClose} className="group flex items-center gap-2">
             <BrandLogo size="md" />
           </Link>
-          <button
-            type="button"
-            onClick={onClose}
-            className="md:hidden p-1 text-[#6B675C] hover:text-[#0D0D0C]"
-            aria-label="Close sidebar"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-1">
+            {/* Desktop Hide/Collapse Toggle Button */}
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              className="hidden md:flex p-1.5 text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA] rounded-lg transition-colors cursor-pointer"
+              title="Hide sidebar (Ctrl+B)"
+              aria-label="Hide sidebar"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+
+            {/* Mobile Close Button */}
+            <button
+              type="button"
+              onClick={onClose}
+              className="md:hidden p-1.5 text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA] rounded-lg transition-colors cursor-pointer"
+              aria-label="Close sidebar"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* 5 Core Navigation Links */}
@@ -213,7 +236,13 @@ export const Sidebar: FC<SidebarProps> = ({ mobileOpen, onClose }) => {
   return (
     <>
       {/* Desktop Persistent Sidebar */}
-      <aside className="hidden md:block shrink-0 h-screen sticky top-0">
+      <aside
+        className={`hidden md:block shrink-0 h-screen sticky top-0 transition-all duration-300 ease-in-out z-20 overflow-hidden ${
+          collapsed
+            ? 'w-0 -translate-x-full opacity-0 pointer-events-none'
+            : 'w-[240px] translate-x-0 opacity-100'
+        }`}
+      >
         {content}
       </aside>
 
