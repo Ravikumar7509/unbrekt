@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useApi } from '../hooks/useApi';
 import { ChangeCard, type ChangeEventData } from '../components/ChangeCard';
-import { EmptyState } from '../components/EmptyState';
 import { ErrorBox } from '../components/ErrorBox';
 import { Spinner } from '../components/Spinner';
-import { GitCompare } from 'lucide-react';
+import { ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { siteConfig } from '../../config/site';
 
 interface ChangesTabProps {
@@ -19,12 +18,24 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
 
   const [filterRisk, setFilterRisk] = useState<string>('all');
 
+  // Compute risk category counts for filter buttons
+  const riskCounts = useMemo(() => {
+    const list = changes || [];
+    return {
+      all: list.length,
+      critical: list.filter((c) => c.risk?.toLowerCase() === 'critical').length,
+      high: list.filter((c) => c.risk?.toLowerCase() === 'high').length,
+      medium: list.filter((c) => c.risk?.toLowerCase() === 'medium').length,
+      low: list.filter((c) => c.risk?.toLowerCase() === 'low').length
+    };
+  }, [changes]);
+
   const filterOptions = [
-    { label: 'All Risks', value: 'all' },
-    { label: 'Critical', value: 'critical' },
-    { label: 'High', value: 'high' },
-    { label: 'Medium', value: 'medium' },
-    { label: 'Low', value: 'low' }
+    { label: 'All', value: 'all', count: riskCounts.all },
+    { label: 'Critical', value: 'critical', count: riskCounts.critical },
+    { label: 'High', value: 'high', count: riskCounts.high },
+    { label: 'Medium', value: 'medium', count: riskCounts.medium },
+    { label: 'Low', value: 'low', count: riskCounts.low }
   ];
 
   const filteredChanges = (changes || []).filter((item) => {
@@ -32,10 +43,12 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
     return item.risk?.toLowerCase() === filterRisk.toLowerCase();
   });
 
+  const hasNoChanges = !changes || changes.length === 0;
+
   return (
     <div className="space-y-6">
-      {/* Top Header & Filter Bar */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      {/* Top Header Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-[#DCD8CB]/70">
         <div>
           <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
             Detected Changes & Drift
@@ -45,22 +58,12 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
           </p>
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-[#DCD8CB] overflow-x-auto max-w-full w-fit self-start xl:self-auto shrink-0">
-          {filterOptions.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setFilterRisk(opt.value)}
-              className={`px-3 py-1.5 rounded-md font-mono text-xs uppercase tracking-wider font-semibold transition-colors cursor-pointer shrink-0 ${
-                filterRisk === opt.value
-                  ? 'bg-[#0D0D0C] text-[#C8F031]'
-                  : 'text-[#6B675C] hover:text-[#0D0D0C]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        {/* Live Surveillance Status Indicator */}
+        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/20">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#1F5A3A] animate-pulse" />
+            <span>Surveillance Active</span>
+          </span>
         </div>
       </div>
 
@@ -69,25 +72,86 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
         <Spinner label="Loading change history..." />
       ) : error ? (
         <ErrorBox message={error} onRetry={reload} />
-      ) : !changes || changes.length === 0 ? (
-        <EmptyState
-          icon={GitCompare}
-          title="No Upstream Changes Detected"
-          description={`Your registered MCP servers are currently matching their baseline snapshots. When an upstream parameter, tool, or version changes, ${siteConfig.name} will log the diff here.`}
-        />
-      ) : filteredChanges.length === 0 ? (
-        <div className="rounded-xl border border-[#DCD8CB] bg-white p-8 text-center text-xs font-mono text-[#6B675C]">
-          No recorded change events match the "{filterRisk.toUpperCase()}" risk filter.
+      ) : hasNoChanges ? (
+        /* Zero-Changes Cohesive Hero State (No floating pill bar!) */
+        <div className="rounded-2xl border border-[#DCD8CB] bg-white p-8 sm:p-12 text-center shadow-xs space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-[#E3EFE7] border border-[#1F5A3A]/20 flex items-center justify-center mx-auto text-[#1F5A3A] shadow-2xs">
+            <ShieldCheck className="w-7 h-7" />
+          </div>
+
+          <div className="max-w-md mx-auto space-y-1.5">
+            <h3 className="font-extrabold text-base uppercase tracking-tight text-[#0D0D0C] font-sans">
+              No Upstream Changes Detected
+            </h3>
+            <p className="text-xs text-[#6B675C] font-mono leading-relaxed">
+              All registered MCP tools and schema definitions match their baseline snapshots. When an upstream parameter, tool, or version changes, {siteConfig.name} will capture and log the audit diff here.
+            </p>
+          </div>
+
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-[11px] font-mono text-[#6B675C]">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#F3F1EA] border border-[#DCD8CB]/60">
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#1F5A3A]" />
+              <span className="font-bold text-[#0D0D0C]">Contract Fidelity: 100%</span>
+            </span>
+            <span className="text-[#DCD8CB] hidden sm:inline">·</span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#F3F1EA] border border-[#DCD8CB]/60">
+              <span>Active Schema Drifts:</span>
+              <span className="font-bold text-[#0D0D0C]">0</span>
+            </span>
+          </div>
         </div>
       ) : (
+        /* Changes List with Integrated Filter Header */
         <div className="space-y-4">
-          {filteredChanges.map((change) => (
-            <ChangeCard
-              key={change._id}
-              change={change}
-              onNavigateToAgents={onNavigateToAgents}
-            />
-          ))}
+          {/* Integrated Filter Bar with Real-Time Counts */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white rounded-xl border border-[#DCD8CB] shadow-2xs w-fit">
+            {filterOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setFilterRisk(opt.value)}
+                className={`px-3 py-1.5 rounded-lg font-mono text-xs uppercase tracking-wider font-semibold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                  filterRisk === opt.value
+                    ? 'bg-[#0D0D0C] text-[#C8F031] shadow-2xs'
+                    : 'text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
+                }`}
+              >
+                <span>{opt.label}</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                    filterRisk === opt.value
+                      ? 'bg-[#C8F031]/20 text-[#C8F031]'
+                      : 'bg-[#ECE9DF] text-[#6B675C]'
+                  }`}
+                >
+                  {opt.count}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {filteredChanges.length === 0 ? (
+            <div className="rounded-xl border border-[#DCD8CB] bg-white p-8 text-center text-xs font-mono text-[#6B675C] space-y-2">
+              <p>No recorded change events match the "{filterRisk.toUpperCase()}" risk filter.</p>
+              <button
+                type="button"
+                onClick={() => setFilterRisk('all')}
+                className="text-[#1F5A3A] font-bold underline cursor-pointer"
+              >
+                Show All Changes
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredChanges.map((change) => (
+                <ChangeCard
+                  key={change._id}
+                  change={change}
+                  onNavigateToAgents={onNavigateToAgents}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
