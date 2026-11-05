@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { Menu, X, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
-import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
 
 /** Production-grade sticky navigation bar with direct anchor links and auth awareness. */
@@ -32,15 +31,6 @@ export default function NavBar() {
           </a>
           <a href="#pricing" className="hover:text-[#0D0D0C] transition-colors">
             Pricing
-          </a>
-          <a
-            href={siteConfig.links.docs}
-            target="_blank"
-            rel="noreferrer"
-            className="hover:text-[#0D0D0C] transition-colors inline-flex items-center gap-1"
-          >
-            <span>Docs</span>
-            <span className="text-[10px] text-[#6B675C]">↗</span>
           </a>
         </div>
 
@@ -145,14 +135,6 @@ export default function NavBar() {
                 className="py-1 text-[#0D0D0C] font-medium"
               >
                 Pricing
-              </a>
-              <a
-                href={siteConfig.links.docs}
-                target="_blank"
-                rel="noreferrer"
-                className="py-1 text-[#0D0D0C] font-medium"
-              >
-                Docs ↗
               </a>
             </div>
 
