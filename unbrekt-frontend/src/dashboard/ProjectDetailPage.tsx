@@ -92,13 +92,6 @@ export default function ProjectDetailPage() {
           </h1>
 
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            <div className="font-mono text-xs text-[#6B675C] bg-white px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] flex items-center gap-1.5 shadow-2xs">
-              <span className="text-[#9A978B]">ID:</span>
-              <span className="text-[#0D0D0C] font-bold truncate max-w-[90px] sm:max-w-[140px] md:max-w-none" title={project._id}>
-                {project._id}
-              </span>
-            </div>
-
             <button
               type="button"
               onClick={() => setShowDeleteConfirm(true)}
@@ -123,7 +116,7 @@ export default function ProjectDetailPage() {
               <button
                 key={tab.id}
                 onClick={() => setTab(tab.id)}
-                className={`flex items-center gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5 font-mono text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
+                className={`flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 lg:px-3 lg:py-2.5 font-mono text-[11px] lg:text-xs font-bold uppercase tracking-wide whitespace-nowrap transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
                   isActive
                     ? 'border-[#0D0D0C] text-[#0D0D0C] bg-white rounded-t-lg border-t border-x border-[#DCD8CB]'
                     : 'border-transparent text-[#6B675C] hover:text-[#0D0D0C] hover:bg-white/50 rounded-t-lg'

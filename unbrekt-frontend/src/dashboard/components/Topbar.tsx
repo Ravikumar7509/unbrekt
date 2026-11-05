@@ -35,13 +35,13 @@ export const Topbar: FC<TopbarProps> = ({ onOpenMobileMenu, title = 'Overview' }
 
   return (
     <header className="sticky top-0 z-30 h-[65px] bg-white border-b border-[#DCD8CB] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
-      {/* Left: Mobile Drawer Trigger & Page Title & Breadcrumbs */}
+      {/* Left: Mobile & Tablet Drawer Trigger & Page Title & Breadcrumbs */}
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-        {/* Mobile Drawer Trigger (Only on screens < 768px) */}
+        {/* Mobile & Tablet Drawer Trigger (Screens < 1024px) */}
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="md:hidden p-2 text-[#6B675C] hover:text-[#0D0D0C] rounded-lg hover:bg-[#F3F1EA] transition-colors shrink-0 cursor-pointer"
+          className="lg:hidden p-2 text-[#6B675C] hover:text-[#0D0D0C] rounded-lg hover:bg-[#F3F1EA] transition-colors shrink-0 cursor-pointer"
           aria-label="Open navigation menu"
         >
           <Menu className="w-5 h-5" />
@@ -51,8 +51,8 @@ export const Topbar: FC<TopbarProps> = ({ onOpenMobileMenu, title = 'Overview' }
           <span className="font-extrabold text-sm sm:text-base lg:text-lg tracking-tight uppercase font-sans text-[#0D0D0C] whitespace-nowrap truncate">
             {title}
           </span>
-          <span className="text-xs text-[#DCD8CB] font-mono hidden md:inline shrink-0">/</span>
-          <span className="text-xs text-[#6B675C] font-mono uppercase tracking-wider hidden md:inline shrink-0">
+          <span className="text-xs text-[#DCD8CB] font-mono hidden lg:inline shrink-0">/</span>
+          <span className="text-xs text-[#6B675C] font-mono uppercase tracking-wider hidden lg:inline shrink-0">
             Console
           </span>
         </div>
@@ -60,9 +60,9 @@ export const Topbar: FC<TopbarProps> = ({ onOpenMobileMenu, title = 'Overview' }
 
       {/* Right: Project Switcher, Notification Bell, User Menu */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {/* Project Switcher Dropdown (Controlled with real-time sync) */}
+        {/* Project Switcher Dropdown (Controlled with real-time sync for desktop) */}
         {projects && projects.length > 0 && (
-          <div className="relative hidden md:block">
+          <div className="relative hidden lg:block">
             <select
               aria-label="Filter by project"
               value={currentSelectValue}

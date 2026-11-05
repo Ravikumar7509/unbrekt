@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FC } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -13,12 +13,14 @@ import {
   Layers,
   ShieldCheck,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  ChevronDown
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { UpgradeModal } from './UpgradeModal';
 import { logoImg } from '../../shared/ui/BrandLogo';
+import type { ProjectData } from './ProjectCard';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -48,10 +50,21 @@ export const Sidebar: FC<SidebarProps> = ({
   onToggleCollapse
 }) => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const { data: overviewData } = useApi<OverviewQuick>('/overview');
+  const { data: projects } = useApi<ProjectData[]>('/projects');
+
+  // Determine currently selected project from URL pathname for drawer switcher
+  const activeProjectId = location.pathname.startsWith('/app/projects/')
+    ? location.pathname.split('/app/projects/')[1]?.split('?')[0]?.split('/')[0]
+    : 'all';
+
+  const currentSelectValue = (projects || []).some((p) => p._id === activeProjectId)
+    ? activeProjectId
+    : 'all';
 
   const plan = (user?.plan || 'free').toLowerCase();
   const isSuperAdmin = user?.role === 'admin' || user?.email?.toLowerCase() === 'satyaravi612@gmail.com';
@@ -105,7 +118,7 @@ export const Sidebar: FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onToggleCollapse}
-            className="hidden md:flex absolute -right-3 top-6 z-40 w-6 h-6 rounded-full bg-white border border-[#DCD8CB] hover:border-[#0D0D0C] shadow-xs items-center justify-center text-[#6B675C] hover:text-[#0D0D0C] transition-all cursor-pointer"
+            className="hidden lg:flex absolute -right-3 top-6 z-40 w-6 h-6 rounded-full bg-white border border-[#DCD8CB] hover:border-[#0D0D0C] shadow-xs items-center justify-center text-[#6B675C] hover:text-[#0D0D0C] transition-all cursor-pointer"
             title={isCollapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
@@ -142,6 +155,40 @@ export const Sidebar: FC<SidebarProps> = ({
               </button>
             )}
           </div>
+
+          {/* Mobile & Tablet Drawer Project Switcher */}
+          {isMobileDrawer && projects && projects.length > 0 && (
+            <div className="px-3.5 pt-3 pb-2 border-b border-[#DCD8CB]/70 bg-[#F3F1EA]/30">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[#9A978B] font-bold mb-1.5 flex items-center gap-1.5">
+                <FolderGit2 className="w-3 h-3 text-[#9A978B]" />
+                <span>Active Project</span>
+              </div>
+              <div className="relative">
+                <select
+                  aria-label="Filter by project"
+                  value={currentSelectValue}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'all') {
+                      navigate('/app/projects');
+                    } else {
+                      navigate(`/app/projects/${val}`);
+                    }
+                    onClose();
+                  }}
+                  className="w-full text-xs font-mono font-bold bg-white text-[#0D0D0C] pl-2.5 pr-7 py-2 rounded-lg border border-[#DCD8CB] hover:border-[#0D0D0C] focus:outline-hidden cursor-pointer appearance-none truncate transition-colors shadow-2xs"
+                >
+                  <option value="all">All Projects ({projects.length})</option>
+                  {projects.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-[#6B675C] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+          )}
 
           {/* 5 Core Navigation Links */}
           <div className={`space-y-1.5 ${isCollapsed ? 'p-2' : 'p-3.5'}`}>
@@ -281,19 +328,19 @@ export const Sidebar: FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop & Tablet Persistent Sidebar (Visible on md: 768px and up) */}
+      {/* Desktop Persistent Sidebar (Visible on lg: 1024px and up) */}
       <aside
-        className={`hidden md:block shrink-0 h-screen sticky top-0 transition-all duration-300 ease-in-out z-20 ${
+        className={`hidden lg:block shrink-0 h-screen sticky top-0 transition-all duration-300 ease-in-out z-20 ${
           collapsed ? 'w-[68px]' : 'w-[240px]'
         }`}
       >
         {renderSidebar(false)}
       </aside>
 
-      {/* Mobile Drawer Overlay (Only on mobile < 768px, ALWAYS renders with full names) */}
+      {/* Mobile & Tablet Drawer Overlay (For all screens < 1024px, ALWAYS renders with full names) */}
       <AnimatePresence>
         {mobileOpen && (
-          <div className="fixed inset-0 z-50 md:hidden flex overflow-hidden">
+          <div className="fixed inset-0 z-50 lg:hidden flex overflow-hidden">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}

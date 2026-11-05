@@ -47,7 +47,7 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col md:flex-row selection:bg-[#C8F031] selection:text-[#0D0D0C]">
+    <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col lg:flex-row selection:bg-[#C8F031] selection:text-[#0D0D0C]">
       {/* Sidebar Navigation */}
       <Sidebar
         mobileOpen={mobileOpen}
@@ -70,7 +70,7 @@ export default function DashboardLayout() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto"
+            className="flex-1 p-4 sm:p-6 lg:p-6 xl:p-8 max-w-7xl w-full mx-auto"
           >
             <Outlet />
           </motion.main>
