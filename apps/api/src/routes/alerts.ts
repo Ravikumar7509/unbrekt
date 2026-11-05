@@ -99,8 +99,8 @@ alertsRouter.post('/test', testAlertLimiter, async (req: Request, res: Response)
 
     // 1. Send test email if configured
     if (settings ? settings.emailEnabled : true) {
-      const subject = '[DepSense Test Alert] Notification channel verified';
-      const body = `Hello ${user.name || 'there'},\n\nThis is a verification test notification from your DepSense security monitoring engine.\nYour alerts are successfully configured!\n\nSeverity threshold: ${settings?.minRiskLevel?.toUpperCase() || 'HIGH'}\nChannel: Email\nStatus: Operational`;
+      const subject = '[Unbrekt Test Alert] Notification channel verified';
+      const body = `Hello ${user.name || 'there'},\n\nThis is a verification test notification from your Unbrekt security monitoring engine.\nYour alerts are successfully configured!\n\nSeverity threshold: ${settings?.minRiskLevel?.toUpperCase() || 'HIGH'}\nChannel: Email\nStatus: Operational`;
 
       results.email = await dispatchEmail(targetEmail, subject, body);
 
@@ -121,7 +121,7 @@ alertsRouter.post('/test', testAlertLimiter, async (req: Request, res: Response)
         userId,
         channel: 'slack',
         recipient: slackUrl,
-        subject: '[DepSense Test Alert] Slack channel verified',
+        subject: '[Unbrekt Test Alert] Slack channel verified',
         risk: 'info',
         status: results.slack ? 'sent' : 'failed'
       });

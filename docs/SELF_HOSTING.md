@@ -1,6 +1,6 @@
-# DepSense Enterprise: Self-Hosting Guide
+# Unbrekt Enterprise: Self-Hosting Guide
 
-DepSense can be deployed completely on-premise or within your private AWS/GCP/Azure VPC. Zero telemetry or schema data leaves your network boundary.
+Unbrekt can be deployed completely on-premise or within your private AWS/GCP/Azure VPC. Zero telemetry or schema data leaves your network boundary.
 
 ## Prerequisites
 - Docker Engine >= 24.0.0
@@ -8,10 +8,10 @@ DepSense can be deployed completely on-premise or within your private AWS/GCP/Az
 
 ## Quickstart (Single Command)
 
-1. Clone or copy your private DepSense deployment directory:
+1. Clone or copy your private Unbrekt deployment directory:
 ```bash
-git clone https://github.com/depsense/depsense.git
-cd depsense
+git clone https://github.com/unbrekt/unbrekt.git
+cd unbrekt
 ```
 
 2. Copy the configuration template:
@@ -19,7 +19,7 @@ cd depsense
 cp .env.example.selfhosted .env
 ```
 
-3. Launch DepSense:
+3. Launch Unbrekt:
 ```bash
 docker compose up -d
 ```

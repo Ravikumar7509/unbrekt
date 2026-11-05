@@ -1,4 +1,4 @@
-# Production Dockerfile for DepSense API
+# Production Dockerfile for Unbrekt API
 FROM node:20-alpine AS builder
 
 WORKDIR /app

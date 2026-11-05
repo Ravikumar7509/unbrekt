@@ -1,6 +1,6 @@
-# 🛡️ DepSense — Comprehensive SaaS Architectural Blueprint & Status Report
+# 🛡️ Unbrekt — Comprehensive SaaS Architectural Blueprint & Status Report
 
-> **Project Name:** DepSense (Autonomous AI Agent Dependency & MCP Schema Sentinel)  
+> **Project Name:** Unbrekt (Autonomous AI Agent Dependency & MCP Schema Sentinel)  
 > **Repository:** `depense` (Monorepo)  
 > **Environment:** Node.js 20+, TypeScript, Express, MongoDB Atlas, React 19, Vite, Tailwind CSS v4  
 > **Documentation Date:** 2026-10-11  
@@ -9,10 +9,10 @@
 
 ## 📌 Executive Summary
 
-### 1. DepSense Kya Hai? (What is DepSense?)
-**DepSense** ek enterprise-grade **AI Agent Observability aur MCP (Model Context Protocol) Dependency Management SaaS platform** hai. 
+### 1. Unbrekt Kya Hai? (What is Unbrekt?)
+**Unbrekt** ek enterprise-grade **AI Agent Observability aur MCP (Model Context Protocol) Dependency Management SaaS platform** hai. 
 
-Jaise web development me APIs ko monitor karne ke liye Datadog ya Sentry hota hai, aur npm/pip packages ke vulnerabilities ke liye Snyk hota hai — **DepSense theek wahi kaam AI Agents aur MCP Servers ke liye karta hai.**
+Jaise web development me APIs ko monitor karne ke liye Datadog ya Sentry hota hai, aur npm/pip packages ke vulnerabilities ke liye Snyk hota hai — **Unbrekt theek wahi kaam AI Agents aur MCP Servers ke liye karta hai.**
 
 ### 2. Yeh Kya Problem Solve Karta Hai? (Problem Statement)
 * Aaj kal modern software teams **AI Agents** (Claude Desktop, Cursor, LangChain, CrewAI, AutoGen, OpenAI Swarms) deploy kar rahi hain.
@@ -21,8 +21,8 @@ Jaise web development me APIs ko monitor karne ke liye Datadog ya Sentry hota ha
   * **AI Agents silently fail ho jaate hain.**
   * Agents galat parameters pass karne lagte hain, ya hallucinate karte hain.
   * Production workflows crash ho jaate hain bina kisi direct error log ke.
-* **DepSense ka Solution:**
-  * DepSense continuously background mein aapke MCP servers aur tool schemas ko surveil (scan) karta hai.
+* **Unbrekt ka Solution:**
+  * Unbrekt continuously background mein aapke MCP servers aur tool schemas ko surveil (scan) karta hai.
   * Har tool schema ka cryptographically hashed snapshot leta hai.
   * Deterministic AST Diff Engine se schema drift detect karta hai.
   * Blast Radius calculate karta hai ki is breaking change se **kaun-kaun se AI agents break honge**.
@@ -35,12 +35,12 @@ Jaise web development me APIs ko monitor karne ke liye Datadog ya Sentry hota ha
 ```mermaid
 flowchart TD
     subgraph Clients["1. Clients & Ingestion"]
-        CLI["DepSense CLI (CI/CD Pipeline)"]
-        UI["DepSense Web Console (React 19)"]
+        CLI["Unbrekt CLI (CI/CD Pipeline)"]
+        UI["Unbrekt Web Console (React 19)"]
         AgentFleet["AI Agent Fleet (Cursor, Claude, Swarms)"]
     end
 
-    subgraph CoreEngine["2. Core Diff Engine (@depsense/core)"]
+    subgraph CoreEngine["2. Core Diff Engine (@unbrekt/core)"]
         MCPClient["MCP Client (JSON-RPC 2.0 / SSE)"]
         OpenAPIParser["OpenAPI 3.1 Spec Parser"]
         Hasher["SHA-256 Signature Hasher"]
@@ -91,7 +91,7 @@ C:\Users\SHREYA\Desktop\depense/
 │       │   └── index.ts             # Server entrypoint (Port 4000)
 │       └── package.json
 │
-├── depsense-frontend/               # Modern Dashboard & Landing Page (React 19 + Vite)
+├── unbrekt-frontend/               # Modern Dashboard & Landing Page (React 19 + Vite)
 │   ├── src/
 │   │   ├── auth/                    # Login, Signup, OTP Verify, Forgot Password
 │   │   ├── dashboard/               # Main SaaS Console
@@ -111,16 +111,16 @@ C:\Users\SHREYA\Desktop\depense/
 │   └── package.json
 │
 ├── packages/
-│   ├── core/                        # Shared Deterministic Schema Engine (@depsense/core)
+│   ├── core/                        # Shared Deterministic Schema Engine (@unbrekt/core)
 │   │   └── src/
 │   │       ├── mcp.ts               # JSON-RPC MCP 2.0 client & tools/list query
 │   │       ├── diff.ts              # Semantic schema diff (Breaking vs Non-breaking)
 │   │       ├── hash.ts              # Canonical JSON hashing (SHA-256)
 │   │       └── types.ts             # Shared TypeScript interfaces
 │   │
-│   └── cli/                         # Standalone Developer CLI (npx depsense)
+│   └── cli/                         # Standalone Developer CLI (npx unbrekt)
 │       └── bin/
-│           └── depsense.js          # CLI commands (check, snapshot, audit)
+│           └── unbrekt.js          # CLI commands (check, snapshot, audit)
 │
 ├── docker-compose.yml               # Self-hosted container setup
 └── package.json                     # Monorepo root orchestrator
@@ -239,9 +239,9 @@ C:\Users\SHREYA\Desktop\depense/
 sequenceDiagram
     autonumber
     actor Dev as Developer / Engineer
-    participant UI as DepSense Frontend
-    participant API as DepSense API
-    participant Engine as Diff Engine (@depsense/core)
+    participant UI as Unbrekt Frontend
+    participant API as Unbrekt API
+    participant Engine as Diff Engine (@unbrekt/core)
     participant MCP as Remote MCP Server
     participant Alert as Email & Slack
 
@@ -262,7 +262,7 @@ sequenceDiagram
     API->>Alert: Dispatch Immediate Email & Slack Alert
     Alert-->>Dev: 🚨 Breaking Schema Drift Detected!
 
-    Dev->>UI: 3. Open DepSense Console
+    Dev->>UI: 3. Open Unbrekt Console
     UI->>API: GET /api/changes/:id
     API-->>UI: Return Visual AST Diff & Fix Recipe
     Dev->>Dev: Update AI Agent Code
@@ -307,17 +307,17 @@ Aapka core application completely functional aur beautifully designed hai. Produ
 * **MongoDB:** Aapka existing MongoDB Atlas cluster already production-ready hai.
 
 ### Phase 3: Developer Ecosystem (CLI & GitHub Actions)
-* `@depsense/cli` ko npm registry par publish karein (`npm publish --access public`).
+* `@unbrekt/cli` ko npm registry par publish karein (`npm publish --access public`).
 * GitHub Action create karein taaki developers apne PR (Pull Request) checks me MCP schema breaking changes ko CI/CD pipeline me test kar sakein:
   ```yaml
-  name: DepSense Schema Check
+  name: Unbrekt Schema Check
   on: [pull_request]
   jobs:
     check:
       runs-on: ubuntu-latest
       steps:
         - uses: actions/checkout@v4
-        - run: npx depsense check --project ${{ secrets.DEPSENSE_PROJECT_ID }}
+        - run: npx unbrekt check --project ${{ secrets.UNBREKT_PROJECT_ID }}
   ```
 
 ### Phase 4: Team Collaboration (Multi-user RBAC)
@@ -327,6 +327,6 @@ Aapka core application completely functional aur beautifully designed hai. Produ
 
 ## 🏆 Final Conclusion
 
-Aapka DepSense project ek **cutting-edge, high-demand 2026 AI developer tool SaaS** hai. 
+Aapka Unbrekt project ek **cutting-edge, high-demand 2026 AI developer tool SaaS** hai. 
 
 Market mein AI Agents aur MCP servers explode kar rahe hain, aur unke schema changes ko track karne wala observability platform har AI engineering team ki critical requirement ban raha hai. Architecture, backend, frontend, database, aur UI design sabhi enterprise standards ke mutabiq successfully structured hain!

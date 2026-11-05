@@ -54,7 +54,7 @@ billingRouter.post('/create-order', requireAuth, async (req: Request, res: Respo
     if (!config.PAYMENTS_ENABLED) {
       res.status(200).json({
         enabled: false,
-        message: 'Online checkout is currently invitation-only. Contact the DepSense admin (satyaravi612@gmail.com) for complimentary early-access tier upgrades.',
+        message: 'Online checkout is currently invitation-only. Contact the Unbrekt admin (satyaravi612@gmail.com) for complimentary early-access tier upgrades.',
         plan,
         amount,
         currency
@@ -81,8 +81,8 @@ billingRouter.post('/create-order', requireAuth, async (req: Request, res: Respo
     let upiUrl = '';
     if (config.PAYMENT_PROVIDER === 'upi_qr' || currency === 'INR') {
       const vpa = config.UPI_VPA || 'satyaravi612@gmail.com';
-      const payee = config.UPI_PAYEE_NAME || 'DepSense Technologies';
-      const note = `DepSense ${plan.toUpperCase()} ${orderId}`;
+      const payee = config.UPI_PAYEE_NAME || 'Unbrekt Technologies';
+      const note = `Unbrekt ${plan.toUpperCase()} ${orderId}`;
       upiUrl = `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(payee)}&am=${amount}&tn=${encodeURIComponent(note)}&cu=INR`;
     }
 
@@ -159,11 +159,11 @@ billingRouter.post('/verify', requireAuth, async (req: Request, res: Response): 
     // Notify Super Admin of the upgrade
     dispatchEmail(
       'satyaravi612@gmail.com',
-      `[DepSense Upgrade] User upgraded to ${transaction.plan.toUpperCase()}`,
+      `[Unbrekt Upgrade] User upgraded to ${transaction.plan.toUpperCase()}`,
       `
       <div style="font-family: -apple-system, sans-serif; max-width: 600px; padding: 24px; border: 1px solid #DCD8CB; border-radius: 8px;">
         <h2 style="color: #0D0D0C; margin-top: 0;">Subscription Plan Upgrade</h2>
-        <p>A user has successfully upgraded their DepSense subscription:</p>
+        <p>A user has successfully upgraded their Unbrekt subscription:</p>
         <ul>
           <li><strong>User:</strong> ${user?.email} (${user?.name || 'N/A'})</li>
           <li><strong>New Plan:</strong> ${transaction.plan.toUpperCase()}</li>
@@ -173,7 +173,7 @@ billingRouter.post('/verify', requireAuth, async (req: Request, res: Response): 
           <li><strong>Payment Ref / UTR:</strong> ${transaction.paymentId || 'N/A'}</li>
           <li><strong>Provider:</strong> ${transaction.provider}</li>
         </ul>
-        <p style="color: #6B675C; font-size: 12px; margin-top: 24px;">DepSense Automated Governance System</p>
+        <p style="color: #6B675C; font-size: 12px; margin-top: 24px;">Unbrekt Automated Governance System</p>
       </div>
       `
     ).catch(() => {});

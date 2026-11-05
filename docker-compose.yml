@@ -3,27 +3,27 @@ version: '3.8'
 services:
   mongodb:
     image: mongo:6.0
-    container_name: depsense-mongo
+    container_name: unbrekt-mongo
     restart: always
     environment:
-      MONGO_INITDB_DATABASE: depsense
+      MONGO_INITDB_DATABASE: unbrekt
     ports:
       - '27017:27017'
     volumes:
       - mongo-data:/data/db
     networks:
-      - depsense-net
+      - unbrekt-net
 
   api:
     build:
       context: .
       dockerfile: Dockerfile.api
-    container_name: depsense-api
+    container_name: unbrekt-api
     restart: always
     environment:
       NODE_ENV: production
       PORT: 4000
-      MONGODB_URI: mongodb://mongodb:27017/depsense
+      MONGODB_URI: mongodb://mongodb:27017/unbrekt
       JWT_SECRET: ${JWT_SECRET:-3f3f9bfb95bf1adbbe04f5234469d4fed17c001467abad90e65b965b556af836}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-7959e890374410a48a4477f9c883e81255095fd1373238c0b0d2d4d592b673eb}
       API_URL: ${API_URL:-http://localhost:4000}
@@ -33,23 +33,23 @@ services:
     depends_on:
       - mongodb
     networks:
-      - depsense-net
+      - unbrekt-net
 
   web:
     build:
-      context: ./depsense-frontend
+      context: ./unbrekt-frontend
       dockerfile: Dockerfile
-    container_name: depsense-web
+    container_name: unbrekt-web
     restart: always
     ports:
       - '80:80'
     depends_on:
       - api
     networks:
-      - depsense-net
+      - unbrekt-net
 
 networks:
-  depsense-net:
+  unbrekt-net:
     driver: bridge
 
 volumes:

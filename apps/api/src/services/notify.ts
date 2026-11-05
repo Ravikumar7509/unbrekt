@@ -31,7 +31,7 @@ export async function dispatchEmail(
   if (transporter) {
     try {
       await transporter.sendMail({
-        from: `"DepSense Security" <${config.SMTP_USER}>`,
+        from: `"Unbrekt Security" <${config.SMTP_USER}>`,
         to,
         subject,
         text,
@@ -84,7 +84,7 @@ export function renderAlert(
   depName: string,
   changeEvent: IChangeEvent
 ): AlertContent {
-  const subject = `[DepSense Alert - ${changeEvent.risk.toUpperCase()}] Breaking changes in ${depName} (${projectName})`;
+  const subject = `[Unbrekt Alert - ${changeEvent.risk.toUpperCase()}] Breaking changes in ${depName} (${projectName})`;
 
   const changesList = changeEvent.changes
     .map((c) => `- [${c.severity.toUpperCase()}] ${c.tool}: ${c.detail}`)
@@ -94,7 +94,7 @@ export function renderAlert(
     ? changeEvent.affectedAgents.join(', ')
     : 'None directly mapped';
 
-  const body = `DepSense detected breaking changes in your MCP dependency.
+  const body = `Unbrekt detected breaking changes in your MCP dependency.
 
 Project: ${projectName}
 Dependency: ${depName}
@@ -131,8 +131,8 @@ export async function sendPasswordResetEmail(
   resetToken: string
 ): Promise<void> {
   const resetLink = `${config.APP_URL}/reset-password?token=${resetToken}`;
-  const subject = '[DepSense] Password Reset Request';
-  const body = `You requested a password reset for your DepSense account.
+  const subject = '[Unbrekt] Password Reset Request';
+  const body = `You requested a password reset for your Unbrekt account.
 
 Click the following link to reset your password (valid for 30 minutes):
 ${resetLink}
@@ -142,8 +142,8 @@ If you did not request this, please ignore this email. Your password will remain
 
   const html = `
     <div style="font-family: monospace, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #F3F1EA; border: 1px solid #DCD8CB; border-radius: 12px; color: #0D0D0C;">
-      <h2 style="margin-top: 0; text-transform: uppercase;">DepSense Password Reset</h2>
-      <p>You requested a password reset for your DepSense account.</p>
+      <h2 style="margin-top: 0; text-transform: uppercase;">Unbrekt Password Reset</h2>
+      <p>You requested a password reset for your Unbrekt account.</p>
       <p style="margin: 24px 0;">
         <a href="${resetLink}" style="background: #0D0D0C; color: #C8F031; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Reset Password</a>
       </p>
@@ -165,22 +165,22 @@ export async function sendSignupOtpEmail(
   userName?: string
 ): Promise<void> {
   const greeting = userName ? `Hello ${userName},` : 'Hello,';
-  const subject = `[DepSense] Your Verification Code: ${otpCode}`;
+  const subject = `[Unbrekt] Your Verification Code: ${otpCode}`;
   const body = `${greeting}
 
-Your 6-digit verification code to complete your DepSense account registration is:
+Your 6-digit verification code to complete your Unbrekt account registration is:
 
 ${otpCode}
 
 This code will expire in 10 minutes. If you did not request this, please ignore this email.
 
 Best regards,
-DepSense Security Team
+Unbrekt Security Team
 `;
 
   const html = `
     <div style="font-family: monospace, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #F3F1EA; border: 1px solid #DCD8CB; border-radius: 12px; color: #0D0D0C;">
-      <h2 style="margin-top: 0; text-transform: uppercase;">Verify Your DepSense Account</h2>
+      <h2 style="margin-top: 0; text-transform: uppercase;">Verify Your Unbrekt Account</h2>
       <p>${greeting}</p>
       <p>Use the following 6-digit verification code to complete your registration:</p>
       <div style="background: #0D0D0C; color: #C8F031; font-size: 28px; font-weight: bold; letter-spacing: 8px; text-align: center; padding: 16px; border-radius: 8px; margin: 20px 0;">
@@ -222,7 +222,7 @@ export async function sendSlackAlert(
     .join('\n');
 
   const payload = {
-    text: `[DepSense Alert - ${changeEvent.risk.toUpperCase()}] Breaking changes in ${depName} (${projectName})`,
+    text: `[Unbrekt Alert - ${changeEvent.risk.toUpperCase()}] Breaking changes in ${depName} (${projectName})`,
     attachments: [
       {
         color: severityColor,
@@ -268,7 +268,7 @@ export async function sendSlackAlert(
             elements: [
               {
                 type: 'mrkdwn',
-                text: '🛡️ *DepSense AgentGuard* · Continuous MCP Schema Surveillance'
+                text: '🛡️ *Unbrekt AgentGuard* · Continuous MCP Schema Surveillance'
               }
             ]
           }
@@ -301,7 +301,7 @@ export async function sendSlackTestNotification(webhookUrl: string, projectName:
   if (!webhookUrl) return false;
 
   const payload = {
-    text: `✅ DepSense Slack Integration Connected for ${projectName}`,
+    text: `✅ Unbrekt Slack Integration Connected for ${projectName}`,
     attachments: [
       {
         color: '#C8F031',
@@ -310,7 +310,7 @@ export async function sendSlackTestNotification(webhookUrl: string, projectName:
             type: 'section',
             text: {
               type: 'mrkdwn',
-              text: `*DepSense Alert Channel Connected*\nProject *${projectName}* is now broadcasting breaking MCP schema drift and agent impact alerts directly to this channel.`
+              text: `*Unbrekt Alert Channel Connected*\nProject *${projectName}* is now broadcasting breaking MCP schema drift and agent impact alerts directly to this channel.`
             }
           }
         ]

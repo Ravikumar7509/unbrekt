@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
-import type { MCPTool } from '@depsense/core';
+import type { MCPTool } from '@unbrekt/core';
 
 export interface ISnapshot extends Document {
   dependencyId: Types.ObjectId;

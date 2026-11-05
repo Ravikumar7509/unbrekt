@@ -1,6 +1,6 @@
-# DepSense
+# Unbrekt
 
-**DepSense** is a developer tool for detecting changes in MCP server and AI tool schemas. It stores a baseline of a dependency's tool definitions, checks later versions for drift, records the changes, and can notify a team so they can investigate before an integration breaks.
+**Unbrekt** is a developer tool for detecting changes in MCP server and AI tool schemas. It stores a baseline of a dependency's tool definitions, checks later versions for drift, records the changes, and can notify a team so they can investigate before an integration breaks.
 
 > **Current project status:** This repository contains an early-stage MVP/prototype. Its dashboard and core scan workflow are present, but some integrations and production features described in older architecture notes are partial, simulated, or not yet verified end to end. Do not treat it as a production-ready monitoring or billing service without further implementation and testing.
 
@@ -8,7 +8,7 @@
 
 AI agents often rely on tools exposed by MCP servers, OpenAI-style tool definitions, or APIs. If an upstream tool is renamed, removed, or changes its parameter schema, an agent that depends on it may stop working.
 
-DepSense aims to make such changes visible by:
+Unbrekt aims to make such changes visible by:
 
 1. Registering a tool endpoint under a project.
 2. Fetching its available tools and storing an initial snapshot.
@@ -17,7 +17,7 @@ DepSense aims to make such changes visible by:
 5. Matching changed tool names against manually configured agent mappings.
 6. Showing the event in the dashboard and sending configured notifications.
 
-DepSense detects and reports schema changes; it does **not** monitor live agent executions or automatically repair an agent's code.
+Unbrekt detects and reports schema changes; it does **not** monitor live agent executions or automatically repair an agent's code.
 
 ## How it works
 
@@ -56,8 +56,8 @@ The shared diff engine currently checks tool additions/removals, descriptions, p
 |---|---|
 | `apps/api/` | Express and TypeScript API, MongoDB models, authentication, scheduled scans, and notifications |
 | `packages/core/` | Shared tool-fetching, hashing, normalization, and schema-diff logic |
-| `packages/cli/` | `depsense` command-line scanner and snapshot comparison tool |
-| `depsense-frontend/` | React/Vite landing page, authentication screens, and dashboard |
+| `packages/cli/` | `unbrekt` command-line scanner and snapshot comparison tool |
+| `unbrekt-frontend/` | React/Vite landing page, authentication screens, and dashboard |
 | `docs/SELF_HOSTING.md` | Self-hosting notes; verify against the current deployment files before using |
 | `PROJECT_ARCHITECTURE.md` | Detailed architecture/status notes; some claims are aspirational and should be checked against code |
 
@@ -67,17 +67,17 @@ The shared diff engine currently checks tool additions/removals, descriptions, p
 - Express API and Mongoose
 - MongoDB
 - React, Vite, and Tailwind CSS
-- `@depsense/core` shared package and a Node.js CLI
+- `@unbrekt/core` shared package and a Node.js CLI
 
 ## CLI usage
 
 The CLI supports the following commands:
 
 ```text
-depsense scan <url> [--type mcp|openai|api] [--token <token>] [--out <file>]
-depsense diff <baseline.json> <current.json> [--fail-on-breaking]
-depsense help
-depsense version
+unbrekt scan <url> [--type mcp|openai|api] [--token <token>] [--out <file>]
+unbrekt diff <baseline.json> <current.json> [--fail-on-breaking]
+unbrekt help
+unbrekt version
 ```
 
 `scan` fetches and displays a tool schema and can write it to a JSON file. `diff` compares two local JSON snapshots. The current CLI does not implement the `--project` option shown in some architecture-document CI examples.
@@ -94,11 +94,11 @@ depsense version
 
 ## Market and positioning
 
-The product addresses a growing problem as teams connect AI agents to more external tools: upstream contract changes can break integrations. DepSense's clearest initial positioning is:
+The product addresses a growing problem as teams connect AI agents to more external tools: upstream contract changes can break integrations. Unbrekt's clearest initial positioning is:
 
 > **Detect breaking changes in MCP and AI tool schemas before they disrupt agent integrations.**
 
-Potential users include AI application teams, developers maintaining MCP servers, and organizations with many tool integrations. The space is emerging and competitive: teams may also use API monitoring, contract testing, schema registries, CI checks, or broader AI observability platforms. To stand out, DepSense needs dependable scans, useful compatibility analysis, low false-positive rates, and a well-integrated CI workflow.
+Potential users include AI application teams, developers maintaining MCP servers, and organizations with many tool integrations. The space is emerging and competitive: teams may also use API monitoring, contract testing, schema registries, CI checks, or broader AI observability platforms. To stand out, Unbrekt needs dependable scans, useful compatibility analysis, low false-positive rates, and a well-integrated CI workflow.
 
 This is a product opportunity, not a guarantee of market demand or commercial success.
 
@@ -123,7 +123,7 @@ npm run build:core
 npm run build:api
 npm run dev:api
 
-# In a separate terminal, from depsense-frontend
+# In a separate terminal, from unbrekt-frontend
 npm install
 npm run dev
 ```

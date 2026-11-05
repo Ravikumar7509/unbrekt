@@ -40,7 +40,7 @@ app.use(
       if (!origin || allowedOrigins.has(origin)) {
         callback(null, true);
       } else {
-        callback(new Error('Origin not allowed by DepSense CORS policy'));
+        callback(new Error('Origin not allowed by Unbrekt CORS policy'));
       }
     },
     credentials: true

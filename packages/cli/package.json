@@ -1,17 +1,17 @@
 {
-  "name": "@depsense/cli",
+  "name": "@unbrekt/cli",
   "version": "1.0.0",
   "description": "Developer CLI scanner for MCP servers, OpenAI tool schemas, and upstream API drift",
   "type": "module",
   "bin": {
-    "depsense": "./bin/depsense.js"
+    "unbrekt": "./bin/unbrekt.js"
   },
   "scripts": {
-    "start": "node ./bin/depsense.js",
-    "test": "node ./bin/depsense.js --help"
+    "start": "node ./bin/unbrekt.js",
+    "test": "node ./bin/unbrekt.js --help"
   },
   "dependencies": {
-    "@depsense/core": "*"
+    "@unbrekt/core": "*"
   },
   "keywords": [
     "mcp",
@@ -19,6 +19,6 @@
     "schema-drift",
     "cli"
   ],
-  "author": "DepSense",
+  "author": "Unbrekt",
   "license": "MIT"
 }

@@ -27,7 +27,7 @@ const envSchema = z.object({
   PAYMENTS_ENABLED: z.string().default('false').transform((v) => v === 'true'),
   PAYMENT_PROVIDER: z.enum(['upi_qr', 'razorpay', 'stripe', 'manual']).default('upi_qr'),
   UPI_VPA: z.string().default('satyaravi612@gmail.com'),
-  UPI_PAYEE_NAME: z.string().default('DepSense Technologies'),
+  UPI_PAYEE_NAME: z.string().default('Unbrekt Technologies'),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),

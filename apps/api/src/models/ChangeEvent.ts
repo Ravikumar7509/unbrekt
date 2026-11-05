@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
-import type { ChangeItem, RiskLevel } from '@depsense/core';
+import type { ChangeItem, RiskLevel } from '@unbrekt/core';
 
 export interface IChangeEvent extends Document {
   projectId: Types.ObjectId;

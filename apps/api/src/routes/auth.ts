@@ -533,7 +533,7 @@ async function exchangeGitHubCode(code: string) {
   const ghHeaders = {
     Authorization: `Bearer ${tokenData.access_token}`,
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'DepSense-Security-API'
+    'User-Agent': 'Unbrekt-Security-API'
   };
 
   const [userRes, emailsRes] = await Promise.all([
@@ -727,7 +727,7 @@ authRouter.post('/forgot-password', authLimiter, async (req: Request, res: Respo
 
     if (!user) {
       res.status(404).json({
-        error: 'This email address is not registered in DepSense.'
+        error: 'This email address is not registered in Unbrekt.'
       });
       return;
     }
@@ -854,8 +854,8 @@ authRouter.post('/contact', authLimiter, async (req: Request, res: Response): Pr
     });
 
     const targetEmail = config.SMTP_USER || config.EMAIL_FROM;
-    const subject = `[DepSense Inquiry] Message from ${name} (${email})`;
-    const body = `New contact inquiry from DepSense landing page:\n\nName: ${name}\nEmail: ${email}\n\nMessage:\n${message}`;
+    const subject = `[Unbrekt Inquiry] Message from ${name} (${email})`;
+    const body = `New contact inquiry from Unbrekt landing page:\n\nName: ${name}\nEmail: ${email}\n\nMessage:\n${message}`;
 
     await dispatchEmail(targetEmail, subject, body);
     res.status(200).json({ success: true, message: 'Inquiry sent successfully.' });

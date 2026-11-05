@@ -1,4 +1,4 @@
-import { calculateToolsHash, diffSnapshots, fetchMCPTools, fetchOpenAITools, fetchApiTools } from '@depsense/core';
+import { calculateToolsHash, diffSnapshots, fetchMCPTools, fetchOpenAITools, fetchApiTools } from '@unbrekt/core';
 import { Dependency } from '../models/Dependency.js';
 import { Project, type IAgentMapping } from '../models/Project.js';
 import { Snapshot } from '../models/Snapshot.js';
@@ -123,7 +123,7 @@ export async function runDependencyScan(dependencyId: string): Promise<ScanExecu
     tools: newTools
   });
 
-  const changedToolsSet = new Set(diff.changes.map((c) => c.tool));
+  const changedToolsSet = new Set<string>(diff.changes.map((c: any) => c.tool));
   const affectedAgents = findAffectedAgents(project.agents, changedToolsSet);
 
   // Save ChangeEvent with from/to snapshots for side-by-side diff
@@ -157,7 +157,7 @@ export async function runDependencyScan(dependencyId: string): Promise<ScanExecu
           dependencyName: dependency.name,
           channel: 'email',
           recipient: targetEmail,
-          subject: `[DepSense Alert - ${changeEvent.risk.toUpperCase()}] ${dependency.name}`,
+          subject: `[Unbrekt Alert - ${changeEvent.risk.toUpperCase()}] ${dependency.name}`,
           risk: changeEvent.risk,
           status: 'sent'
         });
@@ -169,7 +169,7 @@ export async function runDependencyScan(dependencyId: string): Promise<ScanExecu
           dependencyName: dependency.name,
           channel: 'email',
           recipient: targetEmail,
-          subject: `[DepSense Alert - ${changeEvent.risk.toUpperCase()}] ${dependency.name}`,
+          subject: `[Unbrekt Alert - ${changeEvent.risk.toUpperCase()}] ${dependency.name}`,
           risk: changeEvent.risk,
           status: 'failed',
           error: err.message
@@ -188,7 +188,7 @@ export async function runDependencyScan(dependencyId: string): Promise<ScanExecu
           dependencyName: dependency.name,
           channel: 'slack',
           recipient: slackUrl,
-          subject: `[DepSense Alert] ${dependency.name}`,
+          subject: `[Unbrekt Alert] ${dependency.name}`,
           risk: changeEvent.risk,
           status: 'sent'
         });
@@ -200,7 +200,7 @@ export async function runDependencyScan(dependencyId: string): Promise<ScanExecu
           dependencyName: dependency.name,
           channel: 'slack',
           recipient: slackUrl,
-          subject: `[DepSense Alert] ${dependency.name}`,
+          subject: `[Unbrekt Alert] ${dependency.name}`,
           risk: changeEvent.risk,
           status: 'failed',
           error: err.message
