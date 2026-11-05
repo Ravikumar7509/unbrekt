@@ -18,8 +18,8 @@ export default function NavBar() {
           <BrandLogo size="md" />
         </Link>
 
-        {/* Center Desktop Navigation */}
-        <div className="hidden md:flex items-center gap-7 text-sm font-medium text-[#6B675C]">
+        {/* Center Desktop Navigation - Visible on >= 1024px */}
+        <div className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#6B675C]">
           <a href="#features" className="hover:text-[#0D0D0C] transition-colors">
             Features
           </a>
@@ -34,8 +34,8 @@ export default function NavBar() {
           </a>
         </div>
 
-        {/* Right Desktop CTA / Auth State */}
-        <div className="hidden md:flex items-center gap-4">
+        {/* Right Desktop CTA / Auth State - Visible on >= 1024px */}
+        <div className="hidden lg:flex items-center gap-4">
           {isLoggedIn ? (
             <>
               <span className="text-xs font-mono text-[#6B675C]">
@@ -74,28 +74,28 @@ export default function NavBar() {
           )}
         </div>
 
-        {/* Mobile Hamburger Toggle */}
+        {/* Mobile & Tablet Hamburger Toggle (< 1024px) */}
         <button
           type="button"
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="md:hidden p-2 text-[#0D0D0C] cursor-pointer"
+          className="lg:hidden p-2 text-[#0D0D0C] cursor-pointer"
         >
           {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
         </button>
       </div>
 
-      {/* Mobile Menu Drawer & Full Page Backdrop Blur */}
+      {/* Mobile & Tablet Menu Drawer & Full Page Backdrop Blur (< 1024px) */}
       <AnimatePresence>
         {mobileMenuOpen && (
           <>
-            {/* Full-screen Backdrop Blur (Blurs everything behind the menu) */}
+            {/* Full-screen Backdrop Blur */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
               onClick={() => setMobileMenuOpen(false)}
-              className="md:hidden fixed inset-0 top-[62px] bg-[#0D0D0C]/40 backdrop-blur-xl z-40"
+              className="lg:hidden fixed inset-0 top-[62px] bg-[#0D0D0C]/40 backdrop-blur-xl z-40"
               aria-hidden="true"
             />
 
@@ -105,7 +105,7 @@ export default function NavBar() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="md:hidden absolute top-full left-0 right-0 w-full bg-[#FAF9F5] border-b border-[#DCD8CB] px-6 py-6 flex flex-col gap-4 shadow-2xl z-50 max-h-[calc(100vh-62px)] overflow-y-auto"
+              className="lg:hidden absolute top-full left-0 right-0 w-full bg-[#FAF9F5] border-b border-[#DCD8CB] px-6 py-6 flex flex-col gap-4 shadow-2xl z-50 max-h-[calc(100vh-62px)] overflow-y-auto"
             >
             <div className="flex flex-col gap-3 text-sm">
               <a
