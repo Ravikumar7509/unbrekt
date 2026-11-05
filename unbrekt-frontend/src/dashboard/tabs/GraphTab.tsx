@@ -14,8 +14,7 @@ import {
   ArrowRight,
   ZoomIn,
   ZoomOut,
-  RotateCcw,
-  Hand
+  RotateCcw
 } from 'lucide-react';
 
 interface DependencyItem {
@@ -413,11 +412,11 @@ export default function GraphTab({ projectId }: GraphTabProps) {
 
   // Zoom Controls
   const handleZoomIn = () => {
-    setZoom((z) => Math.min(1.3, Number((z + 0.1).toFixed(1))));
+    setZoom((z) => Math.min(1.4, Number((z + 0.1).toFixed(1))));
   };
 
   const handleZoomOut = () => {
-    setZoom((z) => Math.max(0.6, Number((z - 0.1).toFixed(1))));
+    setZoom((z) => Math.max(0.2, Number((z - 0.1).toFixed(1))));
   };
 
   const handleResetView = () => {
@@ -475,9 +474,6 @@ export default function GraphTab({ projectId }: GraphTabProps) {
             <h3 className="font-extrabold text-sm uppercase tracking-tight text-[#0D0D0C] font-sans">
               End-to-End Blast Radius Topology
             </h3>
-            <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-mono text-[#6B675C] bg-white border border-[#DCD8CB]">
-              <Hand className="w-3 h-3 text-[#1F5A3A]" /> Left-click hold & drag to pan canvas
-            </span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -567,56 +563,27 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                     ? '#D8341B'
                     : '#0D0D0C'
                   : dimmed
-                  ? '#E5E2D9'
+                  ? '#DCD8CB'
                   : line.hasDrift
                   ? '#D8341B'
-                  : '#B8B4A7';
+                  : '#9A978B';
 
-                const strokeWidth = active ? 2.5 : dimmed ? 1.25 : 1.75;
+                // Strictly 1px line width
+                const strokeWidth = 1;
                 const strokeOpacity = dimmed ? 0.25 : active ? 1 : line.hasDrift ? 0.9 : 0.65;
 
                 return (
-                  <g key={line.id}>
-                    {/* Glowing under-stroke for active state */}
-                    {active && (
-                      <path
-                        d={line.d}
-                        fill="none"
-                        stroke={line.hasDrift ? '#D8341B' : '#C8F031'}
-                        strokeWidth={6}
-                        strokeOpacity={0.4}
-                        strokeLinecap="round"
-                      />
-                    )}
-
-                    {/* Main smooth curved wire */}
-                    <path
-                      d={line.d}
-                      fill="none"
-                      stroke={strokeColor}
-                      strokeWidth={strokeWidth}
-                      strokeOpacity={strokeOpacity}
-                      strokeDasharray={line.hasDrift && !active ? '5 4' : undefined}
-                      strokeLinecap="round"
-                      className="transition-colors duration-150"
-                    />
-
-                    {/* Anchor circles at endpoints of wire */}
-                    <circle
-                      cx={line.startX}
-                      cy={line.startY}
-                      r={active ? 3.5 : 2.5}
-                      fill={active ? '#0D0D0C' : '#9A978B'}
-                      opacity={strokeOpacity}
-                    />
-                    <circle
-                      cx={line.endX}
-                      cy={line.endY}
-                      r={active ? 3.5 : 2.5}
-                      fill={active ? (line.hasDrift ? '#D8341B' : '#1F5A3A') : '#9A978B'}
-                      opacity={strokeOpacity}
-                    />
-                  </g>
+                  <path
+                    key={line.id}
+                    d={line.d}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth={strokeWidth}
+                    strokeOpacity={strokeOpacity}
+                    strokeDasharray={line.hasDrift && !active ? '4 3' : undefined}
+                    strokeLinecap="round"
+                    className="transition-colors duration-150"
+                  />
                 );
               })}
             </svg>
@@ -656,9 +623,9 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                           status: 'healthy'
                         });
                       }}
-                      className={`relative p-3.5 rounded-xl border cursor-pointer transition-all shadow-2xs ${
+                      className={`relative p-3.5 rounded-lg border cursor-pointer transition-all shadow-2xs ${
                         active
-                          ? 'border-[#0D0D0C] bg-white ring-2 ring-[#0D0D0C] shadow-md z-20'
+                          ? 'border-[#0D0D0C] bg-white shadow-md z-20'
                           : dimmed
                           ? 'opacity-35 grayscale-[20%] border-[#DCD8CB] bg-white'
                           : 'border-[#DCD8CB] bg-white hover:border-[#0D0D0C]'
@@ -713,9 +680,9 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                           status: t.hasDrift ? 'drift' : 'healthy'
                         });
                       }}
-                      className={`relative p-3.5 rounded-xl border cursor-pointer transition-all shadow-2xs ${
+                      className={`relative p-3.5 rounded-lg border cursor-pointer transition-all shadow-2xs ${
                         active
-                          ? 'border-[#0D0D0C] bg-white ring-2 ring-[#0D0D0C] shadow-md z-20'
+                          ? 'border-[#0D0D0C] bg-white shadow-md z-20'
                           : dimmed
                           ? 'opacity-35 grayscale-[20%] border-[#DCD8CB] bg-white'
                           : t.hasDrift
@@ -774,9 +741,9 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                           status: a.impacted ? 'drift' : 'healthy'
                         });
                       }}
-                      className={`relative p-3.5 rounded-xl border cursor-pointer transition-all shadow-2xs ${
+                      className={`relative p-3.5 rounded-lg border cursor-pointer transition-all shadow-2xs ${
                         active
-                          ? 'border-[#0D0D0C] bg-white ring-2 ring-[#0D0D0C] shadow-md z-20'
+                          ? 'border-[#0D0D0C] bg-white shadow-md z-20'
                           : dimmed
                           ? 'opacity-35 grayscale-[20%] border-[#DCD8CB] bg-white'
                           : a.impacted
@@ -839,9 +806,9 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                           status: w.risk === 'critical' ? 'drift' : 'healthy'
                         });
                       }}
-                      className={`relative p-3.5 rounded-xl border cursor-pointer transition-all shadow-2xs ${
+                      className={`relative p-3.5 rounded-lg border cursor-pointer transition-all shadow-2xs ${
                         active
-                          ? 'border-[#0D0D0C] bg-white ring-2 ring-[#0D0D0C] shadow-md z-20'
+                          ? 'border-[#0D0D0C] bg-white shadow-md z-20'
                           : dimmed
                           ? 'opacity-35 grayscale-[20%] border-[#DCD8CB] bg-white'
                           : w.risk === 'critical'
