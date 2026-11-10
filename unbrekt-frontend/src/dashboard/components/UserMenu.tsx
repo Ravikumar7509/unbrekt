@@ -8,6 +8,7 @@ import {
   LogOut, 
   ChevronDown, 
   Bell,
+  LifeBuoy,
   ShieldCheck
 } from 'lucide-react';
 import { UpgradeModal } from './UpgradeModal';
@@ -176,6 +177,15 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
                   {hasAlerts && (
                     <span className="w-2 h-2 rounded-full bg-[#D8341B] animate-pulse" />
                   )}
+                </Link>
+
+                <Link
+                  to="/app/support"
+                  onClick={() => setIsOpen(false)}
+                  className="flex items-center gap-2.5 px-3 py-2 text-xs font-mono font-medium rounded-lg text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors"
+                >
+                  <LifeBuoy className="w-4 h-4 text-[#6B675C]" />
+                  <span>Help &amp; Support</span>
                 </Link>
 
                 <button

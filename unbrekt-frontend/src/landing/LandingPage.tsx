@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import NavBar from './components/NavBar';
 import HeroSection from './sections/hero/HeroSection';
 import SystemTopologySection from './sections/topology/SystemTopologySection';
@@ -11,6 +13,19 @@ import Footer from './components/Footer';
 
 /** Top-level landing page assembling all editorial sections in sequential order. */
 export default function LandingPage() {
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (!hash) return;
+    const targetId = hash.replace(/^#/, '');
+    const element = document.getElementById(targetId);
+    if (element) {
+      setTimeout(() => {
+        element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  }, [hash]);
+
   return (
     <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] selection:bg-[#C8F031] selection:text-[#0D0D0C]">
       {/* Sticky Navigation Bar */}

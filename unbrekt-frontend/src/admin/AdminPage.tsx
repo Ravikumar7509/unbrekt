@@ -942,7 +942,7 @@ export default function AdminPage() {
                 <button
                   type="submit"
                   disabled={savingConfig}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] border border-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer shadow-xs shrink-0"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors shrink-0"
                 >
                   <Save className="w-4 h-4" />
                   <span>{savingConfig ? 'Saving...' : 'Save Live Configuration'}</span>
@@ -1248,7 +1248,7 @@ export default function AdminPage() {
                                 <button
                                   type="button"
                                   onClick={() => handleTransactionAction(tx._id, 'completed')}
-                                  className="px-2.5 py-1 rounded bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] border border-[#0D0D0C] font-bold text-[10px] uppercase cursor-pointer"
+                                  className="px-2.5 py-1 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer"
                                 >
                                   Approve &amp; Upgrade
                                 </button>
@@ -1382,7 +1382,7 @@ export default function AdminPage() {
                                 type="button"
                                 disabled={scanningDepId === d._id}
                                 onClick={() => handleAdminScanDependency(d._id, d.name)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] border border-[#0D0D0C] font-bold text-[10px] uppercase cursor-pointer disabled:opacity-50"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 <Play className="w-3 h-3" />
                                 <span>{scanningDepId === d._id ? 'Scanning...' : 'Scan Now'}</span>
@@ -1575,7 +1575,7 @@ export default function AdminPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D0D0C]/60 backdrop-blur-xs p-4">
           <form
             onSubmit={handleChangePlan}
-            className="bg-white rounded-2xl border-2 border-[#0D0D0C] max-w-md w-full p-6 space-y-5 shadow-[6px_6px_0px_#0D0D0C]"
+            className="bg-white rounded-xl border border-[#DCD8CB] max-w-md w-full p-6 space-y-5 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
               <div className="flex items-center gap-2">
@@ -1603,7 +1603,7 @@ export default function AdminPage() {
               <select
                 value={targetPlan}
                 onChange={(e) => setTargetPlan(e.target.value as any)}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#0D0D0C] bg-[#F3F1EA] font-mono text-xs font-bold uppercase"
+                className="w-full px-3.5 py-2.5 rounded-md border border-[#DCD8CB] bg-[#F3F1EA] font-mono text-xs font-semibold uppercase focus:outline-none focus:border-[#0D0D0C]"
               >
                 <option value="free">Free Tier</option>
                 <option value="developer">Developer Tier</option>
@@ -1624,7 +1624,7 @@ export default function AdminPage() {
               <button
                 type="submit"
                 disabled={savingPlan}
-                className="px-5 py-2 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] border border-[#0D0D0C] font-mono text-xs font-bold uppercase cursor-pointer"
+                className="px-5 py-2 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase transition-colors cursor-pointer"
               >
                 {savingPlan ? 'Updating...' : 'Apply Plan'}
               </button>

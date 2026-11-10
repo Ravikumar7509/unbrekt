@@ -1,17 +1,43 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { useAuth } from '../../auth/AuthContext';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
 import { openCookieSettingsModal } from '../../shared/ui/CookieConsentBanner';
 
-/** Minimalist editorial footer with dynamic branding and comprehensive legal/compliance links. */
+const CURRENT_YEAR = new Date().getFullYear();
+
+/** Minimalist editorial footer with Product, Resources, and Legal & Compliance links. */
 export default function Footer() {
+  const { isLoggedIn } = useAuth();
+  const location = useLocation();
+  const isOnLanding = location.pathname === '/' || location.pathname === '/landing';
+
+  const renderSectionLink = (id: string, label: string) => {
+    if (isOnLanding) {
+      return (
+        <a href={`#${id}`} className="hover:text-[#0D0D0C] transition-colors">
+          {label}
+        </a>
+      );
+    }
+
+    return (
+      <Link
+        to={isLoggedIn ? `/landing#${id}` : `/#${id}`}
+        className="hover:text-[#0D0D0C] transition-colors"
+      >
+        {label}
+      </Link>
+    );
+  };
+
   return (
     <footer className="bg-[#F3F1EA] border-t border-[#DCD8CB] py-14 text-sm text-[#6B675C]">
       <div className="max-w-7xl mx-auto px-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 lg:gap-10 mb-12">
           {/* Brand Info */}
           <div className="sm:col-span-2 lg:col-span-2 space-y-3">
-            <Link to="/" className="inline-flex group">
+            <Link to={isOnLanding ? '/' : isLoggedIn ? '/landing' : '/'} className="inline-flex group">
               <BrandLogo size="md" />
             </Link>
             <p className="text-sm text-[#6B675C] max-w-sm leading-relaxed">
@@ -28,26 +54,41 @@ export default function Footer() {
               Product
             </div>
             <ul className="space-y-2 text-xs font-medium">
-              <li><a href="#how" className="hover:text-[#0D0D0C] transition-colors">How it works</a></li>
-              <li><a href="#diff" className="hover:text-[#0D0D0C] transition-colors">Diff Viewer</a></li>
-              <li><a href="#pricing" className="hover:text-[#0D0D0C] transition-colors">Pricing</a></li>
-              <li><a href={siteConfig.links.docs} target="_blank" rel="noreferrer" className="hover:text-[#0D0D0C] transition-colors">Documentation ↗</a></li>
+              <li>{renderSectionLink('features', 'Features')}</li>
+              <li>{renderSectionLink('how', 'How it works')}</li>
+              <li>{renderSectionLink('diff', 'Diff Viewer')}</li>
+              <li>{renderSectionLink('blast-radius', 'Blast Radius')}</li>
+              <li>{renderSectionLink('pricing', 'Pricing')}</li>
             </ul>
           </div>
 
-          {/* Company Links */}
+          {/* Resources Links */}
           <div className="space-y-3">
             <div className="font-mono text-xs uppercase tracking-wider text-[#0D0D0C] font-semibold">
-              Company
+              Resources
             </div>
             <ul className="space-y-2 text-xs font-medium">
-              <li><a href="#contact" className="hover:text-[#0D0D0C] transition-colors">Contact &amp; Grievance</a></li>
-              <li><a href={`mailto:${siteConfig.supportEmail}`} className="hover:text-[#0D0D0C] transition-colors">{siteConfig.supportEmail}</a></li>
-              <li><Link to="/security-policy" className="hover:text-[#0D0D0C] transition-colors">Security &amp; Bug Bounty</Link></li>
+              <li>
+                <Link to={siteConfig.links.docs} className="hover:text-[#0D0D0C] transition-colors">
+                  Documentation
+                </Link>
+              </li>
+              <li>
+                <Link to={`${siteConfig.links.docs}#cli`} className="hover:text-[#0D0D0C] transition-colors">
+                  CLI Scanner
+                </Link>
+              </li>
+              <li>
+                <Link to={`${siteConfig.links.docs}#protocols`} className="hover:text-[#0D0D0C] transition-colors">
+                  Supported Protocols
+                </Link>
+              </li>
+              <li>{renderSectionLink('security', 'Read-Only Security')}</li>
+              <li>{renderSectionLink('contact', 'Contact Support')}</li>
             </ul>
           </div>
 
-          {/* Legal Links */}
+          {/* Legal & Compliance Links */}
           <div className="space-y-3">
             <div className="font-mono text-xs uppercase tracking-wider text-[#0D0D0C] font-semibold">
               Legal &amp; Compliance
@@ -71,7 +112,7 @@ export default function Footer() {
         </div>
 
         <div className="pt-8 border-t border-[#DCD8CB] flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-xs text-[#6B675C]">
-          <div>© {new Date().getFullYear()} {siteConfig.company}. All rights reserved.</div>
+          <div>© {CURRENT_YEAR} {siteConfig.company}. All rights reserved.</div>
           <div className="flex items-center gap-6">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#1F5A3A]" />

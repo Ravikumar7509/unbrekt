@@ -4,11 +4,11 @@ Allow: /privacy
 Allow: /terms
 Allow: /refund-policy
 Allow: /cookie-policy
-Allow: /security-policy
-Allow: /.well-known/security.txt
+Allow: /docs
 
 Disallow: /app
 Disallow: /app/
+Disallow: /landing
 Disallow: /admin
 Disallow: /admin/
 Disallow: /welcome

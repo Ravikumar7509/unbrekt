@@ -14,7 +14,6 @@ export interface SiteConfig {
   company: string;
   adminEmail: string;
   links: {
-    github: string;
     docs: string;
     status: string;
   };
@@ -55,8 +54,7 @@ export const siteConfig: SiteConfig = {
   company: import.meta.env.VITE_LEGAL_ENTITY_NAME || 'Unbrekt Technologies',
   adminEmail: import.meta.env.VITE_ADMIN_EMAIL || 'satyaravi612@gmail.com',
   links: {
-    github: import.meta.env.VITE_GITHUB_REPO_URL || 'https://github.com/SATYAMAHI321/unbrekt',
-    docs: import.meta.env.VITE_DOCS_URL || 'https://github.com/SATYAMAHI321/unbrekt#readme',
+    docs: import.meta.env.VITE_DOCS_URL || '/docs',
     status: 'All systems operational'
   },
   auth: {

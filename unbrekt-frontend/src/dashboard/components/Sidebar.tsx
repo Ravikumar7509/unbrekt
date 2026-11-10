@@ -9,6 +9,7 @@ import {
   GitCompare,
   Bell,
   Settings,
+  LifeBuoy,
   X,
   Layers,
   ShieldCheck,
@@ -104,6 +105,12 @@ export const Sidebar: FC<SidebarProps> = ({
       to: '/app/settings',
       icon: Settings,
       isActive: location.pathname === '/app/settings'
+    },
+    {
+      label: 'Help & Support',
+      to: '/app/support',
+      icon: LifeBuoy,
+      isActive: location.pathname === '/app/support'
     }
   ];
 

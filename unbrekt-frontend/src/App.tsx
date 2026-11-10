@@ -1,10 +1,11 @@
 import { Routes, Route } from 'react-router-dom';
 import LandingPage from './landing/LandingPage';
+import HomeRoute from './auth/HomeRoute';
 import PrivacyPolicyPage from './landing/pages/PrivacyPolicyPage';
 import TermsOfServicePage from './landing/pages/TermsOfServicePage';
 import RefundPolicyPage from './landing/pages/RefundPolicyPage';
 import CookiePolicyPage from './landing/pages/CookiePolicyPage';
-import SecurityPolicyPage from './landing/pages/SecurityPolicyPage';
+import DocumentationPage from './landing/pages/DocumentationPage';
 import LoginPage from './auth/LoginPage';
 import SignupPage from './auth/SignupPage';
 import ForgotPasswordPage from './auth/ForgotPasswordPage';
@@ -21,6 +22,7 @@ import ChangesPage from './dashboard/ChangesPage';
 import ChangeDetailPage from './dashboard/ChangeDetailPage';
 import AlertsPage from './dashboard/AlertsPage';
 import SettingsPage from './dashboard/SettingsPage';
+import SupportPage from './dashboard/SupportPage';
 import WelcomePage from './dashboard/WelcomePage';
 import { CookieConsentBanner } from './shared/ui/CookieConsentBanner';
 import {
@@ -38,12 +40,13 @@ export default function App() {
     <GlobalErrorBoundary>
       <Routes>
         {/* Public & Legal Compliance Pages */}
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<HomeRoute />} />
+        <Route path="/landing" element={<LandingPage />} />
         <Route path="/privacy" element={<PrivacyPolicyPage />} />
         <Route path="/terms" element={<TermsOfServicePage />} />
         <Route path="/refund-policy" element={<RefundPolicyPage />} />
         <Route path="/cookie-policy" element={<CookiePolicyPage />} />
-        <Route path="/security-policy" element={<SecurityPolicyPage />} />
+        <Route path="/docs" element={<DocumentationPage />} />
 
         {/* Dedicated HTTP Error & Maintenance Pages */}
         <Route path="/403" element={<ForbiddenPage />} />
@@ -71,6 +74,7 @@ export default function App() {
             <Route path="changes/:id" element={<ChangeDetailPage />} />
             <Route path="alerts" element={<AlertsPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="support" element={<SupportPage />} />
           </Route>
         </Route>
 
