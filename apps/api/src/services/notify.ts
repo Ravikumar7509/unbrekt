@@ -1,10 +1,39 @@
 import nodemailer from 'nodemailer';
+import { validateSafeTargetUrl } from '@unbrekt/core';
 import { config } from '../config.js';
 import type { IChangeEvent } from '../models/ChangeEvent.js';
 
 export interface AlertContent {
   subject: string;
   body: string;
+}
+
+/** Validates that a Slack or outbound webhook URL is safe against SSRF and uses HTTPS. */
+export function validateSafeSlackWebhookUrl(webhookUrl: string): URL {
+  const parsed = validateSafeTargetUrl(webhookUrl);
+  const host = parsed.hostname.toLowerCase();
+
+  if (
+    parsed.protocol !== 'https:' &&
+    !(config.NODE_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1'))
+  ) {
+    throw new Error('Slack Webhook URL must use HTTPS.');
+  }
+
+  // Block internal/private ranges unconditionally for webhooks even in development unless explicitly hooks.slack.com
+  const isPrivateHost =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.startsWith('127.') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
+
+  if (isPrivateHost) {
+    throw new Error('Private or loopback addresses are not permitted for Slack webhooks.');
+  }
+
+  return parsed;
 }
 
 /** Creates a Gmail SMTP transporter if SMTP_USER and SMTP_PASS are configured. */
@@ -26,18 +55,20 @@ export async function dispatchEmail(
   text: string,
   html?: string
 ): Promise<boolean> {
+  const safeTo = to.replace(/[\r\n]/g, '').trim();
+  const safeSubject = subject.replace(/[\r\n]/g, ' ').trim();
   // 1. Primary: Gmail SMTP via App Password (works for any recipient without custom domain)
   const transporter = getSmtpTransporter();
   if (transporter) {
     try {
       await transporter.sendMail({
         from: `"Unbrekt Security" <${config.SMTP_USER}>`,
-        to,
-        subject,
+        to: safeTo,
+        subject: safeSubject,
         text,
         ...(html ? { html } : {})
       });
-      console.log(`[EMAIL] Sent via Gmail SMTP to ${to}`);
+      console.log(`[EMAIL] Sent via Gmail SMTP to ${safeTo}`);
       return true;
     } catch (err: any) {
       console.error(`[EMAIL] Gmail SMTP error: ${err.message}`);
@@ -278,18 +309,27 @@ export async function sendSlackAlert(
   };
 
   try {
-    const res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    validateSafeSlackWebhookUrl(webhookUrl);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        redirect: 'error',
+        signal: controller.signal
+      });
 
-    if (res.ok) {
-      console.log(`[SLACK] Alert delivered successfully to webhook`);
-      return true;
+      if (res.ok) {
+        console.log(`[SLACK] Alert delivered successfully to webhook`);
+        return true;
+      }
+      console.warn(`[SLACK] Webhook returned status ${res.status}: ${res.statusText}`);
+      return false;
+    } finally {
+      clearTimeout(timer);
     }
-    console.warn(`[SLACK] Webhook returned status ${res.status}: ${res.statusText}`);
-    return false;
   } catch (err: any) {
     console.warn(`[SLACK] Webhook delivery failed: ${err.message}`);
     return false;
@@ -319,12 +359,21 @@ export async function sendSlackTestNotification(webhookUrl: string, projectName:
   };
 
   try {
-    const res = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    return res.ok;
+    validateSafeSlackWebhookUrl(webhookUrl);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        redirect: 'error',
+        signal: controller.signal
+      });
+      return res.ok;
+    } finally {
+      clearTimeout(timer);
+    }
   } catch (err: any) {
     console.warn(`[SLACK TEST] Failed: ${err.message}`);
     return false;

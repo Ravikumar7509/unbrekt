@@ -122,8 +122,8 @@ The root npm workspace contains `apps/*` and `packages/*`; the frontend is a sep
 npm install
 npm run build:core
 npm run build:api
-npm run dev:api         # Starts backend API (port 4000)
-npm run dev:frontend    # Starts frontend console (port 5174)
+npm run dev:api         # Starts backend API (port 4730)
+npm run dev:frontend    # Starts frontend console (port 7509)
 ```
 
 The API validates its configuration at startup. Set the required `MONGODB_URI`, `JWT_SECRET` (at least 32 characters), and `ENCRYPTION_KEY` (64 hexadecimal characters) in the API process environment or its dotenv configuration. Set `RESEND_API_KEY` to enable Resend email delivery. Use non-production credentials for local development.

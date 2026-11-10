@@ -1,7 +1,10 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route } from 'react-router-dom';
 import LandingPage from './landing/LandingPage';
 import PrivacyPolicyPage from './landing/pages/PrivacyPolicyPage';
 import TermsOfServicePage from './landing/pages/TermsOfServicePage';
+import RefundPolicyPage from './landing/pages/RefundPolicyPage';
+import CookiePolicyPage from './landing/pages/CookiePolicyPage';
+import SecurityPolicyPage from './landing/pages/SecurityPolicyPage';
 import LoginPage from './auth/LoginPage';
 import SignupPage from './auth/SignupPage';
 import ForgotPasswordPage from './auth/ForgotPasswordPage';
@@ -19,45 +22,69 @@ import ChangeDetailPage from './dashboard/ChangeDetailPage';
 import AlertsPage from './dashboard/AlertsPage';
 import SettingsPage from './dashboard/SettingsPage';
 import WelcomePage from './dashboard/WelcomePage';
+import { CookieConsentBanner } from './shared/ui/CookieConsentBanner';
+import {
+  GlobalErrorBoundary,
+  NotFoundPage,
+  ForbiddenPage,
+  ServerErrorPage,
+  MaintenancePage,
+  RateLimitPage
+} from './shared/ui/ErrorPages';
 
-/** Top level application routing defining public, guest, and protected pages. */
+/** Top level application routing defining public, legal, error, guest, and protected pages. */
 export default function App() {
   return (
-    <Routes>
-      {/* Public Pages */}
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/privacy" element={<PrivacyPolicyPage />} />
-      <Route path="/terms" element={<TermsOfServicePage />} />
+    <GlobalErrorBoundary>
+      <Routes>
+        {/* Public & Legal Compliance Pages */}
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsOfServicePage />} />
+        <Route path="/refund-policy" element={<RefundPolicyPage />} />
+        <Route path="/cookie-policy" element={<CookiePolicyPage />} />
+        <Route path="/security-policy" element={<SecurityPolicyPage />} />
 
-      {/* Guest Only Routes (Login, Signup, Forgot/Reset Password) */}
-      <Route element={<GuestRoute />}>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
-      </Route>
+        {/* Dedicated HTTP Error & Maintenance Pages */}
+        <Route path="/403" element={<ForbiddenPage />} />
+        <Route path="/404" element={<NotFoundPage />} />
+        <Route path="/429" element={<RateLimitPage />} />
+        <Route path="/500" element={<ServerErrorPage />} />
+        <Route path="/maintenance" element={<MaintenancePage />} />
 
-      {/* Authenticated Protected Dashboard Routes */}
-      <Route element={<ProtectedRoute />}>
-        <Route path="/welcome" element={<WelcomePage />} />
-        <Route path="/app" element={<DashboardLayout />}>
-          <Route index element={<OverviewPage />} />
-          <Route path="projects" element={<ProjectsPage />} />
-          <Route path="projects/:id" element={<ProjectDetailPage />} />
-          <Route path="changes" element={<ChangesPage />} />
-          <Route path="changes/:id" element={<ChangeDetailPage />} />
-          <Route path="alerts" element={<AlertsPage />} />
-          <Route path="settings" element={<SettingsPage />} />
+        {/* Guest Only Routes (Login, Signup, Forgot/Reset Password) */}
+        <Route element={<GuestRoute />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
         </Route>
-      </Route>
 
-      {/* Super-Admin Protected Route */}
-      <Route element={<AdminRoute />}>
-        <Route path="/admin" element={<AdminPage />} />
-      </Route>
+        {/* Authenticated Protected Dashboard Routes */}
+        <Route element={<ProtectedRoute />}>
+          <Route path="/welcome" element={<WelcomePage />} />
+          <Route path="/app" element={<DashboardLayout />}>
+            <Route index element={<OverviewPage />} />
+            <Route path="projects" element={<ProjectsPage />} />
+            <Route path="projects/:id" element={<ProjectDetailPage />} />
+            <Route path="changes" element={<ChangesPage />} />
+            <Route path="changes/:id" element={<ChangeDetailPage />} />
+            <Route path="alerts" element={<AlertsPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+          </Route>
+        </Route>
 
-      {/* Catch-all redirect to home */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        {/* Super-Admin Protected Route */}
+        <Route element={<AdminRoute />}>
+          <Route path="/admin" element={<AdminPage />} />
+        </Route>
+
+        {/* 404 Catch-All Route */}
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+
+      {/* Global Cookie & Storage Consent Governance Banner */}
+      <CookieConsentBanner />
+    </GlobalErrorBoundary>
   );
 }

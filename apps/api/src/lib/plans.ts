@@ -1,3 +1,5 @@
+import { getSystemConfig } from '../models/SystemConfig.js';
+
 export type PlanType = 'free' | 'developer' | 'team' | 'pro' | 'enterprise';
 
 export interface PlanConfig {
@@ -20,14 +22,33 @@ export function getPlanLimits(plan: string = 'free'): PlanConfig {
   return PLAN_LIMITS[normalized] || PLAN_LIMITS.free;
 }
 
+/** Async helper that reads live plan limits from SystemConfig (editable via Super-Admin panel). */
+export async function getDynamicPlanLimits(plan: string = 'free'): Promise<PlanConfig> {
+  const normalized = (plan.toLowerCase() as PlanType) || 'free';
+  try {
+    const sys = await getSystemConfig();
+    const matched = sys.plans.find((p) => p.id === normalized);
+    if (matched) {
+      return {
+        maxProjects: matched.maxProjects,
+        maxDependencies: matched.maxDependencies,
+        scanIntervalMinutes: matched.scanIntervalMinutes
+      };
+    }
+  } catch {
+    // Fallback to static limits if DB unavailable
+  }
+  return getPlanLimits(normalized);
+}
+
 /** Validates if user has reached their maximum allowed project limit. */
-export function canCreateProject(plan: string, currentCount: number): boolean {
-  const limits = getPlanLimits(plan);
+export async function canCreateProject(plan: string, currentCount: number): Promise<boolean> {
+  const limits = await getDynamicPlanLimits(plan);
   return currentCount < limits.maxProjects;
 }
 
-/** Validates if project has reached its maximum allowed dependencies limit. */
-export function canAddDependency(plan: string, currentCount: number): boolean {
-  const limits = getPlanLimits(plan);
+/** Validates if user has reached their maximum allowed dependencies limit. */
+export async function canAddDependency(plan: string, currentCount: number): Promise<boolean> {
+  const limits = await getDynamicPlanLimits(plan);
   return currentCount < limits.maxDependencies;
 }

@@ -1,5 +1,8 @@
 import type { MCPTool } from './types.js';
 
+const MAX_SCAN_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MB max response payload
+const MAX_DISCOVERED_TOOLS = 250; // Cap maximum tools per endpoint to prevent DB/memory DoS
+
 /** Validates outbound target URL against SSRF (Server-Side Request Forgery) vectors. */
 export function validateSafeTargetUrl(rawUrl: string): URL {
   let parsed: URL;
@@ -13,13 +16,31 @@ export function validateSafeTargetUrl(rawUrl: string): URL {
     throw new Error('Only HTTP and HTTPS endpoint protocols are permitted.');
   }
 
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
 
-  // Always block cloud metadata endpoints and 0.0.0.0
+  // Block alternate IP encodings (pure decimal, hex, octal) and internal suffixes
+  if (
+    /^\d+$/.test(host) ||
+    /^0x[0-9a-f]+/i.test(host) ||
+    /^0\d+\./.test(host) ||
+    host.endsWith('.internal') ||
+    host.endsWith('.local')
+  ) {
+    throw new Error('Access to internal or obfuscated network addresses is forbidden.');
+  }
+
+  // Always block cloud metadata endpoints, unspecified addresses, and IPv6 loopback/mapped addresses
   if (
     host === '169.254.169.254' ||
     host === 'metadata.google.internal' ||
     host === '0.0.0.0' ||
+    host === '::' ||
+    host === '::1' ||
+    host === '0:0:0:0:0:0:0:1' ||
+    host.startsWith('::ffff:') ||
+    host.startsWith('fe80:') ||
+    host.startsWith('fc00:') ||
+    host.startsWith('fd00:') ||
     host.startsWith('169.254.')
   ) {
     throw new Error('Access to internal cloud metadata or reserved addresses is forbidden.');
@@ -30,7 +51,7 @@ export function validateSafeTargetUrl(rawUrl: string): URL {
     const isPrivateOrLoopback =
       host === 'localhost' ||
       host === '127.0.0.1' ||
-      host === '[::1]' ||
+      host === '127.1' ||
       host.startsWith('127.') ||
       host.startsWith('10.') ||
       host.startsWith('192.168.') ||
@@ -44,10 +65,29 @@ export function validateSafeTargetUrl(rawUrl: string): URL {
   return parsed;
 }
 
+/** Safely reads and parses JSON from a fetch Response while enforcing a strict byte limit. */
+async function readBoundedJson(res: Response): Promise<any> {
+  const contentLength = res.headers.get('content-length');
+  if (contentLength && parseInt(contentLength, 10) > MAX_SCAN_RESPONSE_BYTES) {
+    throw new Error('Endpoint response exceeds maximum allowed size (2MB).');
+  }
+
+  const text = await res.text();
+  if (Buffer.byteLength(text, 'utf8') > MAX_SCAN_RESPONSE_BYTES) {
+    throw new Error('Endpoint response payload exceeds maximum allowed size (2MB).');
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('Endpoint did not return valid JSON.');
+  }
+}
+
 /** Normalizes OpenAI Function Calling / Assistant tools array into canonical MCPTool format. */
 export function normalizeOpenAITools(data: any): MCPTool[] {
   const toolsArray = Array.isArray(data) ? data : data.tools || data.functions || [];
-  return toolsArray.map((t: any) => {
+  return toolsArray.slice(0, MAX_DISCOVERED_TOOLS).map((t: any) => {
     if (t.function) {
       return {
         name: t.function.name,
@@ -82,11 +122,15 @@ export async function fetchOpenAITools(
         headers['Authorization'] = authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}`;
       }
 
-      const res = await fetch(urlOrJson, { headers, signal: controller.signal });
+      const res = await fetch(urlOrJson, {
+        headers,
+        signal: controller.signal,
+        redirect: 'error'
+      });
       if (!res.ok) {
         throw new Error(`OpenAI Schema endpoint returned ${res.status}: ${res.statusText}`);
       }
-      const data = await res.json();
+      const data = await readBoundedJson(res);
       return normalizeOpenAITools(data);
     } finally {
       clearTimeout(timeoutId);
@@ -114,20 +158,26 @@ export async function fetchApiTools(
       headers['Authorization'] = authToken.startsWith('Bearer ') ? authToken : `Bearer ${authToken}`;
     }
 
-    const res = await fetch(url, { headers, signal: controller.signal });
+    const res = await fetch(url, {
+      headers,
+      signal: controller.signal,
+      redirect: 'error'
+    });
     if (!res.ok) {
       throw new Error(`API endpoint returned ${res.status}: ${res.statusText}`);
     }
 
-    const data = await res.json();
-    if (Array.isArray(data.tools)) return data.tools;
+    const data = await readBoundedJson(res);
+    if (Array.isArray(data.tools)) return data.tools.slice(0, MAX_DISCOVERED_TOOLS);
     if (data.paths) {
       // OpenAPI 3.0 specification
-      return Object.entries(data.paths).map(([path, methods]: any) => ({
-        name: path.replace(/[\/{}]/g, '_').replace(/^_/, ''),
-        description: `API route ${path}`,
-        inputSchema: { type: 'object', properties: methods }
-      }));
+      return Object.entries(data.paths)
+        .slice(0, MAX_DISCOVERED_TOOLS)
+        .map(([path, methods]: any) => ({
+          name: path.replace(/[\/{}]/g, '_').replace(/^_/, ''),
+          description: `API route ${path}`,
+          inputSchema: { type: 'object', properties: methods }
+        }));
     }
 
     return [
@@ -175,28 +225,29 @@ export async function fetchMCPTools(
       method: 'POST',
       headers,
       body,
-      signal: controller.signal
+      signal: controller.signal,
+      redirect: 'error'
     });
 
     if (!response.ok) {
       throw new Error(`MCP Server responded with status ${response.status}: ${response.statusText}`);
     }
 
-    const data = await response.json();
+    const data = await readBoundedJson(response);
 
     // Standard MCP JSON-RPC format: { jsonrpc: '2.0', id: 1, result: { tools: [...] } }
     if (data?.result?.tools && Array.isArray(data.result.tools)) {
-      return data.result.tools;
+      return data.result.tools.slice(0, MAX_DISCOVERED_TOOLS);
     }
 
     // Direct format support: { tools: [...] }
     if (data?.tools && Array.isArray(data.tools)) {
-      return data.tools;
+      return data.tools.slice(0, MAX_DISCOVERED_TOOLS);
     }
 
     // Direct array format: [...]
     if (Array.isArray(data)) {
-      return data;
+      return data.slice(0, MAX_DISCOVERED_TOOLS);
     }
 
     throw new Error('Invalid MCP tools/list response format');

@@ -13,7 +13,7 @@ import { Snapshot } from '../models/Snapshot.js';
 import { ChangeEvent } from '../models/ChangeEvent.js';
 import { AlertSetting } from '../models/AlertSetting.js';
 import { AlertLog } from '../models/AlertLog.js';
-import { config } from '../config.js';
+import { config, isSuperAdminEmail } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
   dispatchEmail,
@@ -35,8 +35,7 @@ const authLimiter = rateLimit({
 
 /** Helper to sign a 7-day JWT token for an authenticated user. */
 function signUserToken(user: { _id: any; email: string; plan: string; role?: string }): string {
-  const isSuperAdminEmail = user.email.toLowerCase() === 'satyaravi612@gmail.com';
-  const role = isSuperAdminEmail ? 'admin' : (user.role || 'user');
+  const role = isSuperAdminEmail(user.email) ? 'admin' : (user.role || 'user');
 
   return jwt.sign(
     { id: user._id.toString(), email: user.email, plan: user.plan, role },
@@ -56,7 +55,7 @@ async function findOrCreateOAuthUser(params: {
   let user = await User.findOne({ email: normalizedEmail });
 
   if (!user) {
-    const isSuperAdmin = normalizedEmail === 'satyaravi612@gmail.com';
+    const isSuperAdmin = isSuperAdminEmail(normalizedEmail);
     user = await User.create({
       name: params.name.trim(),
       email: normalizedEmail,
@@ -577,12 +576,15 @@ authRouter.get('/github/callback', authLimiter, async (req: Request, res: Respon
       return;
     }
 
-    if (state && typeof state === 'string') {
-      const decodedState = jwt.verify(state, config.JWT_SECRET) as { provider?: string };
-      if (decodedState.provider !== 'github') {
-        res.redirect(`${config.APP_URL}/login?oauth_error=${encodeURIComponent('OAuth state mismatch.')}`);
-        return;
-      }
+    if (!state || typeof state !== 'string') {
+      res.redirect(`${config.APP_URL}/login?oauth_error=${encodeURIComponent('Invalid OAuth state parameter.')}`);
+      return;
+    }
+
+    const decodedState = jwt.verify(state, config.JWT_SECRET) as { provider?: string };
+    if (decodedState.provider !== 'github') {
+      res.redirect(`${config.APP_URL}/login?oauth_error=${encodeURIComponent('OAuth state mismatch.')}`);
+      return;
     }
 
     const profile = await exchangeGitHubCode(code);
@@ -641,8 +643,7 @@ authRouter.get('/me', requireAuth, async (req: Request, res: Response): Promise<
       return;
     }
 
-    const isSuperAdmin = user.email.toLowerCase() === 'satyaravi612@gmail.com';
-    const effectiveRole = isSuperAdmin ? 'admin' : (user.role || 'user');
+    const effectiveRole = isSuperAdminEmail(user.email) ? 'admin' : (user.role || 'user');
 
     res.status(200).json({
       id: user._id.toString(),
@@ -726,8 +727,9 @@ authRouter.post('/forgot-password', authLimiter, async (req: Request, res: Respo
     const user = await User.findOne({ email: email.toLowerCase().trim() });
 
     if (!user) {
-      res.status(404).json({
-        error: 'This email address is not registered in Unbrekt.'
+      // Return identical 200 response to prevent user email enumeration
+      res.status(200).json({
+        message: 'If an account with this email address exists, a password reset link has been sent.'
       });
       return;
     }
@@ -744,7 +746,7 @@ authRouter.post('/forgot-password', authLimiter, async (req: Request, res: Respo
     await sendPasswordResetEmail(user.email, resetToken);
 
     res.status(200).json({
-      message: 'Password reset link has been sent to your email address.'
+      message: 'If an account with this email address exists, a password reset link has been sent.'
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Internal server error' });
@@ -789,17 +791,20 @@ const upgradePlanSchema = z.object({
   plan: z.enum(['free', 'developer', 'team', 'pro', 'enterprise'])
 });
 
-/** Upgrades the authenticated user's subscription plan (requires verified payment/admin secret in production). */
+/** Upgrades the authenticated user's subscription plan (requires verified payment/admin secret). */
 authRouter.post('/upgrade', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    if (config.NODE_ENV === 'production') {
-      const providedSecret = req.headers['x-admin-upgrade-secret'];
-      if (!config.ADMIN_UPGRADE_SECRET || providedSecret !== config.ADMIN_UPGRADE_SECRET) {
-        res.status(402).json({
-          error: 'Direct plan upgrades are locked in production. Verified payment webhook is required.'
-        });
-        return;
-      }
+    const providedSecret = req.headers['x-admin-upgrade-secret'];
+    const isAdminCaller = req.user?.role === 'admin' || isSuperAdminEmail(req.user?.email);
+    const hasValidSecret =
+      Boolean(config.ADMIN_UPGRADE_SECRET) && providedSecret === config.ADMIN_UPGRADE_SECRET;
+
+    if (!isAdminCaller && !hasValidSecret) {
+      res.status(402).json({
+        error:
+          'Direct plan upgrades require verified payment approval or Super-Admin authorization.'
+      });
+      return;
     }
 
     const parse = upgradePlanSchema.safeParse(req.body);

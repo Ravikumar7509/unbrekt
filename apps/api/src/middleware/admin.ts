@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import { isSuperAdminEmail } from '../config.js';
 
 /** Enforces that the authenticated user has administrative privileges. */
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
@@ -7,8 +8,7 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
     return;
   }
 
-  const isSuperAdminEmail = req.user.email.toLowerCase() === 'satyaravi612@gmail.com';
-  if (req.user.role !== 'admin' && !isSuperAdminEmail) {
+  if (req.user.role !== 'admin' && !isSuperAdminEmail(req.user.email)) {
     res.status(403).json({ error: 'Access denied: Super-Administrator privileges required.' });
     return;
   }

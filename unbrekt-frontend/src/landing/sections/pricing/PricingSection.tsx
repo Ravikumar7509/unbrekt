@@ -1,13 +1,61 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { plans, CURRENCIES } from './plans';
+import { plans as defaultPlans, CURRENCIES, type PlanItem } from './plans';
 import { useCurrencyDetection } from './useCurrencyDetection';
+import { api } from '../../../shared/lib/api';
 
-/** Editorial pricing table with IP-based auto-currency detection and interactive billing toggle. */
+/** Editorial pricing table with IP-based auto-currency detection and live Super-Admin dynamic pricing. */
 export default function PricingSection() {
   const [isAnnual, setIsAnnual] = useState(true);
   const { currency } = useCurrencyDetection();
+  const [dynamicPlans, setDynamicPlans] = useState<any[] | null>(null);
+
+  useEffect(() => {
+    api<{ plans?: any[] }>('/billing/config')
+      .then((res) => {
+        if (Array.isArray(res?.plans) && res.plans.length > 0) {
+          setDynamicPlans(res.plans);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const plans: PlanItem[] = useMemo(() => {
+    if (!dynamicPlans) return defaultPlans;
+    return defaultPlans.map((basePlan) => {
+      const matched = dynamicPlans.find(
+        (dp) => dp.id === basePlan.name.toLowerCase() || dp.name?.toLowerCase() === basePlan.name.toLowerCase()
+      );
+      if (!matched) return basePlan;
+
+      const isEnterprise = basePlan.name.toLowerCase() === 'enterprise';
+      return {
+        ...basePlan,
+        name: matched.name || basePlan.name,
+        limits: matched.limitsText || basePlan.limits,
+        isPick: typeof matched.isPick === 'boolean' ? matched.isPick : basePlan.isPick,
+        features: Array.isArray(matched.features)
+          ? matched.features.map((t: string) => ({ text: t }))
+          : basePlan.features,
+        pricing: {
+          ...basePlan.pricing,
+          INR: isEnterprise
+            ? basePlan.pricing.INR
+            : {
+                monthly: matched.pricing?.inr?.monthly ?? basePlan.pricing.INR.monthly,
+                annual: matched.pricing?.inr?.annual ?? basePlan.pricing.INR.annual
+              },
+          USD: isEnterprise
+            ? basePlan.pricing.USD
+            : {
+                monthly: matched.pricing?.usd?.monthly ?? basePlan.pricing.USD.monthly,
+                annual: matched.pricing?.usd?.annual ?? basePlan.pricing.USD.annual
+              }
+        }
+      };
+    });
+  }, [dynamicPlans]);
 
   return (
     <section id="pricing" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB]">

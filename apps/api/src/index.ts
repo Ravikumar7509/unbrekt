@@ -16,7 +16,7 @@ import { startScheduler } from './scheduler.js';
 
 const app = express();
 
-// Trust first reverse proxy (Render, Railway, Cloudflare, NGINX) for accurate IP rate-limiting
+// Trust first reverse proxy (Cloudflare, NGINX, Render, Railway) for accurate IP rate-limiting
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
@@ -27,12 +27,21 @@ app.use(
   })
 );
 
-// Strict CORS origin validation
-const allowedOrigins = new Set([
+// Strict CORS origin validation (production enforces HTTPS unbrekt.com domains)
+const allowedOrigins = new Set<string>([
   config.APP_URL,
-  'http://localhost:5173',
-  'http://localhost:5174'
+  'https://unbrekt.com',
+  'https://www.unbrekt.com'
 ]);
+
+if (config.NODE_ENV !== 'production') {
+  allowedOrigins.add('http://unbrekt.com');
+  allowedOrigins.add('http://www.unbrekt.com');
+  allowedOrigins.add('http://localhost:7509');
+  allowedOrigins.add('http://127.0.0.1:7509');
+  allowedOrigins.add('http://localhost:5173');
+  allowedOrigins.add('http://localhost:5174');
+}
 
 app.use(
   cors({
@@ -43,7 +52,9 @@ app.use(
         callback(new Error('Origin not allowed by Unbrekt CORS policy'));
       }
     },
-    credentials: true
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-upgrade-secret']
   })
 );
 
@@ -78,10 +89,10 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
   next();
 });
 
-// Global API rate limiter against DDoS and automated scraping (150 req / 15 min per IP)
+// Global API rate limiter against DDoS and automated scraping (400 req / 15 min per IP)
 const globalApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 150,
+  max: 400,
   standardHeaders: true,
   legacyHeaders: false,
   statusCode: 429,
@@ -97,7 +108,13 @@ app.get('/health', (_req: Request, res: Response) => {
     res.status(503).json({ ok: false, error: 'Database disconnected or connecting' });
     return;
   }
-  res.status(200).json({ ok: true, status: 'operational', database: 'connected' });
+  res.status(200).json({
+    ok: true,
+    status: 'operational',
+    database: 'connected',
+    environment: config.NODE_ENV,
+    domain: config.API_URL
+  });
 });
 
 // Mount API routes
@@ -113,6 +130,18 @@ app.use('/api/billing', billingRouter);
 // 404 catch-all
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ error: 'Endpoint not found' });
+});
+
+// Global error handler preventing internal stack trace leaks in production
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  if (err?.message?.includes('CORS')) {
+    res.status(403).json({ error: 'Origin not allowed by Unbrekt CORS policy' });
+    return;
+  }
+  const statusCode = typeof err?.status === 'number' ? err.status : 500;
+  res.status(statusCode).json({
+    error: config.NODE_ENV === 'production' ? 'Internal server error' : err?.message || 'Internal server error'
+  });
 });
 
 /** Initializes MongoDB connection, starts Express server, and fires background scheduler. */
@@ -131,7 +160,7 @@ async function bootstrap(): Promise<void> {
 
   // Start HTTP server
   app.listen(config.PORT, () => {
-    console.log(`API on :${config.PORT}`);
+    console.log(`API on :${config.PORT} (${config.NODE_ENV}) | APP_URL=${config.APP_URL} | API_URL=${config.API_URL}`);
     startScheduler();
   });
 }

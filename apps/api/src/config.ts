@@ -3,9 +3,11 @@ import { z } from 'zod';
 
 dotenv.config();
 
+const stripTrailingSlash = (val: string) => val.replace(/\/+$/, '');
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  PORT: z.string().default('4000').transform(Number),
+  PORT: z.string().default('4730').transform(Number),
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   ENCRYPTION_KEY: z
@@ -20,8 +22,9 @@ const envSchema = z.object({
   GITHUB_CLIENT_ID: z.string().optional(),
   GITHUB_CLIENT_SECRET: z.string().optional(),
   ADMIN_UPGRADE_SECRET: z.string().optional(),
-  APP_URL: z.string().default('http://localhost:5174'),
-  API_URL: z.string().default('http://localhost:4000'),
+  SUPERADMIN_EMAILS: z.string().default('satyaravi612@gmail.com'),
+  APP_URL: z.string().default('http://localhost:7509').transform(stripTrailingSlash),
+  API_URL: z.string().default('http://localhost:4730').transform(stripTrailingSlash),
 
   // Payment Gateway Configuration (.env driven)
   PAYMENTS_ENABLED: z.string().default('false').transform((v) => v === 'true'),
@@ -44,3 +47,23 @@ const envSchema = z.object({
 
 /** Validates and parses environment variables from process.env. */
 export const config = envSchema.parse(process.env);
+
+if (config.NODE_ENV === 'production') {
+  if (config.APP_URL.includes('localhost') || config.API_URL.includes('localhost')) {
+    console.warn(
+      '[CONFIG WARNING] NODE_ENV is production, but APP_URL or API_URL still references localhost. Update to https://unbrekt.com and https://api.unbrekt.com.'
+    );
+  }
+}
+
+const superAdminSet = new Set(
+  config.SUPERADMIN_EMAILS.split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+/** Checks if an email belongs to the configured Super-Admin list in .env */
+export function isSuperAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return superAdminSet.has(email.trim().toLowerCase());
+}

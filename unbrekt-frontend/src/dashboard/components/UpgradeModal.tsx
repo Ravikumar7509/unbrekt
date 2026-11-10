@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../auth/AuthContext';
 import { useCurrencyDetection } from '../../landing/sections/pricing/useCurrencyDetection';
-import { CURRENCIES, plans as landingPlans } from '../../landing/sections/pricing/plans';
+import { CURRENCIES, plans as landingPlans, type PlanItem } from '../../landing/sections/pricing/plans';
 import { api } from '../../shared/lib/api';
 import { 
   X, 
@@ -63,6 +63,8 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
   const [isAnnual, setIsAnnual] = useState(true);
   const [selectedPlanId, setSelectedPlanId] = useState<string>('team');
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'upi'>('card');
+  const [utrReference, setUtrReference] = useState('');
+  const [verificationStatus, setVerificationStatus] = useState<'completed' | 'pending_approval'>('completed');
   const [isUpgrading, setIsUpgrading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [billingConfig, setBillingConfig] = useState<{
@@ -70,11 +72,18 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
     provider: string;
     upi?: { vpa: string; payeeName: string };
     razorpayKeyId?: string;
+    plans?: any[];
   } | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      api<{ paymentsEnabled: boolean; provider: string; upi?: { vpa: string; payeeName: string }; razorpayKeyId?: string }>('/billing/config')
+      api<{
+        paymentsEnabled: boolean;
+        provider: string;
+        upi?: { vpa: string; payeeName: string };
+        razorpayKeyId?: string;
+        plans?: any[];
+      }>('/billing/config')
         .then((res) => {
           setBillingConfig(res);
           if (res?.provider === 'upi_qr') {
@@ -87,11 +96,44 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
   const currentPlan = (user?.plan || 'free').toLowerCase();
 
+  // Merge live admin pricing from /billing/config if available
+  const mergedPlans: PlanItem[] = landingPlans.map((basePlan) => {
+    const dp = billingConfig?.plans?.find(
+      (item: any) =>
+        item.id === basePlan.name.toLowerCase() ||
+        item.name?.toLowerCase() === basePlan.name.toLowerCase()
+    );
+    if (!dp) return basePlan;
+    const isEnterprise = basePlan.name.toLowerCase() === 'enterprise';
+    return {
+      ...basePlan,
+      limits: dp.limitsText || basePlan.limits,
+      features: Array.isArray(dp.features)
+        ? dp.features.map((t: string) => ({ text: t }))
+        : basePlan.features,
+      pricing: {
+        ...basePlan.pricing,
+        INR: isEnterprise
+          ? basePlan.pricing.INR
+          : {
+              monthly: dp.pricing?.inr?.monthly ?? basePlan.pricing.INR.monthly,
+              annual: dp.pricing?.inr?.annual ?? basePlan.pricing.INR.annual
+            },
+        USD: isEnterprise
+          ? basePlan.pricing.USD
+          : {
+              monthly: dp.pricing?.usd?.monthly ?? basePlan.pricing.USD.monthly,
+              annual: dp.pricing?.usd?.annual ?? basePlan.pricing.USD.annual
+            }
+      }
+    };
+  });
+
   // Find plan details
-  const selectablePlans = landingPlans.filter(p => p.name.toLowerCase() !== 'free');
-  const activeSelectedPlan = landingPlans.find(
-    p => p.name.toLowerCase() === selectedPlanId.toLowerCase()
-  ) || selectablePlans[1]; // default to Team
+  const selectablePlans = mergedPlans.filter((p) => p.name.toLowerCase() !== 'free');
+  const activeSelectedPlan =
+    mergedPlans.find((p) => p.name.toLowerCase() === selectedPlanId.toLowerCase()) ||
+    selectablePlans[1]; // default to Team
 
   const symbol = CURRENCIES[currency]?.symbol || '$';
 
@@ -106,34 +148,52 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
       setIsUpgrading(true);
       setErrorMsg('');
 
-      // Attempt server-side billing transaction if payments enabled
-      try {
-        const orderRes = await api<{ enabled: boolean; orderId?: string }>('/billing/create-order', {
+      const orderRes = await api<{ enabled: boolean; orderId?: string; message?: string }>(
+        '/billing/create-order',
+        {
           method: 'POST',
           body: {
             plan: selectedPlanId.toLowerCase(),
             billingCycle: isAnnual ? 'annual' : 'monthly',
             currency: currency === 'INR' ? 'INR' : 'USD'
           }
-        });
-
-        if (orderRes?.enabled && orderRes.orderId) {
-          await api('/billing/verify', {
-            method: 'POST',
-            body: {
-              orderId: orderRes.orderId,
-              notes: `Self-serve upgrade to ${selectedPlanId}`
-            }
-          });
         }
-      } catch (billingErr: any) {
-        console.warn('Billing transaction notice:', billingErr.message);
+      );
+
+      if (!orderRes?.enabled || !orderRes.orderId) {
+        setErrorMsg(
+          orderRes?.message ||
+            `Online checkout is currently managed by the administrator. Contact ${siteConfig.supportEmail} for tier activation.`
+        );
+        return;
       }
 
-      await updatePlan(selectedPlanId.toLowerCase());
+      const refId = utrReference.trim();
+      if (!refId || refId.length < 4) {
+        setErrorMsg('Please enter your 12-digit UPI UTR or payment reference number to verify.');
+        return;
+      }
+
+      const verifyRes = await api<{
+        success: boolean;
+        status: 'completed' | 'pending_approval';
+        message?: string;
+      }>('/billing/verify', {
+        method: 'POST',
+        body: {
+          orderId: orderRes.orderId,
+          paymentId: refId,
+          notes: `Upgrade request to ${selectedPlanId}`
+        }
+      });
+
+      setVerificationStatus(verifyRes.status || 'pending_approval');
+      if (verifyRes.status === 'completed') {
+        await updatePlan(selectedPlanId.toLowerCase()).catch(() => {});
+      }
       setStep('success');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Upgrade failed. Please contact satyaravi612@gmail.com.');
+      setErrorMsg(err.message || `Upgrade failed. Please contact ${siteConfig.supportEmail}.`);
     } finally {
       setIsUpgrading(false);
     }
@@ -571,30 +631,57 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         </div>
                       </div>
 
+                      <div className="pt-1">
+                        <label className="text-[11px] font-mono text-[#0D0D0C] font-bold block mb-1">
+                          Transaction Reference / Receipt ID *
+                        </label>
+                        <input
+                          type="text"
+                          value={utrReference}
+                          onChange={(e) => setUtrReference(e.target.value)}
+                          placeholder="Enter 12-digit UTR or Transaction Ref ID"
+                          className="w-full text-xs font-mono bg-white px-3 py-2 rounded-lg border border-[#0D0D0C] text-[#0D0D0C] focus:outline-none"
+                        />
+                      </div>
+
                       <div className="flex items-center gap-2 text-[11px] text-[#1F5A3A] font-mono pt-1">
                         <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Encrypted 256-bit sandbox checkout</span>
+                        <span>Verified server-side payment audit</span>
                       </div>
                     </div>
                   ) : (
-                    <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] text-center space-y-2 font-mono">
-                      <p className="text-xs text-[#0D0D0C] font-bold">
-                        UPI Payment & Instant QR
+                    <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] space-y-3 font-mono">
+                      <p className="text-xs text-[#0D0D0C] font-bold text-center">
+                        UPI Payment &amp; UTR Verification
                       </p>
                       <div className="bg-white p-3 rounded-lg border border-[#DCD8CB] space-y-1 text-left text-xs">
                         <div className="flex justify-between">
                           <span className="text-[#6B675C]">UPI ID / VPA:</span>
-                          <span className="font-bold text-[#0D0D0C] select-all">{billingConfig?.upi?.vpa || 'satyaravi612@gmail.com'}</span>
+                          <span className="font-bold text-[#0D0D0C] select-all">
+                            {billingConfig?.upi?.vpa || siteConfig.supportEmail}
+                          </span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-[#6B675C]">Payee:</span>
-                          <span className="font-semibold text-[#0D0D0C]">{billingConfig?.upi?.payeeName || siteConfig.company}</span>
+                          <span className="font-semibold text-[#0D0D0C]">
+                            {billingConfig?.upi?.payeeName || siteConfig.company}
+                          </span>
                         </div>
                       </div>
-                      <p className="text-[11px] text-[#6B675C]">
-                        {billingConfig?.paymentsEnabled
-                          ? 'Scan via GPay, PhonePe, Paytm, or BHIM UPI to complete.'
-                          : '⚡ Early Access Preview: Instant upgrade granted upon confirmation.'}
+                      <div>
+                        <label className="text-[11px] font-mono text-[#0D0D0C] font-bold block mb-1">
+                          12-Digit UPI UTR / Reference No. *
+                        </label>
+                        <input
+                          type="text"
+                          value={utrReference}
+                          onChange={(e) => setUtrReference(e.target.value)}
+                          placeholder="e.g. 431518920411"
+                          className="w-full text-xs font-mono bg-white px-3 py-2 rounded-lg border border-[#0D0D0C] text-[#0D0D0C] focus:outline-none"
+                        />
+                      </div>
+                      <p className="text-[11px] text-[#6B675C] text-center">
+                        Pay via GPay, PhonePe, Paytm, or BHIM and enter your 12-digit UTR for verification.
                       </p>
                     </div>
                   )}
@@ -620,12 +707,12 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                       {isUpgrading ? (
                         <>
                           <div className="w-3.5 h-3.5 border-2 border-[#0D0D0C] border-t-transparent rounded-full animate-spin" />
-                          <span>Processing Upgrade...</span>
+                          <span>Submitting Verification...</span>
                         </>
                       ) : (
                         <>
                           <Check className="w-3.5 h-3.5" />
-                          <span>Confirm & Upgrade to {activeSelectedPlan.name}</span>
+                          <span>Submit &amp; Verify {activeSelectedPlan.name}</span>
                         </>
                       )}
                     </Button>
@@ -644,10 +731,14 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
               <div className="space-y-2 max-w-md mx-auto">
                 <h4 className="text-2xl font-extrabold font-sans text-[#0D0D0C]">
-                  Welcome to {activeSelectedPlan.name} Tier!
+                  {verificationStatus === 'completed'
+                    ? `Welcome to ${activeSelectedPlan.name} Tier!`
+                    : `${activeSelectedPlan.name} Upgrade Submitted!`}
                 </h4>
                 <p className="text-xs text-[#6B675C] font-mono leading-relaxed">
-                  Your workspace subscription has been upgraded successfully. Your new quota limits are active immediately:
+                  {verificationStatus === 'completed'
+                    ? 'Your workspace subscription has been upgraded and your new quota limits are active immediately:'
+                    : 'Your payment UTR reference has been queued for Super-Admin verification. Your tier capacities will unlock automatically upon approval:'}
                 </p>
               </div>
 

@@ -8,7 +8,7 @@ services:
     environment:
       MONGO_INITDB_DATABASE: unbrekt
     ports:
-      - '27017:27017'
+      - '127.0.0.1:27017:27017'
     volumes:
       - mongo-data:/data/db
     networks:
@@ -22,14 +22,30 @@ services:
     restart: always
     environment:
       NODE_ENV: production
-      PORT: 4000
-      MONGODB_URI: mongodb://mongodb:27017/unbrekt
-      JWT_SECRET: ${JWT_SECRET:-3f3f9bfb95bf1adbbe04f5234469d4fed17c001467abad90e65b965b556af836}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-7959e890374410a48a4477f9c883e81255095fd1373238c0b0d2d4d592b673eb}
-      API_URL: ${API_URL:-http://localhost:4000}
-      APP_URL: ${APP_URL:-http://localhost:80}
+      PORT: 4730
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/unbrekt}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET environment variable must be provided}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY environment variable must be provided}
+      API_URL: ${API_URL:-https://api.unbrekt.com}
+      APP_URL: ${APP_URL:-https://unbrekt.com}
+      SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-satyaravi612@gmail.com}
+      ADMIN_UPGRADE_SECRET: ${ADMIN_UPGRADE_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-alerts@unbrekt.com}
+      PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-upi_qr}
+      UPI_VPA: ${UPI_VPA:-satyaravi612@gmail.com}
+      UPI_PAYEE_NAME: ${UPI_PAYEE_NAME:-Unbrekt Technologies}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
     ports:
-      - '4000:4000'
+      - '4730:4730'
     depends_on:
       - mongodb
     networks:
@@ -39,10 +55,15 @@ services:
     build:
       context: ./unbrekt-frontend
       dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-https://api.unbrekt.com}
+        VITE_APP_URL: ${VITE_APP_URL:-https://unbrekt.com}
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+        VITE_GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
     container_name: unbrekt-web
     restart: always
     ports:
-      - '80:80'
+      - '7509:7509'
     depends_on:
       - api
     networks:

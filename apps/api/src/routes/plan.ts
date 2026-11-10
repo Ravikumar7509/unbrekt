@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { Project } from '../models/Project.js';
 import { Dependency } from '../models/Dependency.js';
-import { getPlanLimits, type PlanType } from '../lib/plans.js';
+import { getDynamicPlanLimits, type PlanType } from '../lib/plans.js';
 
 const planRouter = Router();
 
@@ -13,7 +13,7 @@ planRouter.get('/', async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.id;
     const plan = (req.user!.plan || 'free') as PlanType;
-    const limits = getPlanLimits(plan);
+    const limits = await getDynamicPlanLimits(plan);
 
     const userProjects = await Project.find({ userId }).select('_id');
     const projectIds = userProjects.map((p) => p._id);

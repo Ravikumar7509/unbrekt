@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { config } from '../config.js';
+import { config, isSuperAdminEmail } from '../config.js';
 import { User } from '../models/User.js';
 
 export interface AuthUserPayload {
@@ -42,9 +42,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       return;
     }
 
-    // Auto-promote satyaravi612@gmail.com or superadmin email to admin if not already
-    const isSuperAdminEmail = dbUser.email.toLowerCase() === 'satyaravi612@gmail.com';
-    const effectiveRole = isSuperAdminEmail ? 'admin' : (dbUser.role || 'user');
+    // Auto-promote configured superadmin email to admin if not already
+    const effectiveRole = isSuperAdminEmail(dbUser.email) ? 'admin' : (dbUser.role || 'user');
 
     req.user = {
       id: dbUser._id.toString(),

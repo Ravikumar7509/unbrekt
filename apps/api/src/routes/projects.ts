@@ -9,10 +9,13 @@ import { requireAuth } from '../middleware/auth.js';
 import { canCreateProject, canAddDependency } from '../lib/plans.js';
 import { encryptToken } from '../lib/crypto.js';
 import { runDependencyScan } from '../services/scan.js';
-import { sendSlackTestNotification } from '../services/notify.js';
+import { sendSlackTestNotification, validateSafeSlackWebhookUrl } from '../services/notify.js';
 import { createGitHubPR } from '../services/github.js';
 
 const projectsRouter = Router();
+
+/** Per-user mutex set to prevent parallel TOCTOU quota bypass race conditions. */
+const activeQuotaMutations = new Set<string>();
 
 /** Rate limiter for heavy outbound network actions (manual scans, Slack tests, PR generation). */
 const actionLimiter = rateLimit({
@@ -66,8 +69,15 @@ projectsRouter.get('/', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
-/** Creates a new project after verifying plan quota limits. */
+/** Creates a new project after verifying plan quota limits with TOCTOU lock. */
 projectsRouter.post('/', async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user!.id;
+  if (activeQuotaMutations.has(userId)) {
+    res.status(429).json({ error: 'Another creation request is in progress. Please wait.' });
+    return;
+  }
+  activeQuotaMutations.add(userId);
+
   try {
     const parse = createProjectSchema.safeParse(req.body);
     if (!parse.success) {
@@ -75,21 +85,23 @@ projectsRouter.post('/', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const currentCount = await Project.countDocuments({ userId: req.user!.id });
-    if (!canCreateProject(req.user!.plan, currentCount)) {
+    const currentCount = await Project.countDocuments({ userId });
+    if (!(await canCreateProject(req.user!.plan, currentCount))) {
       res.status(403).json({ error: 'Plan limit reached. Upgrade to add more projects.' });
       return;
     }
 
     const project = await Project.create({
       name: parse.data.name,
-      userId: req.user!.id,
+      userId,
       agents: parse.data.agents || []
     });
 
     res.status(201).json(project);
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to create project' });
+  } finally {
+    activeQuotaMutations.delete(userId);
   }
 });
 
@@ -201,15 +213,26 @@ projectsRouter.get('/:id/dependencies', async (req: Request, res: Response): Pro
 
 /** Registers a new MCP dependency and triggers an immediate baseline snapshot scan. */
 projectsRouter.post('/:id/dependencies', async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user!.id;
+  if (activeQuotaMutations.has(userId)) {
+    res.status(429).json({ error: 'Another creation request is in progress. Please wait.' });
+    return;
+  }
+  activeQuotaMutations.add(userId);
+
   try {
-    const project = await Project.findOne({ _id: req.params.id, userId: req.user!.id });
+    const project = await Project.findOne({ _id: req.params.id, userId });
     if (!project) {
       res.status(404).json({ error: 'Project not found' });
       return;
     }
 
-    const currentCount = await Dependency.countDocuments({ projectId: project._id });
-    if (!canAddDependency(req.user!.plan, currentCount)) {
+    // Count total dependencies across all projects owned by this user
+    const userProjects = await Project.find({ userId }).select('_id');
+    const userProjectIds = userProjects.map((p) => p._id);
+    const currentCount = await Dependency.countDocuments({ projectId: { $in: userProjectIds } });
+
+    if (!(await canAddDependency(req.user!.plan, currentCount))) {
       res.status(403).json({ error: 'Plan limit reached. Upgrade to add more dependencies.' });
       return;
     }
@@ -245,6 +268,8 @@ projectsRouter.post('/:id/dependencies', async (req: Request, res: Response): Pr
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to register dependency' });
+  } finally {
+    activeQuotaMutations.delete(userId);
   }
 });
 
@@ -330,11 +355,20 @@ projectsRouter.get('/:id/changes', async (req: Request, res: Response): Promise<
 projectsRouter.patch('/:id/integrations', async (req: Request, res: Response): Promise<void> => {
   try {
     const { slackWebhookUrl, githubRepo } = req.body;
+    if (slackWebhookUrl && typeof slackWebhookUrl === 'string' && slackWebhookUrl.trim()) {
+      try {
+        validateSafeSlackWebhookUrl(slackWebhookUrl.trim());
+      } catch (urlErr: any) {
+        res.status(400).json({ error: urlErr.message || 'Invalid Slack webhook URL' });
+        return;
+      }
+    }
+
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id, userId: req.user!.id },
       {
-        ...(slackWebhookUrl !== undefined && { slackWebhookUrl: slackWebhookUrl.trim() }),
-        ...(githubRepo !== undefined && { githubRepo: githubRepo.trim() })
+        ...(slackWebhookUrl !== undefined && { slackWebhookUrl: String(slackWebhookUrl).trim() }),
+        ...(githubRepo !== undefined && { githubRepo: String(githubRepo).trim() })
       },
       { new: true }
     );
@@ -357,11 +391,19 @@ projectsRouter.post('/:id/test-slack', actionLimiter, async (req: Request, res: 
       return;
     }
     const webhookUrl = req.body.slackWebhookUrl || project.slackWebhookUrl;
-    if (!webhookUrl) {
+    if (!webhookUrl || typeof webhookUrl !== 'string') {
       res.status(400).json({ error: 'No Slack webhook URL configured' });
       return;
     }
-    const sent = await sendSlackTestNotification(webhookUrl, project.name);
+
+    try {
+      validateSafeSlackWebhookUrl(webhookUrl.trim());
+    } catch (urlErr: any) {
+      res.status(400).json({ error: urlErr.message || 'Invalid Slack webhook URL' });
+      return;
+    }
+
+    const sent = await sendSlackTestNotification(webhookUrl.trim(), project.name);
     if (!sent) {
       res.status(400).json({ error: 'Failed to send test message to Slack webhook. Please verify the URL.' });
       return;

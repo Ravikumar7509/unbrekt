@@ -1,7 +1,7 @@
 /**
  * Master Site Configuration (Hybrid Pattern)
- * Reads dynamic environment variables with reliable fallbacks.
- * Changes to branding, links, or emails can be made via .env without modifying code.
+ * Reads dynamic environment variables with runtime production domain protection.
+ * Automatically enforces unbrekt.com & api.unbrekt.com when served on the live domain.
  */
 
 export interface SiteConfig {
@@ -27,17 +27,33 @@ export interface SiteConfig {
   };
 }
 
+const hostname = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+const isProductionDomain =
+  hostname === 'unbrekt.com' ||
+  hostname === 'www.unbrekt.com' ||
+  hostname.endsWith('.unbrekt.com');
+
+function resolveAppUrl(): string {
+  if (isProductionDomain) return 'https://unbrekt.com';
+  return (import.meta.env.VITE_APP_URL || 'http://localhost:7509').replace(/\/+$/, '');
+}
+
+function resolveApiUrl(): string {
+  if (isProductionDomain) return 'https://api.unbrekt.com';
+  return (import.meta.env.VITE_API_URL || 'http://localhost:4730').replace(/\/+$/, '');
+}
+
 export const siteConfig: SiteConfig = {
   name: import.meta.env.VITE_APP_NAME || 'Unbrekt',
   tagline: import.meta.env.VITE_APP_TAGLINE || 'Catch breaking changes before your AI agents do.',
   description:
     import.meta.env.VITE_APP_DESCRIPTION ||
     'Real-time schema drift sentinel and contract intelligence for MCP servers and AI tool stacks. Detect breaking API changes before production breaks.',
-  url: import.meta.env.VITE_APP_URL || 'http://localhost:5174',
-  apiUrl: import.meta.env.VITE_API_URL || 'http://localhost:4000',
+  url: resolveAppUrl(),
+  apiUrl: resolveApiUrl(),
   supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || 'satyaravi612@gmail.com',
   company: import.meta.env.VITE_LEGAL_ENTITY_NAME || 'Unbrekt Technologies',
-  adminEmail: 'satyaravi612@gmail.com',
+  adminEmail: import.meta.env.VITE_ADMIN_EMAIL || 'satyaravi612@gmail.com',
   links: {
     github: import.meta.env.VITE_GITHUB_REPO_URL || 'https://github.com/SATYAMAHI321/unbrekt',
     docs: import.meta.env.VITE_DOCS_URL || 'https://github.com/SATYAMAHI321/unbrekt#readme',

@@ -10,7 +10,7 @@ export interface IPaymentTransaction extends Document {
   currency: string;
   provider: 'upi_qr' | 'razorpay' | 'stripe' | 'manual';
   paymentId?: string; // Razorpay payment ID or UPI transaction UTR
-  status: 'pending' | 'completed' | 'failed';
+  status: 'pending' | 'pending_approval' | 'completed' | 'failed' | 'refunded';
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -41,7 +41,7 @@ const PaymentTransactionSchema = new Schema<IPaymentTransaction>(
     paymentId: { type: String, trim: true },
     status: {
       type: String,
-      enum: ['pending', 'completed', 'failed'],
+      enum: ['pending', 'pending_approval', 'completed', 'failed', 'refunded'],
       default: 'pending',
       index: true
     },

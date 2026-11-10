@@ -45,7 +45,7 @@ The modern web application and developer console for **Unbrekt**, built with Rea
 From the repository root:
 
 ```bash
-# Run the frontend dev server (default port: 5174)
+# Run the frontend dev server (default port: 7509)
 npm run dev:frontend
 ```
 

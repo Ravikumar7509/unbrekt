@@ -210,7 +210,11 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
 
             {prResult ? (
               <a
-                href={prResult.prUrl}
+                href={
+                  prResult.prUrl && /^https?:\/\//i.test(prResult.prUrl)
+                    ? prResult.prUrl
+                    : 'https://github.com'
+                }
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0D0D0C] text-[#F3F1EA] hover:bg-[#C8F031] hover:text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors"

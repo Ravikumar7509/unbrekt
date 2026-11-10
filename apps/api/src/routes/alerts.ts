@@ -5,7 +5,11 @@ import { requireAuth } from '../middleware/auth.js';
 import { AlertSetting } from '../models/AlertSetting.js';
 import { AlertLog } from '../models/AlertLog.js';
 import { User } from '../models/User.js';
-import { dispatchEmail, sendSlackTestNotification } from '../services/notify.js';
+import {
+  dispatchEmail,
+  sendSlackTestNotification,
+  validateSafeSlackWebhookUrl
+} from '../services/notify.js';
 
 const alertsRouter = Router();
 
@@ -67,6 +71,29 @@ alertsRouter.put('/', async (req: Request, res: Response): Promise<void> => {
     if (!parse.success) {
       res.status(400).json({ error: parse.error.issues[0]?.message || 'Invalid settings' });
       return;
+    }
+
+    // Prevent unverified third-party email relay abuse unless caller is Super-Admin
+    if (
+      parse.data.emailRecipient &&
+      req.user!.role !== 'admin' &&
+      parse.data.emailRecipient.toLowerCase().trim() !== req.user!.email.toLowerCase().trim()
+    ) {
+      res.status(403).json({
+        error:
+          'For security compliance, alert emails can only be routed to your verified account email address.'
+      });
+      return;
+    }
+
+    // Validate Slack Webhook URL against SSRF vectors before saving
+    if (parse.data.slackWebhookUrl) {
+      try {
+        validateSafeSlackWebhookUrl(parse.data.slackWebhookUrl);
+      } catch (urlErr: any) {
+        res.status(400).json({ error: urlErr.message || 'Invalid Slack webhook URL' });
+        return;
+      }
     }
 
     const settings = await AlertSetting.findOneAndUpdate(

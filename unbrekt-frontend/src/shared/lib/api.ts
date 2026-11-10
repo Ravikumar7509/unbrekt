@@ -1,4 +1,6 @@
-const BASE = import.meta.env.VITE_API_URL ?? '';
+import { siteConfig } from '../../config/site';
+
+const BASE = siteConfig.apiUrl;
 const KEY = 'unbrekt_token';
 
 /** Storage manager for JWT auth token in localStorage. */

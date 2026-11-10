@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
+import { siteConfig } from '../../config/site';
 import { AlertCircle } from 'lucide-react';
 
 interface SocialAuthButtonsProps {
@@ -13,8 +14,8 @@ declare global {
   }
 }
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:4000';
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+const API_BASE = siteConfig.apiUrl;
+const GOOGLE_CLIENT_ID = siteConfig.auth.googleClientId;
 
 export function SocialAuthButtons({ mode: _mode }: SocialAuthButtonsProps) {
   const { loginWithGoogle } = useAuth();
