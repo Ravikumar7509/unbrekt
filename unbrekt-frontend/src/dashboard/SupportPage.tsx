@@ -15,9 +15,11 @@ import {
   Mail,
   BookOpen,
   ArrowRight,
+  ArrowUpRight,
   ChevronDown,
   HelpCircle,
-  Layers
+  Layers,
+  User
 } from 'lucide-react';
 
 interface PlanResponse {
@@ -41,6 +43,17 @@ const SUPPORT_TOPICS = [
   'Account & Security',
   'Feature Request'
 ] as const;
+
+const TOPIC_PLACEHOLDERS: Record<(typeof SUPPORT_TOPICS)[number], string> = {
+  'General Support': 'Describe your question, MCP server URL issue, or billing order ID...',
+  'MCP Server Setup':
+    'Share your MCP endpoint URL, protocol (JSON-RPC / OpenAPI), or scan error...',
+  'Billing & Plan Upgrade':
+    'Share your order ID, UPI UTR reference, or plan upgrade question...',
+  'Bug Report': 'Describe what happened, expected behavior, and steps to reproduce...',
+  'Account & Security': 'Describe your workspace access, login, or security question...',
+  'Feature Request': 'Tell us the workflow or integration you want Unbrekt to support...'
+};
 
 const FAQ_ITEMS = [
   {
@@ -160,74 +173,104 @@ export default function SupportPage() {
       {/* Main Support Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: In-App Support Inquiry Form */}
-        <div className="lg:col-span-7 bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-5">
-          <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-            <div className="flex items-center gap-2">
-              <LifeBuoy className="w-4 h-4 text-[#1F5A3A]" />
-              <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
-                Send Support Request
-              </h2>
+        <div className="lg:col-span-7 bg-white border border-[#DCD8CB] rounded-2xl shadow-xs overflow-hidden">
+          {/* Card Header Band */}
+          <div className="px-6 py-4 bg-[#F3F1EA]/75 border-b border-[#DCD8CB] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center shrink-0 shadow-2xs">
+                <LifeBuoy className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
+                  Send Support Request
+                </h2>
+                <p className="text-[11px] font-mono text-[#6B675C]">
+                  Engineering support · Auto-tagged with {activePlan} workspace tier
+                </p>
+              </div>
             </div>
-            <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/20">
-              &lt; 24h Response
+
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase px-2.5 py-1 rounded-full bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/20 shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1F5A3A]" />
+              <span>&lt; 24h Response</span>
             </span>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="p-6 space-y-5">
+            {/* Topic Pill Selector */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-[11px] font-mono font-semibold text-[#6B675C] uppercase tracking-wide">
+                  Topic
+                </label>
+                <span className="text-[10px] font-mono text-[#1F5A3A] font-semibold">
+                  {topic}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {SUPPORT_TOPICS.map((item) => {
+                  const isActive = topic === item;
+                  return (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => setTopic(item)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-mono transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-[#0D0D0C] text-[#C8F031] border-[#0D0D0C] font-bold shadow-2xs'
+                          : 'bg-[#FAF9F6] text-[#5C594F] border-[#DCD8CB] hover:border-[#0D0D0C]/40 hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Identity Fields */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-[11px] font-mono text-[#6B675C] uppercase mb-1">
+                <label className="block text-[11px] font-mono font-semibold text-[#6B675C] uppercase tracking-wide mb-1.5">
                   Your Name
                 </label>
-                <input
-                  required
-                  type="text"
-                  maxLength={100}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Your Name"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/50 text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
-                />
+                <div className="relative">
+                  <User className="w-3.5 h-3.5 text-[#8E8B80] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    required
+                    type="text"
+                    maxLength={100}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Your Name"
+                    className="w-full pl-9 pr-3 py-2.5 text-xs font-mono rounded-xl border border-[#DCD8CB] bg-[#FAF9F6] text-[#0D0D0C] focus:bg-white focus:outline-hidden focus:border-[#0D0D0C] focus:ring-2 focus:ring-[#0D0D0C]/10 transition-all"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-mono text-[#6B675C] uppercase mb-1">
+                <label className="block text-[11px] font-mono font-semibold text-[#6B675C] uppercase tracking-wide mb-1.5">
                   Reply Email
                 </label>
-                <input
-                  required
-                  type="email"
-                  maxLength={254}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@company.com"
-                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/50 text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
-                />
+                <div className="relative">
+                  <Mail className="w-3.5 h-3.5 text-[#8E8B80] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    required
+                    type="email"
+                    maxLength={254}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@company.com"
+                    className="w-full pl-9 pr-3 py-2.5 text-xs font-mono rounded-xl border border-[#DCD8CB] bg-[#FAF9F6] text-[#0D0D0C] focus:bg-white focus:outline-hidden focus:border-[#0D0D0C] focus:ring-2 focus:ring-[#0D0D0C]/10 transition-all"
+                  />
+                </div>
               </div>
             </div>
 
+            {/* Message Input */}
             <div>
-              <label className="block text-[11px] font-mono text-[#6B675C] uppercase mb-1">
-                Topic
-              </label>
-              <select
-                value={topic}
-                onChange={(e) =>
-                  setTopic(e.target.value as (typeof SUPPORT_TOPICS)[number])
-                }
-                className="w-full px-3 py-2 text-xs font-mono font-semibold rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/50 text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C] cursor-pointer"
-              >
-                {SUPPORT_TOPICS.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-[11px] font-mono text-[#6B675C] uppercase">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-[11px] font-mono font-semibold text-[#6B675C] uppercase tracking-wide">
                   Message
                 </label>
                 <span className="text-[10px] font-mono text-[#9A978B]">
@@ -240,31 +283,32 @@ export default function SupportPage() {
                 maxLength={1850}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="Describe your question, MCP server URL issue, or billing order ID..."
-                className="w-full px-3 py-2.5 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/50 text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C] resize-y"
+                placeholder={TOPIC_PLACEHOLDERS[topic]}
+                className="w-full px-3.5 py-2.5 text-xs font-mono rounded-xl border border-[#DCD8CB] bg-[#FAF9F6] text-[#0D0D0C] focus:bg-white focus:outline-hidden focus:border-[#0D0D0C] focus:ring-2 focus:ring-[#0D0D0C]/10 resize-y transition-all leading-relaxed"
               />
             </div>
 
             {errorMsg && (
-              <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
+              <div className="p-3 rounded-xl bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
             {submitted && (
-              <div className="p-3 rounded-lg bg-[#E3EFE7] border border-[#1F5A3A]/20 flex items-center gap-2 text-xs font-mono font-semibold text-[#1F5A3A]">
+              <div className="p-3 rounded-xl bg-[#E3EFE7] border border-[#1F5A3A]/20 flex items-center gap-2 text-xs font-mono font-semibold text-[#1F5A3A]">
                 <Check className="w-4 h-4 shrink-0" />
                 <span>Support message received! Our team will reply to {email} shortly.</span>
               </div>
             )}
 
-            <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+            {/* Action & Direct Mail Footer */}
+            <div className="pt-4 border-t border-[#DCD8CB]/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <Button
                 type="submit"
                 variant="primary"
                 loading={submitting}
-                className="px-5 py-2.5 text-xs font-mono uppercase tracking-wider gap-2"
+                className="px-5 py-2.5 text-xs font-mono uppercase tracking-wider gap-2 shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{submitting ? 'Sending...' : 'Send Message'}</span>
@@ -272,10 +316,20 @@ export default function SupportPage() {
 
               <a
                 href={`mailto:${siteConfig.supportEmail}`}
-                className="inline-flex items-center gap-1.5 text-xs font-mono text-[#6B675C] hover:text-[#1F5A3A] transition-colors"
+                className="group inline-flex items-center gap-2.5 px-3 py-2 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA]/70 hover:bg-[#F3F1EA] hover:border-[#0D0D0C]/40 transition-all"
               >
-                <Mail className="w-3.5 h-3.5" />
-                <span>{siteConfig.supportEmail}</span>
+                <span className="w-7 h-7 rounded-lg bg-white border border-[#DCD8CB] flex items-center justify-center text-[#1F5A3A] shrink-0">
+                  <Mail className="w-3.5 h-3.5" />
+                </span>
+                <span className="flex flex-col text-left leading-tight min-w-0">
+                  <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-[#6B675C]">
+                    Direct Mail
+                  </span>
+                  <span className="text-xs font-mono font-semibold text-[#0D0D0C] group-hover:text-[#1F5A3A] transition-colors truncate">
+                    {siteConfig.supportEmail}
+                  </span>
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-[#6B675C] group-hover:text-[#0D0D0C] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
               </a>
             </div>
           </form>

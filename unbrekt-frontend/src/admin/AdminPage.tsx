@@ -4,6 +4,11 @@ import { useApi } from '../dashboard/hooks/useApi';
 import { api } from '../shared/lib/api';
 import { siteConfig } from '../config/site';
 import { logoImg } from '../shared/ui/BrandLogo';
+import {
+  clampDiscountPercent,
+  computeDiscountedPrice,
+  isDiscountEligiblePlan
+} from '../landing/sections/pricing/plans';
 import { Spinner } from '../dashboard/components/Spinner';
 import { ErrorBox } from '../dashboard/components/ErrorBox';
 import { TimeAgo } from '../dashboard/components/TimeAgo';
@@ -112,6 +117,8 @@ interface DynamicPlanTier {
   limitsText: string;
   features: string[];
   isPick: boolean;
+  monthlyDiscountPercent?: number;
+  annualDiscountPercent?: number;
   pricing: {
     inr: { monthly: number; annual: number };
     usd: { monthly: number; annual: number };
@@ -933,10 +940,10 @@ export default function AdminPage() {
               <div className="p-5 border-b border-[#DCD8CB] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F3F1EA]/60">
                 <div>
                   <h3 className="font-sans font-extrabold text-base text-[#0D0D0C]">
-                    Dynamic Subscription Pricing &amp; Quota Matrix
+                    Dynamic Subscription Pricing, Discounts &amp; Quota Matrix
                   </h3>
                   <p className="text-xs font-mono text-[#6B675C]">
-                    Changes saved here immediately update the Landing Page, Upgrade Modal, and Quota Enforcement Engine.
+                    Configure Monthly &amp; Annual base prices plus per-tier discount % (0–90%). Changes sync live across Landing Page, Checkout Modal, and Order Totals.
                   </p>
                 </div>
                 <button
@@ -950,212 +957,367 @@ export default function AdminPage() {
               </div>
 
               <div className="divide-y divide-[#DCD8CB]">
-                {sysForm.plans.map((tier, idx) => (
-                  <div key={tier.id} className="p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <span className="px-2.5 py-1 rounded bg-[#0D0D0C] text-[#C8F031] font-mono text-xs font-bold uppercase">
-                          {tier.id}
-                        </span>
-                        <input
-                          type="text"
-                          value={tier.name}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({ ...t, name: e.target.value }))
-                          }
-                          className="font-sans font-extrabold text-base px-2.5 py-1 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                        />
+                {sysForm.plans.map((tier, idx) => {
+                  const discountEligible = isDiscountEligiblePlan(tier.id);
+                  const mDisc = discountEligible
+                    ? clampDiscountPercent(tier.monthlyDiscountPercent)
+                    : 0;
+                  const aDisc = discountEligible
+                    ? clampDiscountPercent(tier.annualDiscountPercent)
+                    : 0;
+                  const netInrM = computeDiscountedPrice(tier.pricing.inr.monthly, mDisc) as number;
+                  const netInrA = computeDiscountedPrice(tier.pricing.inr.annual, aDisc) as number;
+                  const netUsdM = computeDiscountedPrice(tier.pricing.usd.monthly, mDisc) as number;
+                  const netUsdA = computeDiscountedPrice(tier.pricing.usd.annual, aDisc) as number;
+                  const annualMatchesMonthly =
+                    tier.pricing.inr.annual === tier.pricing.inr.monthly &&
+                    tier.pricing.usd.annual === tier.pricing.usd.monthly;
+
+                  return (
+                    <div key={tier.id} className="p-5 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <span className="px-2.5 py-1 rounded bg-[#0D0D0C] text-[#C8F031] font-mono text-xs font-bold uppercase">
+                            {tier.id}
+                          </span>
+                          <input
+                            type="text"
+                            value={tier.name}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({ ...t, name: e.target.value }))
+                            }
+                            className="font-sans font-extrabold text-base px-2.5 py-1 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                          />
+                        </div>
+
+                        <label className="inline-flex items-center gap-2 font-mono text-xs cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={tier.isPick}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({ ...t, isPick: e.target.checked }))
+                            }
+                            className="w-4 h-4 accent-[#0D0D0C]"
+                          />
+                          <span className="font-bold uppercase">Highlight as &quot;POPULAR&quot;</span>
+                        </label>
                       </div>
 
-                      <label className="inline-flex items-center gap-2 font-mono text-xs cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={tier.isPick}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({ ...t, isPick: e.target.checked }))
-                          }
-                          className="w-4 h-4 accent-[#0D0D0C]"
-                        />
-                        <span className="font-bold uppercase">Highlight as &quot;POPULAR&quot;</span>
-                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 font-mono text-xs">
+                        <div>
+                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                            INR Monthly Base (₹)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={tier.pricing.inr.monthly}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({
+                                ...t,
+                                pricing: {
+                                  ...t.pricing,
+                                  inr: { ...t.pricing.inr, monthly: Number(e.target.value) || 0 }
+                                }
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                            INR Annual Base/mo (₹)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={tier.pricing.inr.annual}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({
+                                ...t,
+                                pricing: {
+                                  ...t.pricing,
+                                  inr: { ...t.pricing.inr, annual: Number(e.target.value) || 0 }
+                                }
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                            USD Monthly Base ($)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={tier.pricing.usd.monthly}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({
+                                ...t,
+                                pricing: {
+                                  ...t.pricing,
+                                  usd: { ...t.pricing.usd, monthly: Number(e.target.value) || 0 }
+                                }
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                            USD Annual Base/mo ($)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={tier.pricing.usd.annual}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({
+                                ...t,
+                                pricing: {
+                                  ...t.pricing,
+                                  usd: { ...t.pricing.usd, annual: Number(e.target.value) || 0 }
+                                }
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                            Max Projects
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={tier.maxProjects}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({
+                                ...t,
+                                maxProjects: Number(e.target.value) || 1
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                            Max Dependencies
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={tier.maxDependencies}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({
+                                ...t,
+                                maxDependencies: Number(e.target.value) || 1
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                            Scan Interval (Min)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={tier.scanIntervalMinutes}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({
+                                ...t,
+                                scanIntervalMinutes: Number(e.target.value) || 5
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Per-Tier Dynamic Monthly & Annual Discounts + Live Price Preview */}
+                      {discountEligible ? (
+                        <div className="rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/55 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 font-mono text-xs">
+                          <div className="flex flex-wrap items-end gap-3">
+                            <div>
+                              <label className="block text-[10px] text-[#6B675C] uppercase mb-1 font-bold">
+                                Monthly Discount (%)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={90}
+                                step={1}
+                                value={mDisc}
+                                onChange={(e) =>
+                                  updatePlanField(idx, (t) => ({
+                                    ...t,
+                                    monthlyDiscountPercent: clampDiscountPercent(
+                                      Number(e.target.value)
+                                    )
+                                  }))
+                                }
+                                className="w-32 px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-white font-bold text-[#0D0D0C]"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] text-[#6B675C] uppercase mb-1 font-bold">
+                                Annual Discount (%)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={90}
+                                step={1}
+                                value={aDisc}
+                                onChange={(e) =>
+                                  updatePlanField(idx, (t) => ({
+                                    ...t,
+                                    annualDiscountPercent: clampDiscountPercent(
+                                      Number(e.target.value)
+                                    )
+                                  }))
+                                }
+                                className="w-32 px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-white font-bold text-[#0D0D0C]"
+                              />
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={annualMatchesMonthly}
+                              onClick={() =>
+                                updatePlanField(idx, (t) => ({
+                                  ...t,
+                                  pricing: {
+                                    inr: { ...t.pricing.inr, annual: t.pricing.inr.monthly },
+                                    usd: { ...t.pricing.usd, annual: t.pricing.usd.monthly }
+                                  }
+                                }))
+                              }
+                              className={`px-3 py-1.5 rounded border text-[11px] font-bold transition-colors ${
+                                annualMatchesMonthly
+                                  ? 'border-[#DCD8CB] bg-white/50 text-[#9A9589] cursor-default'
+                                  : 'border-[#0D0D0C] bg-white hover:bg-[#0D0D0C] hover:text-[#C8F031] text-[#0D0D0C] cursor-pointer'
+                              }`}
+                              title="Copy Monthly Base price to Annual Base so Annual Discount % applies directly cleanly on Monthly price"
+                            >
+                              {annualMatchesMonthly
+                                ? 'Annual Base = Monthly'
+                                : 'Set Annual Base = Monthly'}
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] bg-white px-3.5 py-2 rounded-md border border-[#DCD8CB]">
+                            <div>
+                              <span className="text-[#6B675C] uppercase mr-1.5">Monthly Net:</span>
+                              {mDisc > 0 && (
+                                <span className="line-through text-[#8E8B80] mr-1">
+                                  ₹{tier.pricing.inr.monthly.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                              <span className="font-bold text-[#0D0D0C]">
+                                ₹{netInrM.toLocaleString('en-IN')}
+                              </span>
+                              <span className="text-[#6B675C] mx-1">/</span>
+                              {mDisc > 0 && (
+                                <span className="line-through text-[#8E8B80] mr-1">
+                                  ${tier.pricing.usd.monthly.toLocaleString('en-US')}
+                                </span>
+                              )}
+                              <span className="font-bold text-[#0D0D0C]">
+                                ${netUsdM.toLocaleString('en-US')}
+                              </span>
+                              {mDisc > 0 && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C] font-bold text-[10px]">
+                                  -{mDisc}%
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="border-l border-[#DCD8CB] pl-4">
+                              <span className="text-[#6B675C] uppercase mr-1.5">Annual Net/mo:</span>
+                              {aDisc > 0 && (
+                                <span className="line-through text-[#8E8B80] mr-1">
+                                  ₹{tier.pricing.inr.annual.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                              <span className="font-bold text-[#0D0D0C]">
+                                ₹{netInrA.toLocaleString('en-IN')}
+                              </span>
+                              <span className="text-[#6B675C] mx-1">/</span>
+                              {aDisc > 0 && (
+                                <span className="line-through text-[#8E8B80] mr-1">
+                                  ${tier.pricing.usd.annual.toLocaleString('en-US')}
+                                </span>
+                              )}
+                              <span className="font-bold text-[#0D0D0C]">
+                                ${netUsdA.toLocaleString('en-US')}
+                              </span>
+                              {aDisc > 0 && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C] font-bold text-[10px]">
+                                  -{aDisc}%
+                                </span>
+                              )}
+                              <span className="text-[#6B675C] ml-2">
+                                (₹{(netInrA * 12).toLocaleString('en-IN')}/yr)
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-lg border border-dashed border-[#DCD8CB] bg-[#F3F1EA]/35 px-3.5 py-2 font-mono text-[11px] text-[#6B675C]">
+                          Discounts disabled for{' '}
+                          <span className="font-bold uppercase text-[#0D0D0C]">{tier.name}</span>{' '}
+                          ({tier.id === 'free' ? 'Free $0 tier' : 'Custom enterprise billing'})
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-xs">
+                        <div>
+                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                            Limits Summary Text
+                          </label>
+                          <input
+                            type="text"
+                            value={tier.limitsText}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({ ...t, limitsText: e.target.value }))
+                            }
+                            className="w-full px-3 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                            Features (Comma-Separated)
+                          </label>
+                          <input
+                            type="text"
+                            value={tier.features.join(', ')}
+                            onChange={(e) =>
+                              updatePlanField(idx, (t) => ({
+                                ...t,
+                                features: e.target.value
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean)
+                              }))
+                            }
+                            className="w-full px-3 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                          />
+                        </div>
+                      </div>
                     </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 font-mono text-xs">
-                      <div>
-                        <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                          INR Monthly (₹)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={tier.pricing.inr.monthly}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({
-                              ...t,
-                              pricing: {
-                                ...t.pricing,
-                                inr: { ...t.pricing.inr, monthly: Number(e.target.value) || 0 }
-                              }
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                          INR Annual/mo (₹)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={tier.pricing.inr.annual}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({
-                              ...t,
-                              pricing: {
-                                ...t.pricing,
-                                inr: { ...t.pricing.inr, annual: Number(e.target.value) || 0 }
-                              }
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                          USD Monthly ($)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={tier.pricing.usd.monthly}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({
-                              ...t,
-                              pricing: {
-                                ...t.pricing,
-                                usd: { ...t.pricing.usd, monthly: Number(e.target.value) || 0 }
-                              }
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                          USD Annual/mo ($)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={tier.pricing.usd.annual}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({
-                              ...t,
-                              pricing: {
-                                ...t.pricing,
-                                usd: { ...t.pricing.usd, annual: Number(e.target.value) || 0 }
-                              }
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                          Max Projects
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={tier.maxProjects}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({
-                              ...t,
-                              maxProjects: Number(e.target.value) || 1
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                          Max Dependencies
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={tier.maxDependencies}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({
-                              ...t,
-                              maxDependencies: Number(e.target.value) || 1
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                          Scan Interval (Min)
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={tier.scanIntervalMinutes}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({
-                              ...t,
-                              scanIntervalMinutes: Number(e.target.value) || 5
-                            }))
-                          }
-                          className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-xs">
-                      <div>
-                        <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                          Limits Summary Text
-                        </label>
-                        <input
-                          type="text"
-                          value={tier.limitsText}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({ ...t, limitsText: e.target.value }))
-                          }
-                          className="w-full px-3 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                          Features (Comma-Separated)
-                        </label>
-                        <input
-                          type="text"
-                          value={tier.features.join(', ')}
-                          onChange={(e) =>
-                            updatePlanField(idx, (t) => ({
-                              ...t,
-                              features: e.target.value
-                                .split(',')
-                                .map((s) => s.trim())
-                                .filter(Boolean)
-                            }))
-                          }
-                          className="w-full px-3 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </form>

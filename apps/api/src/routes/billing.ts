@@ -5,7 +5,14 @@ import { config, isSuperAdminEmail } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import { User } from '../models/User.js';
 import { PaymentTransaction } from '../models/PaymentTransaction.js';
-import { getSystemConfig } from '../models/SystemConfig.js';
+import {
+  applyDiscount,
+  clampDiscountPercent,
+  getPlanRank,
+  getSystemConfig,
+  isAscendingUpgrade,
+  isDiscountEligibleTier
+} from '../models/SystemConfig.js';
 import { dispatchEmail } from '../services/notify.js';
 
 export const billingRouter = Router();
@@ -21,18 +28,31 @@ billingRouter.get('/config', async (_req: Request, res: Response) => {
 
     for (const tier of sys.plans) {
       if (tier.id !== 'free') {
+        const eligible = isDiscountEligibleTier(tier.id);
+        const monthlyPct = eligible ? clampDiscountPercent(tier.monthlyDiscountPercent) : 0;
+        const annualPct = eligible ? clampDiscountPercent(tier.annualDiscountPercent) : 0;
         pricesMap[tier.id] = {
           inr: {
-            monthly: tier.pricing.inr.monthly,
-            annual: tier.pricing.inr.annual
+            monthly: applyDiscount(tier.pricing.inr.monthly, monthlyPct),
+            annual: applyDiscount(tier.pricing.inr.annual, annualPct)
           },
           usd: {
-            monthly: tier.pricing.usd.monthly,
-            annual: tier.pricing.usd.annual
+            monthly: applyDiscount(tier.pricing.usd.monthly, monthlyPct),
+            annual: applyDiscount(tier.pricing.usd.annual, annualPct)
           }
         };
       }
     }
+
+    const normalizedPlans = sys.plans.map((tier) => {
+      const plain = typeof (tier as any).toObject === 'function' ? (tier as any).toObject() : tier;
+      const eligible = isDiscountEligibleTier(plain.id);
+      return {
+        ...plain,
+        monthlyDiscountPercent: eligible ? clampDiscountPercent(plain.monthlyDiscountPercent) : 0,
+        annualDiscountPercent: eligible ? clampDiscountPercent(plain.annualDiscountPercent) : 0
+      };
+    });
 
     res.json({
       paymentsEnabled: sys.paymentsEnabled,
@@ -44,7 +64,7 @@ billingRouter.get('/config', async (_req: Request, res: Response) => {
       razorpayKeyId: config.RAZORPAY_KEY_ID || null,
       stripePublishableKey: config.STRIPE_PUBLISHABLE_KEY || null,
       prices: pricesMap,
-      plans: sys.plans,
+      plans: normalizedPlans,
       maintenanceMode: sys.maintenanceMode,
       maintenanceMessage: sys.maintenanceMessage
     });
@@ -69,15 +89,37 @@ billingRouter.post('/create-order', requireAuth, async (req: Request, res: Respo
     }
 
     const { plan, billingCycle, currency } = parse.data;
+    const currentUserPlan = (req.user?.plan || 'free').toLowerCase();
+    if (!isAscendingUpgrade(currentUserPlan, plan)) {
+      const sameTier = getPlanRank(currentUserPlan) === getPlanRank(plan);
+      res.status(400).json({
+        error: sameTier
+          ? `You are already subscribed to the ${plan.toUpperCase()} tier.`
+          : `Downgrading from ${currentUserPlan.toUpperCase()} to ${plan.toUpperCase()} is not allowed via self-serve checkout. Only ascending tier upgrades are supported.`
+      });
+      return;
+    }
+
     const sys = await getSystemConfig();
     const tierConfig = sys.plans.find((p) => p.id === plan);
 
-    const perMonthAmount = tierConfig
+    const basePerMonthAmount = tierConfig
       ? currency === 'INR'
         ? tierConfig.pricing.inr[billingCycle]
         : tierConfig.pricing.usd[billingCycle]
       : 1499;
 
+    const discountPercent =
+      tierConfig && isDiscountEligibleTier(tierConfig.id)
+        ? clampDiscountPercent(
+            billingCycle === 'annual'
+              ? tierConfig.annualDiscountPercent
+              : tierConfig.monthlyDiscountPercent
+          )
+        : 0;
+
+    const perMonthAmount = applyDiscount(basePerMonthAmount, discountPercent);
+    const baseAmount = billingCycle === 'annual' ? basePerMonthAmount * 12 : basePerMonthAmount;
     const amount = billingCycle === 'annual' ? perMonthAmount * 12 : perMonthAmount;
 
     if (!sys.paymentsEnabled) {
@@ -86,6 +128,9 @@ billingRouter.post('/create-order', requireAuth, async (req: Request, res: Respo
         message:
           'Online checkout is currently invitation-only. Submit a payment request or contact the Unbrekt administrator for tier activation.',
         plan,
+        baseAmount,
+        discountPercent,
+        perMonthAmount,
         amount,
         currency
       });
@@ -120,6 +165,9 @@ billingRouter.post('/create-order', requireAuth, async (req: Request, res: Respo
       orderId,
       plan,
       billingCycle,
+      baseAmount,
+      discountPercent,
+      perMonthAmount,
       amount,
       currency,
       provider: sys.paymentProvider,
@@ -196,7 +244,7 @@ billingRouter.post('/verify', requireAuth, async (req: Request, res: Response): 
       await transaction.save();
 
       const user = await User.findById(req.user!.id);
-      if (user) {
+      if (user && isAscendingUpgrade(user.plan, transaction.plan)) {
         user.plan = transaction.plan;
         await user.save();
       }
@@ -220,7 +268,7 @@ billingRouter.post('/verify', requireAuth, async (req: Request, res: Response): 
       await transaction.save();
 
       const user = await User.findById(req.user!.id);
-      if (user) {
+      if (user && isAscendingUpgrade(user.plan, transaction.plan)) {
         user.plan = transaction.plan;
         await user.save();
       }

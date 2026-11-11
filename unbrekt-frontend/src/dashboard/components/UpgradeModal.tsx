@@ -3,7 +3,17 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../auth/AuthContext';
 import { useCurrencyDetection } from '../../landing/sections/pricing/useCurrencyDetection';
-import { CURRENCIES, plans as landingPlans, type PlanItem } from '../../landing/sections/pricing/plans';
+import {
+  plans as landingPlans,
+  clampDiscountPercent,
+  computeDiscountedPrice,
+  formatPlanCurrency,
+  getPlanRank,
+  isAscendingUpgrade,
+  isDiscountEligiblePlan,
+  summarizeDiscountBadge,
+  type PlanItem
+} from '../../landing/sections/pricing/plans';
 import { api } from '../../shared/lib/api';
 import { 
   X, 
@@ -95,6 +105,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
   }, [isOpen]);
 
   const currentPlan = (user?.plan || 'free').toLowerCase();
+  const currentRank = getPlanRank(currentPlan);
 
   // Merge live admin pricing from /billing/config if available
   const mergedPlans: PlanItem[] = landingPlans.map((basePlan) => {
@@ -105,9 +116,16 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
     );
     if (!dp) return basePlan;
     const isEnterprise = basePlan.name.toLowerCase() === 'enterprise';
+    const eligible = isDiscountEligiblePlan(dp.id || basePlan.name);
     return {
       ...basePlan,
       limits: dp.limitsText || basePlan.limits,
+      monthlyDiscountPercent: eligible
+        ? clampDiscountPercent(dp.monthlyDiscountPercent ?? basePlan.monthlyDiscountPercent)
+        : 0,
+      annualDiscountPercent: eligible
+        ? clampDiscountPercent(dp.annualDiscountPercent ?? basePlan.annualDiscountPercent)
+        : 0,
       features: Array.isArray(dp.features)
         ? dp.features.map((t: string) => ({ text: t }))
         : basePlan.features,
@@ -131,19 +149,68 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
   // Find plan details
   const selectablePlans = mergedPlans.filter((p) => p.name.toLowerCase() !== 'free');
+  const paidAdjustablePlans = selectablePlans.filter((p) => isDiscountEligiblePlan(p.name));
+  const monthlyBadge = summarizeDiscountBadge(
+    paidAdjustablePlans.map((p) => p.monthlyDiscountPercent)
+  );
+  const annualBadge = summarizeDiscountBadge(
+    paidAdjustablePlans.map((p) => p.annualDiscountPercent)
+  );
+
   const activeSelectedPlan =
     mergedPlans.find((p) => p.name.toLowerCase() === selectedPlanId.toLowerCase()) ||
     selectablePlans[1]; // default to Team
 
-  const symbol = CURRENCIES[currency]?.symbol || '$';
+  const selectedPlanPricing = activeSelectedPlan.pricing[currency] || activeSelectedPlan.pricing.USD;
+  const selectedBasePerMonth = isAnnual
+    ? selectedPlanPricing.annual
+    : selectedPlanPricing.monthly;
+  const selectedDiscountPercent = isDiscountEligiblePlan(activeSelectedPlan.name)
+    ? clampDiscountPercent(
+        isAnnual
+          ? activeSelectedPlan.annualDiscountPercent
+          : activeSelectedPlan.monthlyDiscountPercent
+      )
+    : 0;
+  const selectedEffectivePerMonth = computeDiscountedPrice(
+    selectedBasePerMonth,
+    selectedDiscountPercent
+  );
+  const selectedHasDiscount =
+    typeof selectedBasePerMonth === 'number' &&
+    selectedBasePerMonth > 0 &&
+    selectedDiscountPercent > 0 &&
+    typeof selectedEffectivePerMonth === 'number' &&
+    selectedEffectivePerMonth < selectedBasePerMonth;
+  const selectedBaseTotal =
+    typeof selectedBasePerMonth === 'number'
+      ? isAnnual
+        ? selectedBasePerMonth * 12
+        : selectedBasePerMonth
+      : 0;
+  const selectedFinalTotal =
+    typeof selectedEffectivePerMonth === 'number'
+      ? isAnnual
+        ? selectedEffectivePerMonth * 12
+        : selectedEffectivePerMonth
+      : 0;
+  const selectedSavingsTotal = Math.max(0, selectedBaseTotal - selectedFinalTotal);
 
   const handleSelectPlan = (planName: string) => {
+    if (!isAscendingUpgrade(currentPlan, planName)) {
+      return;
+    }
     setSelectedPlanId(planName.toLowerCase());
     setStep('checkout');
     setErrorMsg('');
   };
 
   const handleConfirmUpgrade = async () => {
+    if (!isAscendingUpgrade(currentPlan, selectedPlanId)) {
+      setErrorMsg('Only upgrades to a higher subscription tier are permitted.');
+      return;
+    }
+
     try {
       setIsUpgrading(true);
       setErrorMsg('');
@@ -267,7 +334,13 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                     Flexible Billing Cycles
                   </h4>
                   <p className="text-xs text-[#6B675C] font-mono">
-                    Switch or cancel anytime. Annual commitment saves 20% across all tiers.
+                    {annualBadge && monthlyBadge
+                      ? `Switch or cancel anytime. Save ${annualBadge.replace('-', '')} on Annual & ${monthlyBadge.replace('-', '')} on Monthly plans.`
+                      : annualBadge
+                      ? `Switch or cancel anytime. Annual commitment saves ${annualBadge.replace('-', '')} across eligible tiers.`
+                      : monthlyBadge
+                      ? `Switch or cancel anytime. Monthly promotional discount (${monthlyBadge.replace('-', '')}) active.`
+                      : 'Switch or cancel anytime. Flexible monthly and annual billing across all tiers.'}
                   </p>
                 </div>
 
@@ -275,13 +348,18 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                   <button
                     type="button"
                     onClick={() => setIsAnnual(false)}
-                    className={`px-3.5 py-1.5 text-xs font-mono font-semibold rounded-lg transition-all cursor-pointer ${
+                    className={`px-3.5 py-1.5 text-xs font-mono font-semibold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
                       !isAnnual
                         ? 'bg-[#0D0D0C] text-[#F3F1EA] shadow-xs'
                         : 'text-[#6B675C] hover:text-[#0D0D0C]'
                     }`}
                   >
-                    Monthly
+                    <span>Monthly</span>
+                    {monthlyBadge && (
+                      <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-mono font-black px-1.5 py-0.5 rounded shadow-2xs">
+                        {monthlyBadge}
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -293,9 +371,11 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                     }`}
                   >
                     <span>Annual</span>
-                    <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-mono font-black px-1.5 py-0.5 rounded shadow-2xs">
-                      Save 20%
-                    </span>
+                    {annualBadge && (
+                      <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-mono font-black px-1.5 py-0.5 rounded shadow-2xs">
+                        Save {annualBadge.replace('-', '')}
+                      </span>
+                    )}
                   </button>
                 </div>
               </div>
@@ -304,9 +384,26 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 xl:gap-5 items-stretch pt-4 pb-2">
                 {selectablePlans.map((p) => {
                   const planId = p.name.toLowerCase();
-                  const isCurrent = currentPlan === planId;
+                  const tierRank = getPlanRank(planId);
+                  const isCurrent = tierRank === currentRank;
+                  const isLowerTier = tierRank < currentRank;
+                  const isHigherTier = tierRank > currentRank;
                   const pricing = p.pricing[currency] || p.pricing.USD;
-                  const price = isAnnual ? pricing.annual : pricing.monthly;
+                  const basePrice = isAnnual ? pricing.annual : pricing.monthly;
+                  const discountEligible = isDiscountEligiblePlan(p.name);
+                  const activeDiscount = discountEligible
+                    ? clampDiscountPercent(
+                        isAnnual ? p.annualDiscountPercent : p.monthlyDiscountPercent
+                      )
+                    : 0;
+                  const price = computeDiscountedPrice(basePrice, activeDiscount);
+                  const hasDiscount =
+                    typeof basePrice === 'number' &&
+                    basePrice > 0 &&
+                    activeDiscount > 0 &&
+                    typeof price === 'number' &&
+                    price < basePrice;
+
                   const meta = PLAN_META[planId] || {
                     tagline: 'Custom configuration for enterprises',
                     projects: 'Custom Projects',
@@ -314,14 +411,10 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                     scan: 'Continuous Scans'
                   };
 
-                  const formattedPrice =
-                    typeof price === 'number'
-                      ? currency === 'INR'
-                        ? `${symbol}${price.toLocaleString('en-IN')}`
-                        : `${symbol}${price.toLocaleString('en-US')}`
-                      : price;
+                  const formattedOriginalPrice = formatPlanCurrency(basePrice, currency);
+                  const formattedPrice = formatPlanCurrency(price, currency);
 
-                  const isPopular = p.isPick;
+                  const isPopular = Boolean(p.isPick && isHigherTier);
 
                   return (
                     <div
@@ -329,6 +422,10 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                       className={`relative rounded-2xl p-5 xl:p-6 flex flex-col justify-between transition-all duration-200 select-none ${
                         isPopular
                           ? 'bg-[#0D0D0C] text-[#F3F1EA] border-2 border-[#C8F031] shadow-2xl ring-4 ring-[#C8F031]/15 transform lg:-translate-y-1.5'
+                          : isCurrent
+                          ? 'bg-white text-[#0D0D0C] border-2 border-[#0D0D0C]/35 shadow-sm'
+                          : isLowerTier
+                          ? 'bg-[#FAF9F6] text-[#0D0D0C] border border-[#DCD8CB]/80 opacity-85'
                           : 'bg-white text-[#0D0D0C] border border-[#DCD8CB] hover:border-[#0D0D0C]/40 shadow-xs hover:shadow-xl'
                       }`}
                     >
@@ -362,6 +459,16 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
                         {/* Price Display */}
                         <div className="pt-3 border-t border-[#DCD8CB]/25">
+                          {hasDiscount && (
+                            <div className="flex items-center gap-2 mb-1 font-mono">
+                              <span className={`text-xs line-through ${isPopular ? 'text-[#8E8B80]' : 'text-[#7A766B]'}`}>
+                                {formattedOriginalPrice}
+                              </span>
+                              <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-black px-1.5 py-0.5 rounded">
+                                {activeDiscount}% OFF
+                              </span>
+                            </div>
+                          )}
                           <div className="flex items-baseline gap-1.5 flex-nowrap">
                             <span className="font-mono text-3xl xl:text-4xl font-black tracking-tight leading-none text-current">
                               {formattedPrice}
@@ -372,10 +479,14 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                               </span>
                             )}
                           </div>
-                          <div className={`text-[11px] font-mono mt-1 whitespace-nowrap ${isPopular ? 'text-[#8E8B80]' : 'text-[#8E8B80]'}`}>
+                          <div className="text-[11px] font-mono mt-1 whitespace-nowrap text-[#8E8B80]">
                             {typeof price === 'number'
                               ? isAnnual
-                                ? 'billed yearly (save 20%)'
+                                ? hasDiscount
+                                  ? `billed yearly (save ${activeDiscount}%)`
+                                  : 'billed yearly'
+                                : hasDiscount
+                                ? `billed monthly (${activeDiscount}% off)`
                                 : 'billed monthly'
                               : 'Custom billing terms'}
                           </div>
@@ -445,15 +556,24 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         </div>
                       </div>
 
-                      {/* CTA Action Button */}
+                      {/* CTA Action Button — strictly ascending upgrades only */}
                       <div className="pt-4 mt-4 border-t border-[#DCD8CB]/25">
                         {isCurrent ? (
                           <button
+                            type="button"
                             disabled
-                            className="w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-bold rounded-xl bg-[#DCD8CB]/30 text-[#6B675C] cursor-not-allowed text-center"
+                            className={`w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-bold rounded-xl cursor-not-allowed text-center ${
+                              isPopular
+                                ? 'bg-white/10 text-[#C9C6BA]'
+                                : 'bg-[#DCD8CB]/40 text-[#5C594F]'
+                            }`}
                           >
                             Current Plan
                           </button>
+                        ) : isLowerTier ? (
+                          <div className="w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-semibold rounded-xl border border-[#DCD8CB] bg-[#F3F1EA]/70 text-[#8E8B80] text-center cursor-default">
+                            Included in Plan
+                          </div>
                         ) : typeof price === 'number' ? (
                           <button
                             type="button"
@@ -506,27 +626,48 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         {activeSelectedPlan.name} Tier
                       </h5>
                       <p className="text-xs text-[#6B675C] font-mono">
-                        {isAnnual ? 'Annual Billing (-20%)' : 'Monthly Billing'}
+                        {isAnnual
+                          ? selectedHasDiscount
+                            ? `Annual Billing (-${selectedDiscountPercent}%)`
+                            : 'Annual Billing'
+                          : selectedHasDiscount
+                          ? `Monthly Billing (-${selectedDiscountPercent}%)`
+                          : 'Monthly Billing'}
                       </p>
                     </div>
 
                     <div className="text-right font-mono">
+                      {selectedHasDiscount && typeof selectedBasePerMonth === 'number' && (
+                        <div className="text-xs line-through text-[#8E8B80]">
+                          {formatPlanCurrency(selectedBasePerMonth, currency)}/mo
+                        </div>
+                      )}
                       <div className="font-extrabold text-lg text-[#0D0D0C]">
-                        {(() => {
-                          const pricing = activeSelectedPlan.pricing[currency] || activeSelectedPlan.pricing.USD;
-                          const p = isAnnual ? pricing.annual : pricing.monthly;
-                          return typeof p === 'number'
-                            ? currency === 'INR'
-                              ? `${symbol}${p.toLocaleString('en-IN')}/mo`
-                              : `${symbol}${p.toLocaleString('en-US')}/mo`
-                            : p;
-                        })()}
+                        {typeof selectedEffectivePerMonth === 'number'
+                          ? `${formatPlanCurrency(selectedEffectivePerMonth, currency)}/mo`
+                          : selectedEffectivePerMonth}
                       </div>
                     </div>
                   </div>
 
-                  {/* Quotas preview */}
+                  {/* Quotas & discount breakdown */}
                   <div className="space-y-2 text-xs font-mono">
+                    {selectedHasDiscount && (
+                      <>
+                        <div className="flex justify-between text-[#6B675C]">
+                          <span>Base Price ({isAnnual ? '12 months' : '1 month'}):</span>
+                          <span className="text-[#0D0D0C]">
+                            {formatPlanCurrency(selectedBaseTotal, currency)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-[#1F5A3A]">
+                          <span>Applied Discount (-{selectedDiscountPercent}%):</span>
+                          <span className="font-bold">
+                            -{formatPlanCurrency(selectedSavingsTotal, currency)}
+                          </span>
+                        </div>
+                      </>
+                    )}
                     <div className="flex justify-between text-[#6B675C]">
                       <span>Resource Limits:</span>
                       <span className="font-bold text-[#0D0D0C]">{activeSelectedPlan.limits}</span>
@@ -544,14 +685,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                   <div className="pt-3 border-t border-[#DCD8CB] flex items-center justify-between font-mono">
                     <span className="text-sm font-bold text-[#0D0D0C]">Total Due Today</span>
                     <span className="text-xl font-extrabold text-[#0D0D0C]">
-                      {(() => {
-                        const pricing = activeSelectedPlan.pricing[currency] || activeSelectedPlan.pricing.USD;
-                        const p = isAnnual ? pricing.annual : pricing.monthly;
-                        const total = typeof p === 'number' ? (isAnnual ? p * 12 : p) : 0;
-                        return currency === 'INR'
-                          ? `${symbol}${total.toLocaleString('en-IN')}`
-                          : `${symbol}${total.toLocaleString('en-US')}`;
-                      })()}
+                      {formatPlanCurrency(selectedFinalTotal, currency)}
                     </span>
                   </div>
                 </div>

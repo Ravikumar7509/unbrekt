@@ -226,7 +226,11 @@ export default function SettingsPage() {
 
           <Button onClick={() => setIsUpgradeModalOpen(true)} className="gap-2">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Upgrade Subscription</span>
+            <span>
+              {(planData?.plan || user?.plan || 'free').toLowerCase() === 'enterprise'
+                ? 'Manage Plan & Quotas'
+                : 'Upgrade Subscription'}
+            </span>
           </Button>
         </div>
       </div>

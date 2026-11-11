@@ -1,7 +1,15 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { plans as defaultPlans, CURRENCIES, type PlanItem } from './plans';
+import {
+  plans as defaultPlans,
+  clampDiscountPercent,
+  computeDiscountedPrice,
+  formatPlanCurrency,
+  isDiscountEligiblePlan,
+  summarizeDiscountBadge,
+  type PlanItem
+} from './plans';
 import { useCurrencyDetection } from './useCurrencyDetection';
 import { api } from '../../../shared/lib/api';
 
@@ -29,12 +37,19 @@ export default function PricingSection() {
       );
       if (!matched) return basePlan;
 
+      const eligible = isDiscountEligiblePlan(matched.id || basePlan.name);
       const isEnterprise = basePlan.name.toLowerCase() === 'enterprise';
       return {
         ...basePlan,
         name: matched.name || basePlan.name,
         limits: matched.limitsText || basePlan.limits,
         isPick: typeof matched.isPick === 'boolean' ? matched.isPick : basePlan.isPick,
+        monthlyDiscountPercent: eligible
+          ? clampDiscountPercent(matched.monthlyDiscountPercent ?? basePlan.monthlyDiscountPercent)
+          : 0,
+        annualDiscountPercent: eligible
+          ? clampDiscountPercent(matched.annualDiscountPercent ?? basePlan.annualDiscountPercent)
+          : 0,
         features: Array.isArray(matched.features)
           ? matched.features.map((t: string) => ({ text: t }))
           : basePlan.features,
@@ -56,6 +71,21 @@ export default function PricingSection() {
       };
     });
   }, [dynamicPlans]);
+
+  const paidAdjustablePlans = useMemo(
+    () => plans.filter((p) => isDiscountEligiblePlan(p.name)),
+    [plans]
+  );
+
+  const monthlyBadge = useMemo(
+    () => summarizeDiscountBadge(paidAdjustablePlans.map((p) => p.monthlyDiscountPercent)),
+    [paidAdjustablePlans]
+  );
+
+  const annualBadge = useMemo(
+    () => summarizeDiscountBadge(paidAdjustablePlans.map((p) => p.annualDiscountPercent)),
+    [paidAdjustablePlans]
+  );
 
   return (
     <section id="pricing" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB] scroll-mt-12">
@@ -83,13 +113,18 @@ export default function PricingSection() {
               type="button"
               whileTap={{ scale: 0.96 }}
               onClick={() => setIsAnnual(false)}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
                 !isAnnual
                   ? 'bg-[#0D0D0C] text-bg shadow-xs'
                   : 'text-muted hover:text-[#0D0D0C]'
               }`}
             >
-              Monthly
+              <span>Monthly</span>
+              {monthlyBadge && (
+                <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-bold px-1.5 py-0.2 rounded">
+                  {monthlyBadge}
+                </span>
+              )}
             </motion.button>
             <motion.button
               type="button"
@@ -102,9 +137,11 @@ export default function PricingSection() {
               }`}
             >
               <span>Annual</span>
-              <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-bold px-1.5 py-0.2 rounded">
-                -20%
-              </span>
+              {annualBadge && (
+                <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-bold px-1.5 py-0.2 rounded">
+                  {annualBadge}
+                </span>
+              )}
             </motion.button>
           </div>
         </motion.div>
@@ -120,16 +157,21 @@ export default function PricingSection() {
           {plans.map((p, idx) => {
             const planPricing = p.pricing[currency];
             const rawPrice = isAnnual ? planPricing.annual : planPricing.monthly;
-            const symbol = CURRENCIES[currency].symbol;
+            const discountEligible = isDiscountEligiblePlan(p.name);
+            const activeDiscount = discountEligible
+              ? clampDiscountPercent(isAnnual ? p.annualDiscountPercent : p.monthlyDiscountPercent)
+              : 0;
+            const effectivePrice = computeDiscountedPrice(rawPrice, activeDiscount);
 
-            const displayPrice =
-              typeof rawPrice === 'number'
-                ? rawPrice === 0
-                  ? `${symbol}0`
-                  : currency === 'INR'
-                  ? `${symbol}${rawPrice.toLocaleString('en-IN')}`
-                  : `${symbol}${rawPrice.toLocaleString('en-US')}`
-                : rawPrice;
+            const hasDiscount =
+              typeof rawPrice === 'number' &&
+              rawPrice > 0 &&
+              activeDiscount > 0 &&
+              typeof effectivePrice === 'number' &&
+              effectivePrice < rawPrice;
+
+            const displayPrice = formatPlanCurrency(effectivePrice, currency);
+            const displayOriginalPrice = formatPlanCurrency(rawPrice, currency);
 
             return (
               <div
@@ -155,14 +197,28 @@ export default function PricingSection() {
                 </div>
 
                 {/* Price Display */}
-                <div className="lg:w-48 shrink-0">
+                <div className="lg:w-52 shrink-0">
                   <div className="flex flex-col font-mono">
+                    {hasDiscount && (
+                      <div className="flex items-center gap-2 mb-1">
+                        <span
+                          className={`text-xs line-through ${
+                            p.isPick ? 'text-[#8E8B80]' : 'text-[#7A766B]'
+                          }`}
+                        >
+                          {displayOriginalPrice}
+                        </span>
+                        <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-bold px-1.5 py-0.5 rounded">
+                          {activeDiscount}% OFF
+                        </span>
+                      </div>
+                    )}
                     <div className="flex items-baseline gap-1">
                       <span className="text-3xl sm:text-4xl font-extrabold tracking-tight">
                         {displayPrice}
                       </span>
                     </div>
-                    {typeof rawPrice === 'number' ? (
+                    {typeof effectivePrice === 'number' ? (
                       <span className={`text-[11px] ${p.isPick ? 'text-[#A8A59A]' : 'text-[#6B675C]'}`}>
                         {isAnnual ? '/ month, billed annually' : '/ month'}
                       </span>

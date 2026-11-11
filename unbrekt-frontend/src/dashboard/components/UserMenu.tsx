@@ -198,10 +198,12 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
                 >
                   <div className="flex items-center gap-2.5">
                     <Sparkles className="w-4 h-4 text-[#1F5A3A]" />
-                    <span>Upgrade Subscription</span>
+                    <span>
+                      {plan === 'ENTERPRISE' ? 'Plan & Limits' : 'Upgrade Subscription'}
+                    </span>
                   </div>
                   <span className="text-[10px] bg-[#C8F031] text-[#0D0D0C] px-1.5 py-0.2 rounded font-bold uppercase">
-                    PRO
+                    {plan}
                   </span>
                 </button>
               </div>

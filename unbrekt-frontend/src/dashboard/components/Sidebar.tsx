@@ -302,7 +302,7 @@ export const Sidebar: FC<SidebarProps> = ({
                   {plan.toUpperCase()} PLAN
                 </span>
                 <span className="text-[10px] font-mono font-bold text-[#E56D00] group-hover:underline">
-                  Upgrade
+                  {plan.toLowerCase() === 'enterprise' ? 'Plan Details' : 'Upgrade'}
                 </span>
               </div>
 

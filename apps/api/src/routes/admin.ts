@@ -14,7 +14,8 @@ import { PaymentTransaction } from '../models/PaymentTransaction.js';
 import {
   SystemConfig,
   getSystemConfig,
-  invalidateSystemConfigCache
+  invalidateSystemConfigCache,
+  sanitizePlanTiers
 } from '../models/SystemConfig.js';
 import { runDependencyScan } from '../services/scan.js';
 import { dispatchEmail } from '../services/notify.js';
@@ -342,7 +343,7 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       updateFields.maintenanceMessage = maintenanceMessage.trim();
     }
     if (Array.isArray(plans) && plans.length > 0) {
-      updateFields.plans = plans;
+      updateFields.plans = sanitizePlanTiers(plans);
     }
 
     const updated = await SystemConfig.findOneAndUpdate(
