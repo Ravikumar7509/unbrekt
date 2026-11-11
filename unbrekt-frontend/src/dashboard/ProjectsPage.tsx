@@ -9,15 +9,15 @@ import { SkeletonCard } from './components/Spinner';
 import { Button } from '../shared/ui/Button';
 import { Input } from '../shared/ui/Input';
 import { api } from '../shared/lib/api';
+import { useToast } from '../shared/ui/useToast';
 import { UpgradeModal } from './components/UpgradeModal';
-import { 
-  Plus, 
-  Box, 
-  Sparkles, 
-  X, 
-  AlertCircle, 
-  ShieldCheck, 
-  Search, 
+import {
+  Plus,
+  Box,
+  Sparkles,
+  X,
+  ShieldCheck,
+  Search,
   ArrowRight,
   Database,
   Cpu,
@@ -25,8 +25,7 @@ import {
   CreditCard,
   Bot,
   Zap,
-  Users,
-  CheckCircle2
+  Users
 } from 'lucide-react';
 
 const PLAN_LIMITS: Record<string, { maxProjects: number; maxDeps: number; interval: string }> = {
@@ -61,16 +60,12 @@ interface PendingInviteSummary {
 export default function ProjectsPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: projects, error, loading, reload } = useApi<ProjectData[]>('/projects');
   const { data: pendingInvites, reload: reloadInvites } =
     useApi<PendingInviteSummary[]>('/projects/invites/pending');
 
-  const [inviteBanner, setInviteBanner] = useState<{
-    type: 'success' | 'error';
-    message: string;
-    projectId?: string;
-  } | null>(null);
   const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(null);
   const processedInviteRef = useRef<string | null>(null);
 
@@ -91,27 +86,24 @@ export default function ProjectsPage() {
           body: { token }
         });
         if (!active) return;
-        setInviteBanner({
-          type: 'success',
-          message: `Joined team workspace "${res.projectName}" as ${res.role.toUpperCase()}.`,
-          projectId: res.projectId
+        toast.success(`Joined team workspace "${res.projectName}" as ${res.role.toUpperCase()}.`, {
+          action: res.projectId
+            ? { label: 'Open Workspace', onClick: () => navigate(`/app/projects/${res.projectId}`) }
+            : undefined
         });
         setSearchParams({}, { replace: true });
         triggerSync();
         await Promise.all([reload(), reloadInvites()]);
       } catch (err: any) {
         if (!active) return;
-        setInviteBanner({
-          type: 'error',
-          message: err?.message || 'Unable to accept team invitation.'
-        });
+        toast.error(err?.message || 'Unable to accept team invitation.');
         setSearchParams({}, { replace: true });
       }
     });
     return () => {
       active = false;
     };
-  }, [searchParams, setSearchParams, reload, reloadInvites]);
+  }, [searchParams, setSearchParams, reload, reloadInvites, toast, navigate]);
 
   const handleAcceptPendingInvite = async (inviteId: string) => {
     try {
@@ -125,18 +117,15 @@ export default function ProjectsPage() {
         method: 'POST',
         body: { inviteId }
       });
-      setInviteBanner({
-        type: 'success',
-        message: `Joined team workspace "${res.projectName}" as ${res.role.toUpperCase()}.`,
-        projectId: res.projectId
+      toast.success(`Joined team workspace "${res.projectName}" as ${res.role.toUpperCase()}.`, {
+        action: res.projectId
+          ? { label: 'Open Workspace', onClick: () => navigate(`/app/projects/${res.projectId}`) }
+          : undefined
       });
       triggerSync();
       await Promise.all([reload(), reloadInvites()]);
     } catch (err: any) {
-      setInviteBanner({
-        type: 'error',
-        message: err?.message || 'Unable to accept team invitation.'
-      });
+      toast.error(err?.message || 'Unable to accept team invitation.');
     } finally {
       setAcceptingInviteId(null);
     }
@@ -148,7 +137,6 @@ export default function ProjectsPage() {
   const [selectedTemplate, setSelectedTemplate] = useState<StarterTemplate | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState('');
 
   const userPlan = (user?.plan || 'free').toLowerCase();
   const { data: livePlan } = useApi<{
@@ -323,7 +311,6 @@ export default function ProjectsPage() {
 
     try {
       setSubmitting(true);
-      setFormError('');
 
       // Create project with pre-configured agent mappings if template selected
       const newProj = await api<ProjectData>('/projects', {
@@ -350,6 +337,7 @@ export default function ProjectsPage() {
         }
       }
 
+      toast.success(`Project "${projectName.trim()}" created.`);
       setProjectName('');
       setSelectedTemplate(null);
       setModalOpen(false);
@@ -361,7 +349,7 @@ export default function ProjectsPage() {
         navigate(`/app/projects/${newProj._id}`);
       }
     } catch (err: any) {
-      setFormError(err.message || 'Failed to create project.');
+      toast.error(err?.message || 'Failed to create project.');
     } finally {
       setSubmitting(false);
     }
@@ -370,21 +358,24 @@ export default function ProjectsPage() {
   const handleSelectTemplate = (template: StarterTemplate) => {
     setSelectedTemplate(template);
     setProjectName(template.name);
-    setFormError('');
     setModalOpen(true);
   };
 
   const handleOpenBlankModal = () => {
     setSelectedTemplate(null);
     setProjectName('');
-    setFormError('');
     setModalOpen(true);
   };
 
   const handleDeleteProject = async (id: string) => {
-    await api(`/projects/${id}`, { method: 'DELETE' });
-    triggerSync();
-    await reload();
+    try {
+      await api(`/projects/${id}`, { method: 'DELETE' });
+      triggerSync();
+      await reload();
+      toast.success('Project deleted.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete project.');
+    }
   };
 
   return (
@@ -427,47 +418,11 @@ export default function ProjectsPage() {
         </div>
       </div>
 
-      {/* Pending Workspace Invitations */}
-      {inviteBanner && (
-        <div
-          className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs font-mono ${
-            inviteBanner.type === 'success'
-              ? 'bg-[#E3EFE7] border-[#1F5A3A]/30 text-[#1F5A3A]'
-              : 'bg-[#FDE7E2] border-[#D8341B]/30 text-[#D8341B]'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {inviteBanner.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 shrink-0" />
-            )}
-            <span className="font-semibold">{inviteBanner.message}</span>
-            {inviteBanner.projectId && (
-              <button
-                type="button"
-                onClick={() => navigate(`/app/projects/${inviteBanner.projectId}`)}
-                className="underline font-bold ml-1 cursor-pointer"
-              >
-                Open Workspace →
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setInviteBanner(null)}
-            className="p-0.5 hover:opacity-75 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {pendingInvites && pendingInvites.length > 0 && (
         <div className="rounded-2xl border border-[#1F5A3A]/30 bg-white p-4 sm:p-5 shadow-xs space-y-3">
           <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#1F5A3A]">
-            <Users className="w-4 h-4" />
-            <span>Pending Team Workspace Invitations ({pendingInvites.length})</span>
+            <Users className="w-4 h-4 shrink-0" />
+            <span className="truncate">Pending Team Workspace Invitations ({pendingInvites.length})</span>
           </div>
           <div className="divide-y divide-[#DCD8CB]">
             {pendingInvites.map((inv) => {
@@ -480,7 +435,7 @@ export default function ProjectsPage() {
                   key={inv._id}
                   className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 font-mono text-xs"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <span className="font-bold text-[#0D0D0C]">{projName}</span>{' '}
                     <span className="text-[#6B675C]">
                       · Invited by {inv.invitedByEmail} as{' '}
@@ -492,7 +447,7 @@ export default function ProjectsPage() {
                     variant="primary"
                     loading={acceptingInviteId === inv._id}
                     onClick={() => handleAcceptPendingInvite(inv._id)}
-                    className="text-xs py-1.5 px-4 font-mono uppercase tracking-wider self-start sm:self-auto"
+                    className="text-xs py-1.5 px-4 font-mono uppercase tracking-wider self-start sm:self-auto whitespace-nowrap shrink-0"
                   >
                     Accept Invite
                   </Button>
@@ -554,9 +509,9 @@ export default function ProjectsPage() {
             </div>
 
             <div className="max-w-md mx-auto space-y-2">
-              <h3 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
+              <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
                 No Projects Yet
-              </h3>
+              </h2>
               <p className="text-xs sm:text-sm text-[#6B675C] font-mono leading-relaxed">
                 Create a project to start tracking breaking changes across your AI agents and MCP dependencies.
               </p>
@@ -572,14 +527,14 @@ export default function ProjectsPage() {
 
           {/* Quick-Start Template Cards */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between px-1">
-              <div className="flex items-center gap-2">
-                <Zap className="w-4 h-4 text-[#1F5A3A]" />
-                <span className="text-xs font-mono uppercase tracking-wider font-bold text-[#0D0D0C]">
+            <div className="flex items-center justify-between gap-3 px-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <Zap className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+                <h2 className="text-xs font-mono uppercase tracking-wider font-bold text-[#0D0D0C] truncate">
                   Launch with a Pre-configured Template
-                </span>
+                </h2>
               </div>
-              <span className="text-xs font-mono text-[#6B675C] font-semibold">1-Click Auto-Setup</span>
+              <span className="text-xs font-mono text-[#6B675C] font-semibold whitespace-nowrap shrink-0">1-Click Auto-Setup</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -593,32 +548,32 @@ export default function ProjectsPage() {
                     className="group rounded-xl border border-[#DCD8CB] bg-white p-5 hover:border-[#0D0D0C] hover:shadow-md transition-all cursor-pointer flex flex-col justify-between"
                   >
                     <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="w-9 h-9 rounded-lg bg-[#F3F1EA] text-[#0D0D0C] group-hover:bg-[#0D0D0C] group-hover:text-[#C8F031] transition-colors flex items-center justify-center">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-[#F3F1EA] text-[#0D0D0C] group-hover:bg-[#0D0D0C] group-hover:text-[#C8F031] transition-colors flex items-center justify-center shrink-0">
                           <Icon className="w-5 h-5" />
                         </div>
-                        <span className="text-[10px] font-mono uppercase font-bold text-[#6B675C] bg-[#F3F1EA] px-2 py-0.5 rounded border border-[#DCD8CB]/50">
+                        <span className="text-[10px] font-mono uppercase font-bold text-[#6B675C] bg-[#F3F1EA] px-2 py-0.5 rounded border border-[#DCD8CB]/50 whitespace-nowrap shrink-0">
                           {t.tag}
                         </span>
                       </div>
 
                       <div>
-                        <h4 className="text-sm font-bold font-sans text-[#0D0D0C] group-hover:text-[#1F5A3A] transition-colors">
+                        <h3 className="text-sm font-bold font-sans text-[#0D0D0C] group-hover:text-[#1F5A3A] transition-colors truncate" title={t.name}>
                           {t.name}
-                        </h4>
-                        <p className="text-xs text-[#6B675C] font-mono mt-1 leading-relaxed">
+                        </h3>
+                        <p className="text-xs text-[#6B675C] font-mono mt-1 leading-relaxed line-clamp-2 min-h-[2.5rem]">
                           {t.desc}
                         </p>
                       </div>
 
                       {/* Pre-mapped Agent Pill */}
                       {agent && (
-                        <div className="pt-2 border-t border-[#DCD8CB]/40 flex items-center gap-2">
-                          <Bot className="w-3.5 h-3.5 text-[#1F5A3A]" />
-                          <span className="text-[11px] font-mono text-[#0D0D0C] font-semibold">
+                        <div className="pt-2 border-t border-[#DCD8CB]/40 flex items-center gap-2 min-w-0">
+                          <Bot className="w-3.5 h-3.5 text-[#1F5A3A] shrink-0" />
+                          <span className="text-[11px] font-mono text-[#0D0D0C] font-semibold truncate min-w-0">
                             {agent.name}
                           </span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#C8F031]/30 text-[#0D0D0C] font-bold">
+                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#C8F031]/30 text-[#0D0D0C] font-bold whitespace-nowrap shrink-0">
                             {agent.tools.length} tools
                           </span>
                         </div>
@@ -651,7 +606,7 @@ export default function ProjectsPage() {
               />
             </div>
 
-            <div className="text-xs font-mono text-[#6B675C] self-end sm:self-center">
+            <div className="text-xs font-mono text-[#6B675C] self-end sm:self-center whitespace-nowrap">
               Showing <strong>{filteredProjects.length}</strong> of{' '}
               <strong>{projects?.length || 0}</strong> projects
             </div>
@@ -669,11 +624,11 @@ export default function ProjectsPage() {
 
           {/* Quick-Launch Templates Banner for Existing Users */}
           <div className="pt-6 border-t border-[#DCD8CB]/70 space-y-4">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-mono uppercase tracking-wider font-bold text-[#6B675C]">
+            <div className="flex items-center justify-between gap-3 px-1">
+              <h2 className="text-xs font-mono uppercase tracking-wider font-bold text-[#6B675C] truncate">
                 Add Another Project from Pre-configured Template
-              </span>
-              <span className="text-xs font-mono text-[#9A978B]">5 Ready Stacks</span>
+              </h2>
+              <span className="text-xs font-mono text-[#9A978B] whitespace-nowrap shrink-0">5 Ready Stacks</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -687,24 +642,24 @@ export default function ProjectsPage() {
                     className="group rounded-xl border border-[#DCD8CB] bg-white p-4 hover:border-[#0D0D0C] transition-all cursor-pointer flex flex-col justify-between"
                   >
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Icon className="w-4 h-4 text-[#0D0D0C]" />
-                          <h4 className="text-xs font-bold font-sans text-[#0D0D0C] group-hover:text-[#1F5A3A] transition-colors">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <Icon className="w-4 h-4 text-[#0D0D0C] shrink-0" />
+                          <h3 className="text-xs font-bold font-sans text-[#0D0D0C] group-hover:text-[#1F5A3A] transition-colors truncate" title={t.name}>
                             {t.name}
-                          </h4>
+                          </h3>
                         </div>
-                        <span className="text-[9px] font-mono uppercase font-bold text-[#6B675C] bg-[#F3F1EA] px-1.5 py-0.5 rounded">
+                        <span className="text-[9px] font-mono uppercase font-bold text-[#6B675C] bg-[#F3F1EA] px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
                           {t.tag}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#6B675C] font-mono leading-relaxed line-clamp-2">
+                      <p className="text-[11px] text-[#6B675C] font-mono leading-relaxed line-clamp-2 min-h-[2.25rem]">
                         {t.desc}
                       </p>
                       {agent && (
-                        <div className="text-[10px] font-mono text-[#1F5A3A] font-semibold flex items-center gap-1">
-                          <Bot className="w-3 h-3" />
-                          <span>Auto-maps: {agent.name} ({agent.tools.length} tools)</span>
+                        <div className="text-[10px] font-mono text-[#1F5A3A] font-semibold flex items-center gap-1 truncate">
+                          <Bot className="w-3 h-3 shrink-0" />
+                          <span className="truncate">Auto-maps: {agent.name} ({agent.tools.length} tools)</span>
                         </div>
                       )}
                     </div>
@@ -719,31 +674,25 @@ export default function ProjectsPage() {
       {/* 4. New Project Creation Modal */}
       {modalOpen && createPortal(
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#0D0D0C]/50 backdrop-blur-xs">
-          <div className="bg-white border border-[#DCD8CB] rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150 my-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-[#DCD8CB]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center">
+          <div className="bg-white border border-[#DCD8CB] rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150 my-auto">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#DCD8CB]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center shrink-0">
                   <Sparkles className="w-3.5 h-3.5" />
                 </div>
-                <h3 className="text-base font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
+                <h2 className="text-base font-bold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
                   {selectedTemplate ? `Launch ${selectedTemplate.name}` : 'Create New Project'}
-                </h3>
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-[#6B675C] hover:text-[#0D0D0C] rounded-lg hover:bg-[#F3F1EA] transition-colors cursor-pointer"
+                aria-label="Close modal"
+                className="p-1 text-[#6B675C] hover:text-[#0D0D0C] rounded-lg hover:bg-[#F3F1EA] transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            {formError && (
-              <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 flex items-start gap-2 text-xs text-[#D8341B] font-mono">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{formError}</span>
-              </div>
-            )}
 
             {/* Template Auto-Provisioning Preview Banner */}
             {selectedTemplate && (

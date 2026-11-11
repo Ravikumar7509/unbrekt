@@ -1,22 +1,21 @@
 import { useState, type FormEvent } from 'react';
-import { Mail, Check, Send, AlertCircle } from 'lucide-react';
+import { Mail, Send } from 'lucide-react';
 import { Button } from '../../../shared/ui/Button';
 import { api } from '../../../shared/lib/api';
 import { siteConfig } from '../../../config/site';
 import { TurnstileWidget } from '../../../shared/ui/TurnstileWidget';
 import { usePublicConfig } from '../../../shared/hooks/usePublicConfig';
+import { useToast } from '../../../shared/ui/useToast';
 
 /** Contact section with direct email link and server-side inquiry form. */
 export default function ContactSection() {
-  const [submitted, setSubmitted] = useState(false);
-  const [successMsg, setSuccessMsg] = useState("Sent! We'll reply shortly.");
   const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const toast = useToast();
 
   const { publicConfig } = usePublicConfig();
   const supportEmail = publicConfig.supportEmail || siteConfig.supportEmail;
@@ -26,10 +25,9 @@ export default function ContactSection() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setErrorMsg(null);
 
     if (turnstileRequired && !turnstileToken) {
-      setErrorMsg('Please complete the Cloudflare security check before sending your message.');
+      toast.error('Please complete the Cloudflare security check before sending your message.');
       return;
     }
 
@@ -47,12 +45,11 @@ export default function ContactSection() {
           }
         }
       );
-      setSuccessMsg(
+      toast.success(
         res?.emailDelivered === false
           ? 'Saved for team review (email relay unavailable).'
           : "Sent! We'll reply shortly."
       );
-      setSubmitted(true);
       setName('');
       setEmail('');
       setMessage('');
@@ -60,9 +57,8 @@ export default function ContactSection() {
         setTurnstileToken(null);
         setTurnstileResetKey((k) => k + 1);
       }
-      setTimeout(() => setSubmitted(false), 5000);
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to send message. Please try again.');
+      toast.error(err.message || 'Failed to send message. Please try again.');
       if (turnstileRequired) {
         setTurnstileToken(null);
         setTurnstileResetKey((k) => k + 1);
@@ -104,10 +100,11 @@ export default function ContactSection() {
               className="p-6 sm:p-8 rounded-xl border border-[#DCD8CB] bg-white shadow-sm space-y-4"
             >
               <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-[#6B675C] mb-1.5">
+                <label htmlFor="contact-name" className="block text-xs font-mono uppercase tracking-wider text-[#6B675C] mb-1.5">
                   Name
                 </label>
                 <input
+                  id="contact-name"
                   required
                   type="text"
                   placeholder="Your Name"
@@ -118,10 +115,11 @@ export default function ContactSection() {
               </div>
 
               <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-[#6B675C] mb-1.5">
+                <label htmlFor="contact-email" className="block text-xs font-mono uppercase tracking-wider text-[#6B675C] mb-1.5">
                   Email
                 </label>
                 <input
+                  id="contact-email"
                   required
                   type="email"
                   placeholder="name@company.com"
@@ -132,10 +130,11 @@ export default function ContactSection() {
               </div>
 
               <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-[#6B675C] mb-1.5">
+                <label htmlFor="contact-message" className="block text-xs font-mono uppercase tracking-wider text-[#6B675C] mb-1.5">
                   Message
                 </label>
                 <textarea
+                  id="contact-message"
                   required
                   rows={4}
                   placeholder="Tell us about your AI agents stack and what dependencies you are monitoring..."
@@ -150,30 +149,16 @@ export default function ContactSection() {
                 resetKey={turnstileResetKey}
               />
 
-              {errorMsg && (
-                <div className="p-3 rounded-md bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs text-[#D8341B] font-mono">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-
-              <div className="pt-2 flex items-center justify-between">
+              <div className="pt-2 flex items-center justify-end sm:justify-start">
                 <Button
                   type="submit"
                   variant="primary"
                   loading={submitting}
-                  className="font-mono text-xs uppercase tracking-wider py-2.5 px-5"
+                  className="font-mono text-xs uppercase tracking-wider py-2.5 px-5 whitespace-nowrap shrink-0"
                 >
                   <Send className="w-3.5 h-3.5 mr-2" />
                   <span>{submitting ? 'Sending...' : 'Send Message'}</span>
                 </Button>
-
-                {submitted && (
-                  <span className="flex items-center gap-1.5 text-xs text-[#1F5A3A] font-semibold">
-                    <Check className="w-4 h-4 text-[#1F5A3A]" />
-                    <span>{successMsg}</span>
-                  </span>
-                )}
               </div>
             </form>
           </div>

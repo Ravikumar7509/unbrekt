@@ -12,15 +12,16 @@ import TeamTab from './tabs/TeamTab';
 import { ErrorBox } from './components/ErrorBox';
 import { Spinner } from './components/Spinner';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { ArrowLeft, Server, GitCompare, Bot, Layers, Sliders, Users, Trash2, ShieldAlert, AlertCircle, X } from 'lucide-react';
+import { useToast } from '../shared/ui/useToast';
+import { ArrowLeft, Server, GitCompare, Bot, Layers, Sliders, Users, Trash2, ShieldAlert } from 'lucide-react';
 
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const activeTab = searchParams.get('tab') || 'dependencies';
 
@@ -47,13 +48,13 @@ export default function ProjectDetailPage() {
   const handleConfirmDelete = async () => {
     if (!project?._id) return;
     try {
-      setDeleteError(null);
       setDeleting(true);
       await api(`/projects/${project._id}`, { method: 'DELETE' });
       triggerSync();
+      toast.success(`Project "${project.name}" deleted.`);
       navigate('/app/projects');
     } catch (err: any) {
-      setDeleteError(err.message || 'Failed to delete project');
+      toast.error(err.message || 'Failed to delete project');
       setDeleting(false);
       setShowDeleteConfirm(false);
     }
@@ -158,26 +159,9 @@ export default function ProjectDetailPage() {
         </div>
       </div>
 
-      {deleteError && (
-        <div className="p-3.5 rounded-xl bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center justify-between gap-3 text-xs font-mono text-[#D8341B]">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{deleteError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDeleteError(null)}
-            className="p-0.5 hover:opacity-75 cursor-pointer"
-            aria-label="Dismiss error"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Tabs Navigation */}
-      <div className="relative border-b border-[#DCD8CB]">
-        <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto pb-px scroll-smooth">
+      {/* Tabs Navigation (No horizontal clipping; wraps cleanly on smaller viewports) */}
+      <nav aria-label="Project sections" className="border-b border-[#DCD8CB] pb-3">
+        <div className="flex flex-wrap items-center gap-1.5">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -185,11 +169,12 @@ export default function ProjectDetailPage() {
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setTab(tab.id)}
-                className={`flex items-center gap-1.5 sm:gap-2 px-2.5 py-2 xl:px-3.5 xl:py-2.5 font-mono text-[11px] xl:text-xs font-bold uppercase tracking-normal whitespace-nowrap transition-colors cursor-pointer border-b-2 -mb-px shrink-0 ${
+                className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 py-2 font-mono text-[11px] sm:text-xs font-bold uppercase tracking-normal whitespace-nowrap rounded-lg border transition-colors cursor-pointer shrink-0 ${
                   isActive
-                    ? 'border-[#0D0D0C] text-[#0D0D0C] bg-white rounded-t-lg border-t border-x border-[#DCD8CB]'
-                    : 'border-transparent text-[#6B675C] hover:text-[#0D0D0C] hover:bg-white/50 rounded-t-lg'
+                    ? 'border-[#0D0D0C] text-[#0D0D0C] bg-white shadow-2xs'
+                    : 'border-transparent text-[#6B675C] hover:text-[#0D0D0C] hover:bg-white/70 hover:border-[#DCD8CB]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -198,7 +183,7 @@ export default function ProjectDetailPage() {
             );
           })}
         </div>
-      </div>
+      </nav>
 
       {/* Tab Panels */}
       <div>

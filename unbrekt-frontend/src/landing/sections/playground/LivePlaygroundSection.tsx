@@ -7,12 +7,12 @@ import {
   Sparkles,
   Globe,
   Code2,
-  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Loader2
 } from 'lucide-react';
 import { api } from '../../../shared/lib/api';
+import { useToast } from '../../../shared/ui/useToast';
 
 interface PlaygroundFinding {
   tool: string;
@@ -102,8 +102,8 @@ export default function LivePlaygroundSection() {
   const [includeBaseline, setIncludeBaseline] = useState(true);
   const [publicUrl, setPublicUrl] = useState('');
   const [scanning, setScanning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PlaygroundResult | null>(null);
+  const toast = useToast();
 
   const runScan = async (override?: {
     mode?: 'json' | 'url';
@@ -118,7 +118,6 @@ export default function LivePlaygroundSection() {
 
     try {
       setScanning(true);
-      setError(null);
       const data = await api<PlaygroundResult>('/public/playground-scan', {
         method: 'POST',
         body:
@@ -133,7 +132,7 @@ export default function LivePlaygroundSection() {
       });
       setResult(data);
     } catch (err: any) {
-      setError(err?.message || 'Playground scan failed.');
+      toast.error(err?.message || 'Playground scan failed.');
       setResult(null);
     } finally {
       setScanning(false);
@@ -178,11 +177,11 @@ export default function LivePlaygroundSection() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => loadPreset('poisoned')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FDE7E2] hover:bg-[#fbd3c9] text-[#D8341B] border border-[#D8341B]/30 text-xs font-mono font-bold cursor-pointer transition-colors"
+              className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg bg-[#FDE7E2] hover:bg-[#fbd3c9] text-[#D8341B] border border-[#D8341B]/30 text-xs font-mono font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               <ShieldAlert className="w-3.5 h-3.5" />
               <span>Test Rug-Pull Attack</span>
@@ -190,7 +189,7 @@ export default function LivePlaygroundSection() {
             <button
               type="button"
               onClick={() => loadPreset('clean')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#E3EFE7] hover:bg-[#d3e8da] text-[#1F5A3A] border border-[#1F5A3A]/30 text-xs font-mono font-bold cursor-pointer transition-colors"
+              className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg bg-[#E3EFE7] hover:bg-[#d3e8da] text-[#1F5A3A] border border-[#1F5A3A]/30 text-xs font-mono font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Test Clean Contract</span>
@@ -200,13 +199,13 @@ export default function LivePlaygroundSection() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {/* Input Column */}
-          <div className="lg:col-span-6 bg-white rounded-2xl border border-[#DCD8CB] p-5 shadow-xs flex flex-col gap-4">
+          <div className="lg:col-span-6 bg-white rounded-2xl border border-[#DCD8CB] p-5 shadow-xs flex flex-col gap-4 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DCD8CB]">
               <div className="inline-flex rounded-lg bg-[#F3F1EA] p-1 border border-[#DCD8CB]">
                 <button
                   type="button"
                   onClick={() => setMode('json')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono font-bold cursor-pointer transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono font-bold cursor-pointer transition-colors whitespace-nowrap ${
                     mode === 'json' ? 'bg-[#0D0D0C] text-[#C8F031]' : 'text-[#6B675C] hover:text-[#0D0D0C]'
                   }`}
                 >
@@ -216,7 +215,7 @@ export default function LivePlaygroundSection() {
                 <button
                   type="button"
                   onClick={() => setMode('url')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono font-bold cursor-pointer transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono font-bold cursor-pointer transition-colors whitespace-nowrap ${
                     mode === 'url' ? 'bg-[#0D0D0C] text-[#C8F031]' : 'text-[#6B675C] hover:text-[#0D0D0C]'
                   }`}
                 >
@@ -226,6 +225,7 @@ export default function LivePlaygroundSection() {
               </div>
 
               <select
+                aria-label="Protocol type"
                 value={protocolType}
                 onChange={(e) => setProtocolType(e.target.value as 'mcp' | 'openai' | 'api')}
                 className="px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA] text-xs font-mono font-semibold text-[#0D0D0C]"
@@ -303,7 +303,7 @@ export default function LivePlaygroundSection() {
                 type="button"
                 disabled={scanning}
                 onClick={() => runScan()}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
               >
                 {scanning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
                 <span>{scanning ? 'Inspecting...' : 'Run Firewall Scan'}</span>
@@ -312,16 +312,8 @@ export default function LivePlaygroundSection() {
           </div>
 
           {/* Results Column */}
-          <div className="lg:col-span-6 rounded-2xl bg-[#0D0D0C] border border-[#2A2B31] text-[#F3F1EA] p-5 shadow-xl flex flex-col justify-between gap-4 font-mono text-xs">
-            {error ? (
-              <div className="p-4 rounded-xl bg-[#D8341B]/15 border border-[#D8341B]/40 text-[#FF9A8A] space-y-2">
-                <div className="font-bold uppercase text-xs flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>Scan Blocked / Validation Error</span>
-                </div>
-                <p className="text-[11px] leading-relaxed">{error}</p>
-              </div>
-            ) : !result ? (
+          <div className="lg:col-span-6 rounded-2xl bg-[#0D0D0C] border border-[#2A2B31] text-[#F3F1EA] p-5 shadow-xl flex flex-col justify-between gap-4 font-mono text-xs min-w-0">
+            {!result ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4 space-y-3 text-[#A8A59A]">
                 <ShieldCheck className="w-10 h-10 text-[#C8F031]" />
                 <div className="text-sm font-bold text-white">Ready to verify your agent contract</div>
@@ -339,14 +331,14 @@ export default function LivePlaygroundSection() {
                       : 'bg-[#1F5A3A]/20 border-[#27C93F]/40'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     {hasThreat ? (
                       <ShieldAlert className="w-5 h-5 text-[#FF7A66] shrink-0" />
                     ) : (
                       <CheckCircle2 className="w-5 h-5 text-[#C8F031] shrink-0" />
                     )}
-                    <div>
-                      <div className="font-bold text-white uppercase tracking-wider text-xs">
+                    <div className="min-w-0">
+                      <div className="font-bold text-white uppercase tracking-wider text-xs truncate">
                         {hasThreat
                           ? `Firewall Triggered · ${result.overallRisk.toUpperCase()} Risk`
                           : 'Verified Clean Contract'}
@@ -366,9 +358,9 @@ export default function LivePlaygroundSection() {
                     </div>
                     {result.securityFindings.map((f, idx) => (
                       <div key={idx} className="p-3 rounded-lg bg-[#181920] border border-[#D8341B]/40 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-[#FF7A66]">{f.ruleId}</span>
-                          <span className="px-2 py-0.5 rounded bg-[#D8341B] text-white text-[10px] font-bold uppercase">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-bold text-[#FF7A66] truncate min-w-0 flex-1">{f.ruleId}</span>
+                          <span className="px-2 py-0.5 rounded bg-[#D8341B] text-white text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
                             {f.severity}
                           </span>
                         </div>
@@ -396,9 +388,9 @@ export default function LivePlaygroundSection() {
                       .filter((c) => c.category !== 'security')
                       .map((ch, idx) => (
                         <div key={idx} className="p-3 rounded-lg bg-[#181920] border border-[#2A2B31] space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-[#FFBD2E]">{ch.kind}</span>
-                            <span className="px-2 py-0.5 rounded bg-[#2A2B31] text-[#F3F1EA] text-[10px] uppercase">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-bold text-[#FFBD2E] truncate min-w-0 flex-1">{ch.kind}</span>
+                            <span className="px-2 py-0.5 rounded bg-[#2A2B31] text-[#F3F1EA] text-[10px] uppercase whitespace-nowrap shrink-0">
                               {ch.severity}
                             </span>
                           </div>
@@ -416,7 +408,7 @@ export default function LivePlaygroundSection() {
               </span>
               <Link
                 to="/signup"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-[11px] font-bold uppercase tracking-wider"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-[11px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0"
               >
                 <span>Monitor Continuously Free</span>
                 <ArrowRight className="w-3 h-3" />

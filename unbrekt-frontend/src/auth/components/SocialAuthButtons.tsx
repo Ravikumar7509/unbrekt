@@ -3,8 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import { siteConfig } from '../../config/site';
 import { usePublicConfig } from '../../shared/hooks/usePublicConfig';
-import { AlertCircle } from 'lucide-react';
 import { peekPostLoginRedirect, savePostLoginRedirect } from '../redirectTarget';
+import { useToast } from '../../shared/ui/useToast';
 
 interface SocialAuthButtonsProps {
   mode: 'login' | 'signup';
@@ -24,21 +24,17 @@ export function SocialAuthButtons({ mode: _mode, onRequiresTwoFactor }: SocialAu
   const { publicConfig } = usePublicConfig();
   const navigate = useNavigate();
   const location = useLocation();
+  const toast = useToast();
   const [loadingProvider, setLoadingProvider] = useState<'google' | 'github' | null>(null);
-  const [oauthError, setOauthError] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('oauth_error');
-  });
-
-  const displayedOAuthError = oauthError || contextOAuthError;
 
   const googleClientId = (publicConfig.googleClientId || siteConfig.auth.googleClientId || '').trim();
   const showGoogle = publicConfig.enableGoogleAuth && Boolean(googleClientId);
   const showGithub = publicConfig.enableGithubAuth;
 
-  // Load Google Identity Services SDK for popup OAuth2 code flow and strip transient URL error param
+  // Load Google Identity Services SDK for popup OAuth2 code flow and surface OAuth error via Snackbar
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const urlError = params.get('oauth_error');
     if (params.has('oauth_error')) {
       params.delete('oauth_error');
       const cleanSearch = params.toString();
@@ -47,6 +43,9 @@ export function SocialAuthButtons({ mode: _mode, onRequiresTwoFactor }: SocialAu
         '',
         `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}`
       );
+      if (urlError) {
+        toast.error(urlError);
+      }
     }
 
     if (!showGoogle || !googleClientId || document.getElementById('google-gsi-script')) return;
@@ -56,7 +55,14 @@ export function SocialAuthButtons({ mode: _mode, onRequiresTwoFactor }: SocialAu
     script.async = true;
     script.defer = true;
     document.head.appendChild(script);
-  }, [showGoogle, googleClientId]);
+  }, [showGoogle, googleClientId, toast]);
+
+  useEffect(() => {
+    if (contextOAuthError) {
+      toast.error(contextOAuthError);
+      clearOAuthError();
+    }
+  }, [contextOAuthError, clearOAuthError, toast]);
 
   if (!showGoogle && !showGithub) {
     return null;
@@ -70,7 +76,6 @@ export function SocialAuthButtons({ mode: _mode, onRequiresTwoFactor }: SocialAu
   };
 
   const handleGoogleAuth = () => {
-    setOauthError(null);
     clearOAuthError();
     persistRedirectBeforeOAuth();
     setLoadingProvider('google');
@@ -87,7 +92,7 @@ export function SocialAuthButtons({ mode: _mode, onRequiresTwoFactor }: SocialAu
             if (response.error || !response.code) {
               setLoadingProvider(null);
               if (response.error && response.error !== 'popup_closed_by_user') {
-                setOauthError(`Google authentication failed: ${response.error}`);
+                toast.error(`Google authentication failed: ${response.error}`);
               }
               return;
             }
@@ -106,7 +111,7 @@ export function SocialAuthButtons({ mode: _mode, onRequiresTwoFactor }: SocialAu
               }
               navigate(peekPostLoginRedirect(location.state, '/app'), { replace: true });
             } catch (err: any) {
-              setOauthError(err.message || 'Server failed to verify Google login.');
+              toast.error(err.message || 'Server failed to verify Google login.');
             } finally {
               setLoadingProvider(null);
             }
@@ -127,7 +132,6 @@ export function SocialAuthButtons({ mode: _mode, onRequiresTwoFactor }: SocialAu
   };
 
   const handleGitHubAuth = () => {
-    setOauthError(null);
     clearOAuthError();
     persistRedirectBeforeOAuth();
     setLoadingProvider('github');
@@ -137,13 +141,6 @@ export function SocialAuthButtons({ mode: _mode, onRequiresTwoFactor }: SocialAu
 
   return (
     <div className="space-y-3.5">
-      {displayedOAuthError && (
-        <div className="p-3 rounded-md bg-[#FDE7E2] border border-[#D8341B]/30 flex items-start gap-2.5 text-xs text-[#D8341B]">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{displayedOAuthError}</span>
-        </div>
-      )}
-
       {/* Social Buttons */}
       <div className={`grid grid-cols-1 ${showGoogle && showGithub ? 'sm:grid-cols-2' : ''} gap-2.5`}>
         {/* Google */}

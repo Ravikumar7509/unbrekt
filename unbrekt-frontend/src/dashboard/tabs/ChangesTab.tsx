@@ -61,20 +61,20 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
     <div className="space-y-6">
       {/* Top Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-[#DCD8CB]/70">
-        <div>
-          <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
-            Detected Changes & Drift
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
+            Detected Changes &amp; Drift
           </h2>
           <p className="text-xs text-[#6B675C] font-mono mt-0.5">
             Audit history of tool schema modifications, additions, and removals.
           </p>
         </div>
 
-        {/* Live Surveillance Status Indicator */}
+        {/* Live Monitoring Indicator */}
         <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/20">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/20 whitespace-nowrap">
             <span className="w-1.5 h-1.5 rounded-full bg-[#1F5A3A] animate-pulse" />
-            <span>Surveillance Active</span>
+            <span>Live Monitoring</span>
           </span>
         </div>
       </div>
@@ -117,13 +117,13 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Risk Filter Bar */}
-            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white rounded-xl border border-[#DCD8CB] shadow-2xs w-fit">
+            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white rounded-xl border border-[#DCD8CB] shadow-2xs max-w-full">
               {filterOptions.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   onClick={() => setFilterRisk(opt.value)}
-                  className={`px-3 py-1.5 rounded-lg font-mono text-xs uppercase tracking-wider font-semibold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                  className={`px-3 py-1.5 rounded-lg font-mono text-xs uppercase tracking-wider font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     filterRisk === opt.value
                       ? 'bg-[#0D0D0C] text-[#C8F031] shadow-2xs'
                       : 'text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
@@ -144,13 +144,13 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
             </div>
 
             {/* Category Filter Bar */}
-            <div className="flex items-center gap-1.5 p-1 bg-white rounded-xl border border-[#DCD8CB] shadow-2xs w-fit">
+            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white rounded-xl border border-[#DCD8CB] shadow-2xs max-w-full">
               {(['all', 'security', 'schema'] as const).map((cat) => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => setFilterCategory(cat)}
-                  className={`px-3 py-1.5 rounded-lg font-mono text-xs uppercase tracking-wider font-semibold transition-colors cursor-pointer shrink-0 ${
+                  className={`px-3 py-1.5 rounded-lg font-mono text-xs uppercase tracking-wider font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     filterCategory === cat
                       ? cat === 'security'
                         ? 'bg-[#D8341B] text-white shadow-2xs'

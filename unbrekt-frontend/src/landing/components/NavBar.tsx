@@ -46,23 +46,23 @@ export default function NavBar() {
         </div>
 
         {/* Right Desktop CTA / Auth State - Visible on >= 1024px */}
-        <div className="hidden lg:flex items-center gap-4">
+        <div className="hidden lg:flex items-center gap-4 shrink-0">
           {isLoggedIn ? (
             <>
-              <span className="text-xs font-mono text-[#6B675C]">
+              <span className="text-xs font-mono text-[#6B675C] truncate max-w-[180px]">
                 {user?.email}
               </span>
               <Link
                 to="/app"
-                className="inline-flex items-center gap-1.5 rounded-md py-2 px-4 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-md py-2 px-4 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors whitespace-nowrap shrink-0"
               >
                 <span>Dashboard</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </Link>
               <button
                 type="button"
                 onClick={logout}
-                className="text-xs text-[#6B675C] hover:text-[#0D0D0C] font-mono cursor-pointer transition-colors"
+                className="text-xs text-[#6B675C] hover:text-[#0D0D0C] font-mono cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
                 Log out
               </button>
@@ -71,13 +71,13 @@ export default function NavBar() {
             <>
               <Link
                 to="/login"
-                className="text-xs font-semibold text-[#0D0D0C] hover:text-[#1F5A3A] transition-colors"
+                className="text-xs font-semibold text-[#0D0D0C] hover:text-[#1F5A3A] transition-colors whitespace-nowrap shrink-0"
               >
                 Log in
               </Link>
               <Link
                 to="/signup"
-                className="rounded-md py-2 px-4 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors"
+                className="rounded-md py-2 px-4 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors whitespace-nowrap shrink-0"
               >
                 Start free
               </Link>
@@ -89,6 +89,8 @@ export default function NavBar() {
         <button
           type="button"
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={mobileMenuOpen}
           className="lg:hidden p-2 text-[#0D0D0C] cursor-pointer"
         >
           {mobileMenuOpen ? <X size={22} /> : <Menu size={22} />}

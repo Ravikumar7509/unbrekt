@@ -8,6 +8,7 @@ import { Input } from '../../shared/ui/Input';
 import { TimeAgo } from '../components/TimeAgo';
 import { api } from '../../shared/lib/api';
 import { useAuth } from '../../auth/AuthContext';
+import { useToast } from '../../shared/ui/useToast';
 import {
   Users,
   UserPlus,
@@ -15,8 +16,6 @@ import {
   Trash2,
   Copy,
   Check,
-  AlertCircle,
-  CheckCircle2,
   Clock,
   ShieldCheck,
   LogOut
@@ -64,6 +63,7 @@ interface TeamTabProps {
 
 export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
   const { user } = useAuth();
+  const toast = useToast();
   const { data, error, loading, reload } = useApi<TeamMembersResponse>(
     `/projects/${projectId}/members`
   );
@@ -71,7 +71,6 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<MemberRole>('editor');
   const [inviting, setInviting] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [lastInviteUrl, setLastInviteUrl] = useState('');
   const [copiedInviteUrl, setCopiedInviteUrl] = useState(false);
 
@@ -92,7 +91,6 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
 
     try {
       setInviting(true);
-      setFeedback(null);
       setLastInviteUrl('');
 
       const res = await api<{
@@ -108,17 +106,11 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
 
       setInviteEmail('');
       setLastInviteUrl(res.inviteUrl || '');
-      setFeedback({
-        type: 'success',
-        message: `Invitation dispatched to ${res.invite?.email || 'collaborator'} (${inviteRole.toUpperCase()}).`
-      });
+      toast.success(`Invitation dispatched to ${res.invite?.email || 'collaborator'} (${inviteRole.toUpperCase()}).`);
       await reload();
       if (onUpdated) onUpdated();
     } catch (err: any) {
-      setFeedback({
-        type: 'error',
-        message: err?.message || 'Failed to create workspace invitation.'
-      });
+      toast.error(err?.message || 'Failed to create workspace invitation.');
     } finally {
       setInviting(false);
     }
@@ -127,16 +119,15 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
   const handleChangeRole = async (memberId: string, role: MemberRole) => {
     try {
       setUpdatingMemberId(memberId);
-      setFeedback(null);
       await api(`/projects/${projectId}/members/${memberId}`, {
         method: 'PATCH',
         body: { role }
       });
-      setFeedback({ type: 'success', message: `Member role updated to ${role.toUpperCase()}.` });
+      toast.success(`Member role updated to ${role.toUpperCase()}.`);
       await reload();
       if (onUpdated) onUpdated();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Failed to update member role.' });
+      toast.error(err?.message || 'Failed to update member role.');
     } finally {
       setUpdatingMemberId(null);
     }
@@ -146,15 +137,16 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
     if (!removeTarget) return;
     try {
       setRemoving(true);
-      setFeedback(null);
+      const removedEmail = removeTarget.email;
       await api(`/projects/${projectId}/members/${removeTarget.userId}`, {
         method: 'DELETE'
       });
       setRemoveTarget(null);
+      toast.success(`Removed ${removedEmail} from workspace.`);
       await reload();
       if (onUpdated) onUpdated();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Failed to remove workspace member.' });
+      toast.error(err?.message || 'Failed to remove workspace member.');
       setRemoveTarget(null);
     } finally {
       setRemoving(false);
@@ -164,14 +156,14 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
   const handleRevokeInvite = async (inviteId: string) => {
     try {
       setRevokingInviteId(inviteId);
-      setFeedback(null);
       await api(`/projects/${projectId}/invites/${inviteId}`, {
         method: 'DELETE'
       });
+      toast.success('Invitation revoked.');
       await reload();
       if (onUpdated) onUpdated();
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Failed to revoke invitation.' });
+      toast.error(err?.message || 'Failed to revoke invitation.');
     } finally {
       setRevokingInviteId(null);
     }
@@ -181,6 +173,7 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
     if (!lastInviteUrl) return;
     navigator.clipboard.writeText(lastInviteUrl);
     setCopiedInviteUrl(true);
+    toast.success('Invite link copied.');
     setTimeout(() => setCopiedInviteUrl(false), 2000);
   };
 
@@ -195,24 +188,24 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
   return (
     <div className="space-y-6">
       {/* Header + Seat Quota Meter */}
-      <div className="rounded-2xl border border-[#DCD8CB] bg-white p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#1F5A3A]" />
-            <h2 className="text-lg font-extrabold font-sans uppercase tracking-tight text-[#0D0D0C]">
-              Team Access &amp; Workspace RBAC
+      <div className="rounded-2xl border border-[#DCD8CB] bg-white p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <Users className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+            <h2 className="text-lg font-extrabold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
+              Team Access &amp; Roles
             </h2>
-            <span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase bg-[#ECE9DF] text-[#0D0D0C]">
-              Your role: {callerRole}
+            <span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase bg-[#ECE9DF] text-[#0D0D0C] whitespace-nowrap shrink-0">
+              {callerRole}
             </span>
           </div>
           <p className="text-xs font-mono text-[#6B675C]">
-            Invite engineers to collaborate with granular RBAC: <strong>Admin</strong> (integrations &amp; invites),{' '}
-            <strong>Editor</strong> (scans, MCP OAuth, PRs &amp; CLI pushes), <strong>Viewer</strong> (read-only).
+            Invite team members with role-based permissions: <strong>Admin</strong> (integrations &amp; invites),{' '}
+            <strong>Editor</strong> (scans, OAuth, PRs &amp; CLI pushes), <strong>Viewer</strong> (read-only).
           </p>
         </div>
 
-        <div className="min-w-[200px] space-y-1.5 font-mono">
+        <div className="w-full lg:w-56 space-y-1.5 font-mono shrink-0">
           <div className="flex items-center justify-between text-xs">
             <span className="text-[#6B675C] uppercase">
               Seats ({data.limits.ownerPlan.toUpperCase()})
@@ -234,33 +227,16 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
         </div>
       </div>
 
-      {feedback && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs font-mono flex items-center gap-2.5 ${
-            feedback.type === 'success'
-              ? 'bg-[#E3EFE7] border-[#1F5A3A]/30 text-[#1F5A3A]'
-              : 'bg-[#FDE7E2] border-[#D8341B]/30 text-[#D8341B]'
-          }`}
-        >
-          {feedback.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 shrink-0" />
-          )}
-          <span>{feedback.message}</span>
-        </div>
-      )}
-
       {lastInviteUrl && (
         <div className="p-4 rounded-xl border border-[#C8F031] bg-[#FAF9F5] space-y-2 font-mono text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-[#0D0D0C] uppercase">
+            <span className="font-bold text-[#0D0D0C] uppercase truncate">
               Shareable One-Time Invite Link
             </span>
             <button
               type="button"
               onClick={handleCopyInviteLink}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0D0D0C] text-[#C8F031] text-[11px] font-bold cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0D0D0C] text-[#C8F031] text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
             >
               {copiedInviteUrl ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
               <span>{copiedInviteUrl ? 'Copied' : 'Copy Link'}</span>
@@ -390,20 +366,20 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 flex-nowrap">
                   {canManageTeam ? (
                     <select
                       disabled={updatingMemberId === m.userId}
                       value={m.role}
                       onChange={(e) => handleChangeRole(m.userId, e.target.value as MemberRole)}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] font-mono text-xs text-[#0D0D0C]"
+                      className="h-8 px-2.5 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] font-mono text-xs text-[#0D0D0C]"
                     >
                       <option value="admin">Admin</option>
                       <option value="editor">Editor</option>
                       <option value="viewer">Viewer</option>
                     </select>
                   ) : (
-                    <span className="px-2.5 py-1 rounded font-mono text-[10px] font-bold uppercase bg-[#ECE9DF] text-[#0D0D0C]">
+                    <span className="px-2.5 py-1 rounded font-mono text-[10px] font-bold uppercase bg-[#ECE9DF] text-[#0D0D0C] whitespace-nowrap">
                       {m.role}
                     </span>
                   )}
@@ -412,7 +388,7 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
                     <button
                       type="button"
                       onClick={() => setRemoveTarget(m)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] hover:border-[#D8341B]/40 hover:bg-[#FDE7E2]/60 text-xs font-mono text-[#6B675C] hover:text-[#D8341B] transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border border-[#DCD8CB] hover:border-[#D8341B]/40 hover:bg-[#FDE7E2]/60 text-xs font-mono text-[#6B675C] hover:text-[#D8341B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       title={isSelf ? 'Leave Workspace' : 'Remove Member'}
                     >
                       {isSelf ? (
@@ -436,8 +412,8 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
       {data.invites.length > 0 && (
         <div className="rounded-2xl border border-[#DCD8CB] bg-white overflow-hidden shadow-xs">
           <div className="px-5 py-3.5 bg-[#FAF9F5] border-b border-[#DCD8CB] flex items-center gap-2">
-            <Clock className="w-3.5 h-3.5 text-[#A66E00]" />
-            <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#0D0D0C]">
+            <Clock className="w-3.5 h-3.5 text-[#A66E00] shrink-0" />
+            <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#0D0D0C] truncate">
               Pending Invitations ({data.invites.length})
             </span>
           </div>
@@ -447,9 +423,9 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
                 key={inv._id}
                 className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                <div className="space-y-0.5 font-mono">
-                  <div className="text-xs font-bold text-[#0D0D0C]">{inv.email}</div>
-                  <div className="text-[11px] text-[#6B675C]">
+                <div className="min-w-0 space-y-0.5 font-mono">
+                  <div className="text-xs font-bold text-[#0D0D0C] truncate">{inv.email}</div>
+                  <div className="text-[11px] text-[#6B675C] break-words">
                     Invited by {inv.invitedByEmail} · Role:{' '}
                     <strong className="uppercase">{inv.role}</strong> · Expires{' '}
                     <TimeAgo date={inv.expiresAt} />
@@ -460,7 +436,7 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
                     type="button"
                     disabled={revokingInviteId === inv._id}
                     onClick={() => handleRevokeInvite(inv._id)}
-                    className="px-3 py-1.5 rounded-lg border border-[#DCD8CB] text-xs font-mono font-semibold text-[#D8341B] hover:bg-[#FDE7E2]/60 transition-colors cursor-pointer self-start sm:self-auto"
+                    className="h-8 px-3 rounded-lg border border-[#DCD8CB] text-xs font-mono font-semibold text-[#D8341B] hover:bg-[#FDE7E2]/60 transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
                   >
                     {revokingInviteId === inv._id ? 'Revoking...' : 'Revoke'}
                   </button>

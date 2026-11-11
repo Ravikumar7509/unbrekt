@@ -46,7 +46,7 @@ export default function CookiePolicyPage() {
             <button
               type="button"
               onClick={openCookieSettingsModal}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Sliders className="w-3.5 h-3.5" />
               <span>Manage Preferences</span>

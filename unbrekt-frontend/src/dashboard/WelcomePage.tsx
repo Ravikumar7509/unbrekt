@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../shared/lib/api';
 import { Button } from '../shared/ui/Button';
+import { useToast } from '../shared/ui/useToast';
 import { ArrowRight } from 'lucide-react';
 import { BrandLogo } from '../shared/ui/BrandLogo';
 
 export default function WelcomePage() {
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [projectName, setProjectName] = useState('Production AI Agent');
@@ -16,7 +18,6 @@ export default function WelcomePage() {
   const [authToken, setAuthToken] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
 
   const handleFinish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,7 +25,6 @@ export default function WelcomePage() {
 
     try {
       setSubmitting(true);
-      setError('');
 
       // Step 1: Create project
       const project = await api<{ _id: string; name: string }>('/projects', {
@@ -43,16 +43,18 @@ export default function WelcomePage() {
         }
       });
 
+      toast.success(`Project "${projectName.trim()}" initialized.`);
       // Redirect to overview
       navigate('/app');
     } catch (err: any) {
-      setError(err.message || 'Failed to initialize project.');
+      toast.error(err?.message || 'Failed to initialize project.');
       setSubmitting(false);
     }
   };
 
   return (
     <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-center items-center p-4 sm:p-6 selection:bg-[#C8F031] selection:text-[#0D0D0C]">
+      <h1 className="sr-only">Workspace Quick Setup Wizard</h1>
       {/* Brand logo */}
       <div className="mb-8">
         <BrandLogo size="lg" />
@@ -60,10 +62,10 @@ export default function WelcomePage() {
 
       <div className="bg-white border border-[#DCD8CB] rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-xl space-y-6">
         {/* Step indicator */}
-        <div className="flex items-center justify-between text-xs font-mono text-[#6B675C] border-b border-[#DCD8CB] pb-4">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#6B675C] border-b border-[#DCD8CB] pb-4">
+          <div className="flex items-center gap-2 whitespace-nowrap">
             <span
-              className={`w-6 h-6 rounded-full flex items-center justify-center font-bold ${
+              className={`w-6 h-6 rounded-full flex items-center justify-center font-bold shrink-0 ${
                 step === 1 ? 'bg-[#0D0D0C] text-[#C8F031]' : 'bg-[#1F5A3A] text-white'
               }`}
             >
@@ -72,11 +74,11 @@ export default function WelcomePage() {
             <span className={step === 1 ? 'font-bold text-[#0D0D0C]' : ''}>Create Project</span>
           </div>
 
-          <div className="h-px w-8 bg-[#DCD8CB]" />
+          <div className="h-px w-6 sm:w-8 bg-[#DCD8CB] hidden sm:block" />
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 whitespace-nowrap">
             <span
-              className={`w-6 h-6 rounded-full flex items-center justify-center font-bold ${
+              className={`w-6 h-6 rounded-full flex items-center justify-center font-bold shrink-0 ${
                 step === 2 ? 'bg-[#0D0D0C] text-[#C8F031]' : 'bg-[#F3F1EA] text-[#6B675C]'
               }`}
             >
@@ -85,12 +87,6 @@ export default function WelcomePage() {
             <span className={step === 2 ? 'font-bold text-[#0D0D0C]' : ''}>Connect MCP Server</span>
           </div>
         </div>
-
-        {error && (
-          <div className="p-3.5 rounded-lg border border-[#D8341B]/30 bg-[#D8341B]/10 text-xs font-mono text-[#D8341B]">
-            {error}
-          </div>
-        )}
 
         {/* Step 1: Project Name */}
         {step === 1 ? (
@@ -212,7 +208,7 @@ export default function WelcomePage() {
                   type="password"
                   value={authToken}
                   onChange={(e) => setAuthToken(e.target.value)}
-                  placeholder="Bearer token or secret (encrypted AES-256 at rest)"
+                  placeholder="Bearer token or API key (optional, stored encrypted)"
                   className="w-full px-3.5 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
                 />
               </div>

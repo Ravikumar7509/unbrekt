@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../../shared/ui/Button';
 import { siteConfig } from '../../config/site';
+import { useToast } from '../../shared/ui/useToast';
 
 interface BillingPlanConfig {
   id: string;
@@ -131,6 +132,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
   const { user, applySession, refreshUser } = useAuth();
   const { publicConfig } = usePublicConfig();
   const { currency } = useCurrencyDetection();
+  const toast = useToast();
   const supportEmail = publicConfig.supportEmail || siteConfig.supportEmail;
 
   const [step, setStep] = useState<Step>('select_plan');
@@ -140,7 +142,6 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
   const [utrReference, setUtrReference] = useState('');
   const [verificationStatus, setVerificationStatus] = useState<'completed' | 'pending_approval'>('completed');
   const [isUpgrading, setIsUpgrading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
   const [billingConfig, setBillingConfig] = useState<BillingConfigResponse | null>(null);
   const mountedRef = useRef(true);
 
@@ -283,17 +284,16 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
     }
     setSelectedPlanId(planName.toLowerCase());
     setStep('checkout');
-    setErrorMsg('');
   };
 
   const handleConfirmUpgrade = async () => {
     if (!isAscendingUpgrade(currentPlan, selectedPlanId)) {
-      setErrorMsg('Only upgrades to a higher subscription tier are permitted.');
+      toast.error('Only upgrades to a higher subscription tier are permitted.');
       return;
     }
 
     if (!paymentsEnabled) {
-      setErrorMsg(
+      toast.error(
         `Online checkout is currently invitation-only. Contact ${supportEmail} for tier activation.`
       );
       return;
@@ -302,7 +302,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
     if (activeProvider === 'upi_qr' || activeProvider === 'manual') {
       const refId = utrReference.trim();
       if (!refId || refId.length < 4) {
-        setErrorMsg(
+        toast.error(
           activeProvider === 'upi_qr'
             ? 'Please enter your 12-digit UPI UTR or payment reference number to verify.'
             : 'Please enter your transaction / invoice reference number to verify.'
@@ -315,7 +315,6 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
     try {
       setIsUpgrading(true);
-      setErrorMsg('');
 
       const orderRes = await api<{
         enabled: boolean;
@@ -340,7 +339,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
       });
 
       if (!orderRes?.enabled || !orderRes.orderId) {
-        setErrorMsg(
+        toast.error(
           orderRes?.message ||
             `Online checkout is currently managed by the administrator. Contact ${supportEmail} for tier activation.`
         );
@@ -353,14 +352,14 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
       if (providerForOrder === 'razorpay') {
         const keyId = orderRes.razorpayKeyId || billingConfig?.razorpayKeyId;
         if (!keyId || (!orderRes.razorpayOrderId && !orderRes.razorpaySubscriptionId)) {
-          setErrorMsg(`Razorpay checkout is not configured on the server. Contact ${supportEmail}.`);
+          toast.error(`Razorpay checkout is not configured on the server. Contact ${supportEmail}.`);
           return;
         }
 
         const loaded = await loadRazorpayScript();
         const RazorpayCtor = (window as unknown as { Razorpay?: any }).Razorpay;
         if (!loaded || !RazorpayCtor) {
-          setErrorMsg('Unable to load Razorpay Checkout script. Please check your connection or try again.');
+          toast.error('Unable to load Razorpay Checkout script. Please check your connection or try again.');
           return;
         }
 
@@ -414,7 +413,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
               setStep('success');
             } catch (verifyErr: any) {
               if (mountedRef.current) {
-                setErrorMsg(verifyErr?.message || 'Razorpay payment verification failed.');
+                toast.error(verifyErr?.message || 'Razorpay payment verification failed.');
               }
             } finally {
               if (mountedRef.current) setIsUpgrading(false);
@@ -434,7 +433,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
         rzp.on?.('payment.failed', (resp: any) => {
           if (mountedRef.current) {
-            setErrorMsg(resp?.error?.description || 'Razorpay payment did not complete.');
+            toast.error(resp?.error?.description || 'Razorpay payment did not complete.');
             setIsUpgrading(false);
           }
         });
@@ -456,7 +455,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
           }
         }
         if (!isValidStripeHttpsUrl || !stripeUrl) {
-          setErrorMsg('Stripe Checkout URL could not be verified. Please contact support.');
+          toast.error('Stripe Checkout URL could not be verified. Please contact support.');
           return;
         }
         window.location.assign(stripeUrl);
@@ -491,7 +490,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
       }
       setStep('success');
     } catch (err: any) {
-      setErrorMsg(err.message || `Upgrade failed. Please contact ${supportEmail}.`);
+      toast.error(err?.message || `Upgrade failed. Please contact ${supportEmail}.`);
     } finally {
       if (!handoffToExternalModal && mountedRef.current) {
         setIsUpgrading(false);
@@ -504,7 +503,6 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
     // Reset state after closing animation
     setTimeout(() => {
       setStep('select_plan');
-      setErrorMsg('');
       setUtrReference('');
     }, 300);
   };
@@ -532,18 +530,18 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
           className="relative w-full max-w-6xl xl:max-w-7xl max-h-[92vh] flex flex-col bg-white rounded-2xl border border-[#DCD8CB] shadow-2xl overflow-hidden z-10 my-auto"
         >
           {/* Header */}
-          <div className="px-5 sm:px-8 py-4 sm:py-5 border-b border-[#DCD8CB] flex items-center justify-between bg-[#F3F1EA]/60 shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#0D0D0C] flex items-center justify-center text-[#C8F031] shadow-xs">
+          <div className="px-5 sm:px-8 py-4 sm:py-5 border-b border-[#DCD8CB] flex items-center justify-between gap-3 bg-[#F3F1EA]/60 shrink-0">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-9 h-9 rounded-xl bg-[#0D0D0C] flex items-center justify-center text-[#C8F031] shadow-xs shrink-0">
                 <Sparkles className="w-4 h-4" />
               </div>
-              <div>
-                <h3 className="text-lg font-bold font-sans text-[#0D0D0C]">
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold font-sans text-[#0D0D0C] truncate">
                   {step === 'select_plan' && 'Choose Subscription Tier'}
                   {step === 'checkout' && 'Review & Confirm Upgrade'}
                   {step === 'success' && 'Plan Upgraded Successfully!'}
-                </h3>
-                <p className="text-xs text-[#6B675C] font-mono">
+                </h2>
+                <p className="text-xs text-[#6B675C] font-mono truncate">
                   Current Workspace Tier: <span className="font-bold uppercase text-[#0D0D0C]">{currentPlan}</span>
                 </p>
               </div>
@@ -552,7 +550,8 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
             <button
               type="button"
               onClick={handleModalClose}
-              className="p-1.5 rounded-lg text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#DCD8CB]/50 transition-colors cursor-pointer"
+              aria-label="Close upgrade modal"
+              className="p-1.5 rounded-lg text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#DCD8CB]/50 transition-colors cursor-pointer shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
@@ -562,11 +561,11 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
           {step === 'select_plan' && (
             <div className="p-6 sm:p-8 space-y-6 max-h-[82vh] overflow-y-auto">
               {/* Billing Cycle Switcher */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pb-3 border-b border-[#DCD8CB]/50">
-                <div>
-                  <h4 className="text-sm font-bold text-[#0D0D0C] font-sans">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[#DCD8CB]/50">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-[#0D0D0C] font-sans">
                     Flexible Billing Cycles
-                  </h4>
+                  </h3>
                   <p className="text-xs text-[#6B675C] font-mono">
                     {annualBadge && monthlyBadge
                       ? `Flexible billing cycles. Save ${annualBadge.replace('-', '')} on Annual & ${monthlyBadge.replace('-', '')} on Monthly plans.`
@@ -578,11 +577,11 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                   </p>
                 </div>
 
-                <div className="inline-flex items-center gap-1 p-1 bg-[#F3F1EA] rounded-xl border border-[#DCD8CB] shadow-2xs">
+                <div className="inline-flex items-center gap-1 p-1 bg-[#F3F1EA] rounded-xl border border-[#DCD8CB] shadow-2xs shrink-0 self-start sm:self-auto">
                   <button
                     type="button"
                     onClick={() => setIsAnnual(false)}
-                    className={`px-3.5 py-1.5 text-xs font-mono font-semibold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+                    className={`px-3.5 py-1.5 text-xs font-mono font-semibold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                       !isAnnual
                         ? 'bg-[#0D0D0C] text-[#F3F1EA] shadow-xs'
                         : 'text-[#6B675C] hover:text-[#0D0D0C]'
@@ -590,7 +589,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                   >
                     <span>Monthly</span>
                     {monthlyBadge && (
-                      <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-mono font-black px-1.5 py-0.5 rounded shadow-2xs">
+                      <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-mono font-black px-1.5 py-0.5 rounded shadow-2xs whitespace-nowrap">
                         {monthlyBadge}
                       </span>
                     )}
@@ -598,7 +597,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                   <button
                     type="button"
                     onClick={() => setIsAnnual(true)}
-                    className={`px-3.5 py-1.5 text-xs font-mono font-semibold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+                    className={`px-3.5 py-1.5 text-xs font-mono font-semibold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                       isAnnual
                         ? 'bg-[#0D0D0C] text-[#F3F1EA] shadow-xs'
                         : 'text-[#6B675C] hover:text-[#0D0D0C]'
@@ -606,7 +605,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                   >
                     <span>Annual</span>
                     {annualBadge && (
-                      <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-mono font-black px-1.5 py-0.5 rounded shadow-2xs">
+                      <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-mono font-black px-1.5 py-0.5 rounded shadow-2xs whitespace-nowrap">
                         Save {annualBadge.replace('-', '')}
                       </span>
                     )}
@@ -687,7 +686,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                       {isPopular && (
                         <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-10">
                           <span className="inline-flex items-center gap-1.5 bg-[#C8F031] text-[#0D0D0C] text-[10px] font-mono font-black uppercase tracking-wider px-3.5 py-1 rounded-full shadow-md border border-[#0D0D0C]/10 whitespace-nowrap">
-                            <Sparkles className="w-3 h-3 text-[#0D0D0C]" />
+                            <Sparkles className="w-3 h-3 text-[#0D0D0C] shrink-0" />
                             <span>Recommended</span>
                           </span>
                         </div>
@@ -697,11 +696,11 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         {/* Header: Name & Tagline */}
                         <div>
                           <div className="flex items-center justify-between gap-2">
-                            <h4 className="font-sans font-extrabold text-xl tracking-tight">
+                            <h3 className="font-sans font-extrabold text-xl tracking-tight truncate min-w-0">
                               {p.name}
-                            </h4>
+                            </h3>
                             {isCurrent && (
-                              <span className="text-[10px] font-mono uppercase bg-[#C8F031] text-[#0D0D0C] font-black px-2 py-0.5 rounded shadow-2xs">
+                              <span className="text-[10px] font-mono uppercase bg-[#C8F031] text-[#0D0D0C] font-black px-2 py-0.5 rounded shadow-2xs whitespace-nowrap shrink-0">
                                 Current
                               </span>
                             )}
@@ -718,7 +717,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                               <span className={`text-xs line-through ${isPopular ? 'text-[#8E8B80]' : 'text-[#7A766B]'}`}>
                                 {formattedOriginalPrice}
                               </span>
-                              <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-black px-1.5 py-0.5 rounded">
+                              <span className="bg-[#C8F031] text-[#0D0D0C] text-[10px] font-black px-1.5 py-0.5 rounded whitespace-nowrap">
                                 {activeDiscount}% OFF
                               </span>
                             </div>
@@ -816,7 +815,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                           <button
                             type="button"
                             disabled
-                            className={`w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-bold rounded-xl cursor-not-allowed text-center ${
+                            className={`w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-bold rounded-xl cursor-not-allowed text-center whitespace-nowrap ${
                               isPopular
                                 ? 'bg-white/10 text-[#C9C6BA]'
                                 : 'bg-[#DCD8CB]/40 text-[#5C594F]'
@@ -825,29 +824,29 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                             Current Plan
                           </button>
                         ) : isLowerTier ? (
-                          <div className="w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-semibold rounded-xl border border-[#DCD8CB] bg-[#F3F1EA]/70 text-[#8E8B80] text-center cursor-default">
+                          <div className="w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-semibold rounded-xl border border-[#DCD8CB] bg-[#F3F1EA]/70 text-[#8E8B80] text-center cursor-default whitespace-nowrap">
                             Included in Plan
                           </div>
                         ) : typeof price === 'number' ? (
                           <button
                             type="button"
                             onClick={() => handleSelectPlan(p.name)}
-                            className={`w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all shadow-xs ${
+                            className={`w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all shadow-xs whitespace-nowrap ${
                               isPopular
                                 ? 'bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] hover:shadow-md hover:scale-[1.01] active:scale-[0.99]'
                                 : 'bg-[#0D0D0C] hover:bg-[#262522] text-[#F3F1EA] hover:shadow-md hover:scale-[1.01] active:scale-[0.99]'
                             }`}
                           >
                             <span>Upgrade to {p.name}</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                           </button>
                         ) : (
                           <a
                             href={`mailto:${supportEmail}?subject=Enterprise%20Tier%20Inquiry`}
-                            className="w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-bold rounded-xl border border-[#0D0D0C] bg-white hover:bg-[#0D0D0C] hover:text-[#F3F1EA] text-[#0D0D0C] flex items-center justify-center gap-2 transition-all text-center cursor-pointer shadow-xs hover:scale-[1.01] active:scale-[0.99]"
+                            className="w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-bold rounded-xl border border-[#0D0D0C] bg-white hover:bg-[#0D0D0C] hover:text-[#F3F1EA] text-[#0D0D0C] flex items-center justify-center gap-2 transition-all text-center cursor-pointer shadow-xs hover:scale-[1.01] active:scale-[0.99] whitespace-nowrap"
                           >
                             <span>Contact Sales</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                           </a>
                         )}
                       </div>
@@ -861,12 +860,6 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
           {/* STEP 2: Checkout / Review */}
           {step === 'checkout' && (
             <div className="p-6 sm:p-8 space-y-6 max-h-[80vh] overflow-y-auto">
-              {errorMsg && (
-                <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg font-mono">
-                  {errorMsg}
-                </div>
-              )}
-
               {currency !== checkoutCurrency && (
                 <div className="p-3 bg-[#FFF8E1] border border-[#A66E00]/30 text-[#7A5200] text-xs rounded-lg font-mono">
                   Note: Displayed {currency} reference pricing settles in {checkoutCurrency} at checkout.
@@ -875,16 +868,16 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Left: Order Summary */}
-                <div className="rounded-xl border border-[#DCD8CB] p-5 bg-[#F3F1EA] space-y-4">
-                  <h4 className="text-xs font-bold font-mono uppercase tracking-wider text-[#6B675C]">
+                <div className="rounded-xl border border-[#DCD8CB] p-5 bg-[#F3F1EA] space-y-4 min-w-0">
+                  <h3 className="text-xs font-bold font-mono uppercase tracking-wider text-[#6B675C]">
                     Order Summary
-                  </h4>
+                  </h3>
 
-                  <div className="flex items-start justify-between pb-3 border-b border-[#DCD8CB]">
-                    <div>
-                      <h5 className="font-sans font-extrabold text-base text-[#0D0D0C]">
+                  <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#DCD8CB]">
+                    <div className="min-w-0 flex-1">
+                      <h4 className="font-sans font-extrabold text-base text-[#0D0D0C] truncate">
                         {activeSelectedPlan.name} Tier
-                      </h5>
+                      </h4>
                       <p className="text-xs text-[#6B675C] font-mono">
                         {isAnnual
                           ? selectedHasDiscount
@@ -896,13 +889,13 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                       </p>
                     </div>
 
-                    <div className="text-right font-mono">
+                    <div className="text-right font-mono shrink-0">
                       {selectedHasDiscount && typeof selectedBasePerMonth === 'number' && (
                         <div className="text-xs line-through text-[#8E8B80]">
                           {formatPlanCurrency(selectedBasePerMonth, checkoutCurrency)}/mo
                         </div>
                       )}
-                      <div className="font-extrabold text-lg text-[#0D0D0C]">
+                      <div className="font-extrabold text-lg text-[#0D0D0C] whitespace-nowrap">
                         {typeof selectedEffectivePerMonth === 'number'
                           ? `${formatPlanCurrency(selectedEffectivePerMonth, checkoutCurrency)}/mo`
                           : selectedEffectivePerMonth}
@@ -914,27 +907,27 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                   <div className="space-y-2 text-xs font-mono">
                     {selectedHasDiscount && (
                       <>
-                        <div className="flex justify-between text-[#6B675C]">
+                        <div className="flex justify-between gap-2 text-[#6B675C]">
                           <span>Base Price ({isAnnual ? '12 months' : '1 month'}):</span>
-                          <span className="text-[#0D0D0C]">
+                          <span className="text-[#0D0D0C] shrink-0">
                             {formatPlanCurrency(selectedBaseTotal, checkoutCurrency)}
                           </span>
                         </div>
-                        <div className="flex justify-between text-[#1F5A3A]">
+                        <div className="flex justify-between gap-2 text-[#1F5A3A]">
                           <span>Applied Discount (-{selectedDiscountPercent}%):</span>
-                          <span className="font-bold">
+                          <span className="font-bold shrink-0">
                             -{formatPlanCurrency(selectedSavingsTotal, checkoutCurrency)}
                           </span>
                         </div>
                       </>
                     )}
-                    <div className="flex justify-between text-[#6B675C]">
+                    <div className="flex justify-between gap-2 text-[#6B675C]">
                       <span>Resource Limits:</span>
-                      <span className="font-bold text-[#0D0D0C]">{activeSelectedPlan.limits}</span>
+                      <span className="font-bold text-[#0D0D0C] text-right">{activeSelectedPlan.limits}</span>
                     </div>
-                    <div className="flex justify-between text-[#6B675C]">
+                    <div className="flex justify-between gap-2 text-[#6B675C]">
                       <span>Activation:</span>
-                      <span className="font-bold text-[#1F5A3A]">
+                      <span className="font-bold text-[#1F5A3A] text-right">
                         {!paymentsEnabled
                           ? 'Administrator / Invitation-only'
                           : activeProvider === 'razorpay' || activeProvider === 'stripe'
@@ -942,17 +935,17 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                           : 'Upon payment reference review'}
                       </span>
                     </div>
-                    <div className="flex justify-between text-[#6B675C]">
+                    <div className="flex justify-between gap-2 text-[#6B675C]">
                       <span>Renewal Model:</span>
-                      <span className="font-bold text-[#0D0D0C]">
+                      <span className="font-bold text-[#0D0D0C] text-right">
                         {effectiveBillingMode === 'recurring'
                           ? `Auto-Renewing (${isAnnual ? 'Annual' : 'Monthly'})`
                           : 'One-Time Period Pass (No auto-renew)'}
                       </span>
                     </div>
-                    <div className="flex justify-between text-[#6B675C]">
+                    <div className="flex justify-between gap-2 text-[#6B675C]">
                       <span>Billing Management:</span>
-                      <span className="text-[#0D0D0C]">
+                      <span className="text-[#0D0D0C] text-right">
                         {effectiveBillingMode === 'recurring'
                           ? 'Self-serve cancel in Settings anytime'
                           : `Support & receipts: ${supportEmail}`}
@@ -998,21 +991,21 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                     </div>
                   )}
 
-                  <div className="pt-3 border-t border-[#DCD8CB] flex items-center justify-between font-mono">
+                  <div className="pt-3 border-t border-[#DCD8CB] flex items-center justify-between gap-2 font-mono">
                     <span className="text-sm font-bold text-[#0D0D0C]">
                       Total Due Today ({checkoutCurrency})
                     </span>
-                    <span className="text-xl font-extrabold text-[#0D0D0C]">
+                    <span className="text-xl font-extrabold text-[#0D0D0C] whitespace-nowrap">
                       {formatPlanCurrency(selectedFinalTotal, checkoutCurrency)}
                     </span>
                   </div>
                 </div>
 
                 {/* Right: Live Payment Gateway UX */}
-                <div className="space-y-4">
-                  <h4 className="text-xs font-bold font-mono uppercase tracking-wider text-[#6B675C]">
+                <div className="space-y-4 min-w-0">
+                  <h3 className="text-xs font-bold font-mono uppercase tracking-wider text-[#6B675C]">
                     Payment Details
-                  </h4>
+                  </h3>
 
                   {!paymentsEnabled ? (
                     <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] space-y-3 font-mono text-xs">
@@ -1026,48 +1019,48 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         href={`mailto:${supportEmail}?subject=${encodeURIComponent(
                           `${siteConfig.name} ${activeSelectedPlan.name} Tier Upgrade (${user?.email || ''})`
                         )}`}
-                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] font-bold hover:bg-[#262522] transition-colors"
+                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] font-bold hover:bg-[#262522] transition-colors whitespace-nowrap"
                       >
-                        <Mail className="w-3.5 h-3.5" />
+                        <Mail className="w-3.5 h-3.5 shrink-0" />
                         <span>Email {supportEmail}</span>
                       </a>
                     </div>
                   ) : activeProvider === 'razorpay' ? (
                     <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] space-y-3 font-mono">
                       <div className="flex items-center gap-2 text-xs font-bold text-[#0D0D0C]">
-                        <CreditCard className="w-4 h-4 text-[#1F5A3A]" />
-                        <span>Razorpay Encrypted Checkout</span>
+                        <CreditCard className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+                        <span>Razorpay Secure Checkout</span>
                       </div>
                       <p className="text-xs text-[#6B675C] leading-relaxed">
                         {effectiveBillingMode === 'recurring'
                           ? 'Authorize recurring Razorpay subscription billing with automatic renewal. You can disable auto-renew anytime from Workspace Settings.'
-                          : 'Pay securely once via UPI, Credit/Debit Cards, NetBanking, or Wallets. Your subscription tier activates automatically right after cryptographic verification.'}
+                          : 'Pay securely once via UPI, Credit/Debit Cards, NetBanking, or Wallets. Your subscription tier activates automatically right after payment verification.'}
                       </p>
                       <div className="flex items-center gap-2 text-[11px] text-[#1F5A3A] pt-1">
                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>HMAC-SHA256 server-verified signature &amp; webhook lifecycle</span>
+                        <span>Verified Razorpay checkout &amp; instant plan activation</span>
                       </div>
                     </div>
                   ) : activeProvider === 'stripe' ? (
                     <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] space-y-3 font-mono">
                       <div className="flex items-center gap-2 text-xs font-bold text-[#0D0D0C]">
-                        <CreditCard className="w-4 h-4 text-[#1F5A3A]" />
+                        <CreditCard className="w-4 h-4 text-[#1F5A3A] shrink-0" />
                         <span>Stripe Hosted Checkout</span>
                       </div>
                       <p className="text-xs text-[#6B675C] leading-relaxed">
                         {effectiveBillingMode === 'recurring'
-                          ? `You will be redirected to Stripe subscription checkout in ${checkoutCurrency}. Renewals sync via signed Stripe webhooks and can be canceled anytime in Settings.`
-                          : `You will be redirected to Stripe's encrypted one-time checkout page in ${checkoutCurrency}, then returned directly to Workspace Settings.`}
+                          ? `You will be redirected to Stripe subscription checkout in ${checkoutCurrency}. Renewals sync automatically and can be canceled anytime in Settings.`
+                          : `You will be redirected to Stripe's secure one-time checkout page in ${checkoutCurrency}, then returned directly to Workspace Settings.`}
                       </p>
                       <div className="flex items-center gap-2 text-[11px] text-[#1F5A3A] pt-1">
                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                        <span>Verified Stripe Checkout &amp; webhook lifecycle</span>
+                        <span>Verified Stripe checkout &amp; instant plan activation</span>
                       </div>
                     </div>
                   ) : (
                     <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] space-y-3 font-mono">
                       <div className="flex items-center justify-center gap-2 text-xs text-[#0D0D0C] font-bold">
-                        <Zap className="w-4 h-4 text-[#1F5A3A]" />
+                        <Zap className="w-4 h-4 text-[#1F5A3A] shrink-0" />
                         <span>
                           {activeProvider === 'upi_qr'
                             ? 'UPI Payment & UTR Verification'
@@ -1078,13 +1071,13 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         <div className="bg-white p-3 rounded-lg border border-[#DCD8CB] space-y-1.5 text-left text-xs">
                           <div className="flex justify-between gap-2">
                             <span className="text-[#6B675C]">UPI ID / VPA:</span>
-                            <span className="font-bold text-[#0D0D0C] select-all">
+                            <span className="font-bold text-[#0D0D0C] select-all break-all text-right">
                               {billingConfig?.upi?.vpa || 'Contact support for UPI VPA'}
                             </span>
                           </div>
                           <div className="flex justify-between gap-2">
                             <span className="text-[#6B675C]">Payee:</span>
-                            <span className="font-semibold text-[#0D0D0C]">
+                            <span className="font-semibold text-[#0D0D0C] text-right">
                               {billingConfig?.upi?.payeeName || siteConfig.company}
                             </span>
                           </div>
@@ -1094,7 +1087,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                                 href={previewUpiUrl}
                                 className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1F5A3A] hover:underline"
                               >
-                                <ExternalLink className="w-3 h-3" />
+                                <ExternalLink className="w-3 h-3 shrink-0" />
                                 <span>Open UPI Payment App</span>
                               </a>
                             </div>
@@ -1102,12 +1095,13 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         </div>
                       )}
                       <div>
-                        <label className="text-[11px] font-mono text-[#0D0D0C] font-bold block mb-1">
+                        <label htmlFor="upgrade-utr-input" className="text-[11px] font-mono text-[#0D0D0C] font-bold block mb-1">
                           {activeProvider === 'upi_qr'
                             ? '12-Digit UPI UTR / Reference No. *'
                             : 'Transaction Reference / Receipt ID *'}
                         </label>
                         <input
+                          id="upgrade-utr-input"
                           type="text"
                           value={utrReference}
                           onChange={(e) => setUtrReference(e.target.value)}
@@ -1128,14 +1122,14 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                   )}
 
                   {/* Actions */}
-                  <div className="flex items-center gap-3 pt-2">
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 pt-2">
                     <Button
                       variant="outline"
                       onClick={() => setStep('select_plan')}
                       disabled={isUpgrading}
-                      className="text-xs py-2.5 px-4 font-mono flex items-center gap-1.5"
+                      className="text-xs py-2.5 px-4 font-mono flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                       <span>Back</span>
                     </Button>
 
@@ -1144,11 +1138,11 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         variant="primary"
                         onClick={handleConfirmUpgrade}
                         disabled={isUpgrading}
-                        className="flex-1 text-xs py-2.5 px-4 font-mono uppercase tracking-wider font-bold flex items-center justify-center gap-2"
+                        className="flex-1 text-xs py-2.5 px-4 font-mono uppercase tracking-wider font-bold flex items-center justify-center gap-2 whitespace-nowrap"
                       >
                         {isUpgrading ? (
                           <>
-                            <div className="w-3.5 h-3.5 border-2 border-[#0D0D0C] border-t-transparent rounded-full animate-spin" />
+                            <div className="w-3.5 h-3.5 border-2 border-[#0D0D0C] border-t-transparent rounded-full animate-spin shrink-0" />
                             <span>
                               {activeProvider === 'stripe'
                                 ? 'Redirecting to Stripe...'
@@ -1159,7 +1153,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                           </>
                         ) : (
                           <>
-                            <Check className="w-3.5 h-3.5" />
+                            <Check className="w-3.5 h-3.5 shrink-0" />
                             <span>
                               {activeProvider === 'razorpay'
                                 ? `Pay ${formatPlanCurrency(selectedFinalTotal, checkoutCurrency)} via Razorpay`
@@ -1179,17 +1173,17 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
           {/* STEP 3: Success Screen */}
           {step === 'success' && (
-            <div className="p-8 sm:p-12 text-center space-y-6">
+            <div className="p-8 sm:p-12 text-center space-y-6 overflow-y-auto">
               <div className="w-16 h-16 bg-[#C8F031] text-[#0D0D0C] rounded-2xl flex items-center justify-center mx-auto shadow-md">
                 <Sparkles className="w-8 h-8" />
               </div>
 
               <div className="space-y-2 max-w-md mx-auto">
-                <h4 className="text-2xl font-extrabold font-sans text-[#0D0D0C]">
+                <h3 className="text-2xl font-extrabold font-sans text-[#0D0D0C]">
                   {verificationStatus === 'completed'
                     ? `Welcome to ${activeSelectedPlan.name} Tier!`
                     : `${activeSelectedPlan.name} Upgrade Submitted!`}
-                </h4>
+                </h3>
                 <p className="text-xs text-[#6B675C] font-mono leading-relaxed">
                   {verificationStatus === 'completed'
                     ? 'Your workspace subscription has been upgraded and your new quota limits are active immediately:'
@@ -1199,7 +1193,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
               {/* Unlocked limits pill */}
               <div className="inline-flex items-center gap-3 bg-[#F3F1EA] border border-[#DCD8CB] rounded-xl px-5 py-3 font-mono text-xs text-[#0D0D0C]">
-                <ShieldCheck className="w-4 h-4 text-[#1F5A3A]" />
+                <ShieldCheck className="w-4 h-4 text-[#1F5A3A] shrink-0" />
                 <span className="font-semibold">{activeSelectedPlan.limits}</span>
               </div>
 
@@ -1207,7 +1201,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                 <Button
                   variant="primary"
                   onClick={handleModalClose}
-                  className="py-2.5 px-6 font-mono text-xs uppercase tracking-wider font-bold mx-auto"
+                  className="py-2.5 px-6 font-mono text-xs uppercase tracking-wider font-bold mx-auto whitespace-nowrap"
                 >
                   Go to Workspace Settings
                 </Button>

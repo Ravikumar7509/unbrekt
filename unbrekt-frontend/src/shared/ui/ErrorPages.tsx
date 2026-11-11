@@ -84,17 +84,17 @@ export function ErrorScreenLayout({
   const IconComponent = metaByCode.icon;
 
   return (
-    <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-between selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-hidden">
+    <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-between selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-x-clip">
       {/* Subtle Background Dependency Graph matching Hero & Auth screens */}
       <DependencyGraphBg variant="auth" className="hidden lg:block opacity-35" />
 
       {/* Top Sticky Bar matching NavBar */}
       <header className="relative z-10 border-b border-[#DCD8CB] bg-[#F3F1EA]/85 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-6 h-[62px] flex items-center justify-between">
-          <Link to="/" className="inline-flex items-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[62px] flex items-center justify-between gap-3">
+          <Link to="/" className="inline-flex items-center shrink-0">
             <BrandLogo size="md" />
           </Link>
-          <span className="font-mono text-xs text-[#6B675C]">
+          <span className="font-mono text-xs text-[#6B675C] truncate">
             {siteConfig.url.replace(/^https?:\/\//, '')}
           </span>
         </div>
@@ -193,15 +193,15 @@ export class GlobalErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-between selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-hidden">
+        <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-between selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-x-clip">
           <DependencyGraphBg variant="auth" className="hidden lg:block opacity-35" />
 
           <header className="relative z-10 border-b border-[#DCD8CB] bg-[#F3F1EA]/85 backdrop-blur-md">
-            <div className="max-w-7xl mx-auto px-6 h-[62px] flex items-center justify-between">
-              <a href="/" className="inline-flex items-center">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[62px] flex items-center justify-between gap-3">
+              <a href="/" className="inline-flex items-center shrink-0">
                 <BrandLogo size="md" />
               </a>
-              <span className="font-mono text-xs text-[#6B675C]">
+              <span className="font-mono text-xs text-[#6B675C] truncate">
                 {siteConfig.url.replace(/^https?:\/\//, '')}
               </span>
             </div>

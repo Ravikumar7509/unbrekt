@@ -283,20 +283,20 @@ jobs:
     <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] selection:bg-[#C8F031] selection:text-[#0D0D0C] flex flex-col">
       {/* Sticky Documentation Navbar */}
       <header className="sticky top-0 z-40 bg-[#F3F1EA]/90 backdrop-blur-md border-b border-[#DCD8CB]">
-        <div className="max-w-7xl mx-auto px-6 h-[62px] flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link to="/" className="inline-flex group">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[62px] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link to="/" className="inline-flex group shrink-0">
               <BrandLogo size="md" />
             </Link>
-            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-white border border-[#DCD8CB] font-mono text-[11px] font-semibold text-[#6B675C] uppercase tracking-wider">
+            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-white border border-[#DCD8CB] font-mono text-[11px] font-semibold text-[#6B675C] uppercase tracking-wider whitespace-nowrap shrink-0">
               Docs · v2.1
             </span>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
             <Link
               to={isLoggedIn ? '/app' : '/'}
-              className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Home</span>
@@ -304,7 +304,7 @@ jobs:
             {!isLoggedIn && (
               <Link
                 to="/signup"
-                className="inline-flex items-center gap-1.5 rounded-md py-2 px-3.5 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-md py-2 px-3.5 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors whitespace-nowrap"
               >
                 <span>Start free</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -425,37 +425,37 @@ jobs:
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2">
+              <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2 min-w-0">
                 <div className="font-mono text-xs font-bold text-[#0D0D0C] flex items-center justify-between gap-2">
-                  <span>MCP (JSON + SSE)</span>
-                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">http</code>
+                  <span className="truncate">MCP (JSON + SSE)</span>
+                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A] whitespace-nowrap shrink-0">http</code>
                 </div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
                   Supports Streamable HTTP JSON &amp; <code className="font-mono text-[#0D0D0C]">text/event-stream</code>, automatic <code className="font-mono text-[#0D0D0C]">initialize</code> + <code className="font-mono text-[#0D0D0C]">Mcp-Session-Id</code> handshakes, and legacy HTTP+SSE <code className="font-mono text-[#0D0D0C]">/sse</code> endpoints.
                 </p>
               </div>
-              <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2">
+              <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2 min-w-0">
                 <div className="font-mono text-xs font-bold text-[#0D0D0C] flex items-center justify-between gap-2">
-                  <span>MCP Local Stdio</span>
-                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">cli --stdio</code>
+                  <span className="truncate">MCP Local Stdio</span>
+                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A] whitespace-nowrap shrink-0">cli --stdio</code>
                 </div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
                   Spawns local <code className="font-mono text-[#0D0D0C]">stdio</code> MCP commands safely on your machine/CI (<code className="font-mono text-[#0D0D0C]">shell: false</code>) and pushes normalized tool snapshots to <code className="font-mono text-[#0D0D0C]">POST /api/cli/push</code>.
                 </p>
               </div>
-              <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2">
+              <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2 min-w-0">
                 <div className="font-mono text-xs font-bold text-[#0D0D0C] flex items-center justify-between gap-2">
-                  <span>OpenAI</span>
-                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">type: openai</code>
+                  <span className="truncate">OpenAI</span>
+                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A] whitespace-nowrap shrink-0">type: openai</code>
                 </div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
                   Accepts inline Function / Structured Output JSON (<code className="font-mono text-[#0D0D0C]">[...]</code>) or HTTP <code className="font-mono text-[#0D0D0C]">GET</code> URLs, normalizing parameters, unions, and <code className="font-mono text-[#0D0D0C]">strict</code> flags.
                 </p>
               </div>
-              <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2">
+              <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2 min-w-0">
                 <div className="font-mono text-xs font-bold text-[#0D0D0C] flex items-center justify-between gap-2">
-                  <span>REST / OpenAPI</span>
-                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">type: api</code>
+                  <span className="truncate">REST / OpenAPI</span>
+                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A] whitespace-nowrap shrink-0">type: api</code>
                 </div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
                   Parses OpenAPI 3.0 <code className="font-mono text-[#0D0D0C]">paths</code> specs or custom tool JSON manifests into trackable route and parameter schemas.

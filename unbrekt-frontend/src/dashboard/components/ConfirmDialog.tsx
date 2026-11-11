@@ -51,14 +51,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         if (e.target === e.currentTarget && !loading) onCancel();
       }}
     >
-      <div className="bg-white border border-[#DCD8CB] rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto">
-        <div className="flex items-center gap-3">
+      <div className="bg-white border border-[#DCD8CB] rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto">
+        <div className="flex items-center gap-3 min-w-0">
           <div className={`p-2 rounded-xl ${iconBg} shrink-0`}>
             {icon || <AlertTriangle className="w-5 h-5 text-[#D8341B]" />}
           </div>
-          <h3 className="text-base font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
+          <h2 className="text-base font-bold font-sans uppercase tracking-tight text-[#0D0D0C] min-w-0">
             {title}
-          </h3>
+          </h2>
         </div>
 
         <p className="text-xs sm:text-sm text-[#6B675C] leading-relaxed">

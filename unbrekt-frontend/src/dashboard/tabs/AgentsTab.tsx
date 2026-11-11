@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Button } from '../../shared/ui/Button';
 import { api } from '../../shared/lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { Bot, Plus, Trash2, X, Check, Save, AlertCircle, GitBranch, Search, Sparkles } from 'lucide-react';
+import { useToast } from '../../shared/ui/useToast';
+import { Bot, Plus, Trash2, X, Check, Save, GitBranch, Search, Sparkles } from 'lucide-react';
 
 export interface AgentMapping {
   name: string;
@@ -32,13 +33,12 @@ export default function AgentsTab({
   callerRole = 'owner',
   onSaved
 }: AgentsTabProps) {
+  const toast = useToast();
   const canEditAgents = callerRole !== 'viewer';
   const [agentsDraft, setAgentsDraft] = useState<AgentMapping[] | null>(null);
   const agents = agentsDraft ?? initialAgents;
   const setAgents = (next: AgentMapping[]) => setAgentsDraft(next);
   const [saving, setSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
-  const [saveError, setSaveError] = useState('');
 
   // Per-agent tool input state
   const [toolInputs, setToolInputs] = useState<Record<number, string>>({});
@@ -49,7 +49,6 @@ export default function AgentsTab({
   const repoSlugInput = repoSlugDraft ?? defaultGithubRepo;
   const setRepoSlugInput = (val: string) => setRepoSlugDraft(val);
   const [discovering, setDiscovering] = useState(false);
-  const [discoveryError, setDiscoveryError] = useState('');
   const [discoveryResult, setDiscoveryResult] = useState<{
     repo: string;
     defaultBranch: string;
@@ -60,7 +59,6 @@ export default function AgentsTab({
     warning?: string;
   } | null>(null);
   const [selectedDiscovered, setSelectedDiscovered] = useState<Record<string, boolean>>({});
-  const [importNotice, setImportNotice] = useState('');
 
   const [agentToRemoveIdx, setAgentToRemoveIdx] = useState<number | null>(null);
 
@@ -115,8 +113,6 @@ export default function AgentsTab({
   const handleSave = async () => {
     try {
       setSaving(true);
-      setSaveError('');
-      setSaveSuccess(false);
 
       // Clean empty agent names
       const validAgents = agents
@@ -132,12 +128,10 @@ export default function AgentsTab({
       });
 
       setAgentsDraft(null);
-      setSaveSuccess(true);
-      setImportNotice('');
-      setTimeout(() => setSaveSuccess(false), 3000);
+      toast.success('Agent mappings saved! Blast radius calculations are now active.');
       if (onSaved) onSaved();
     } catch (err: any) {
-      setSaveError(err.message || 'Failed to save agent mappings.');
+      toast.error(err?.message || 'Failed to save agent mappings.');
     } finally {
       setSaving(false);
     }
@@ -146,8 +140,6 @@ export default function AgentsTab({
   const handleDiscoverFromGithub = async () => {
     try {
       setDiscovering(true);
-      setDiscoveryError('');
-      setImportNotice('');
       const trimmedRepo = repoSlugInput.trim();
       const res = await api<{
         repo: string;
@@ -168,7 +160,7 @@ export default function AgentsTab({
       }
       setSelectedDiscovered(initialChecks);
     } catch (err: any) {
-      setDiscoveryError(err?.message || 'Failed to scan GitHub repository for agents.');
+      toast.error(err?.message || 'Failed to scan GitHub repository for agents.');
     } finally {
       setDiscovering(false);
     }
@@ -201,19 +193,17 @@ export default function AgentsTab({
     }
 
     setAgents(merged);
-    setImportNotice(
-      `Imported ${importedCount} discovered agent(s) into your draft mappings. Click "Save Mappings" to persist.`
-    );
+    toast.info(`Imported ${importedCount} discovered agent(s) into your draft mappings. Click "Save Mappings" to persist.`);
     setDiscoveryOpen(false);
   };
 
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
-            Agent & Workflow Mapping
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
+            Agent &amp; Workflow Mapping
           </h2>
           <p className="text-xs text-[#6B675C] font-mono mt-0.5">
             Define which AI agents call which tools to automatically compute blast radius when tools change.
@@ -221,23 +211,20 @@ export default function AgentsTab({
         </div>
 
         {canEditAgents && (
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
             <Button
               variant="outline"
-              onClick={() => {
-                setDiscoveryOpen((v) => !v);
-                setDiscoveryError('');
-              }}
-              className="text-xs py-2 px-3.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap"
+              onClick={() => setDiscoveryOpen((v) => !v)}
+              className="text-xs py-2 px-3 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap shrink-0"
             >
               <GitBranch className="w-3.5 h-3.5 mr-1.5 text-[#1F5A3A]" />
-              <span>Discover from GitHub</span>
+              <span>Discover GitHub</span>
             </Button>
 
             <Button
               variant="outline"
               onClick={handleAddAgent}
-              className="text-xs py-2 px-3.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap"
+              className="text-xs py-2 px-3 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4 mr-1.5" />
               <span>Add Agent</span>
@@ -247,7 +234,7 @@ export default function AgentsTab({
               variant="primary"
               loading={saving}
               onClick={handleSave}
-              className="text-xs py-2 px-4 font-mono uppercase tracking-wider whitespace-nowrap"
+              className="text-xs py-2 px-3.5 font-mono uppercase tracking-wider whitespace-nowrap shrink-0"
             >
               <Save className="w-3.5 h-3.5 mr-1.5" />
               <span>Save Mappings</span>
@@ -259,17 +246,17 @@ export default function AgentsTab({
       {/* Opt-In GitHub Auto-Discovery Panel */}
       {discoveryOpen && (
         <div className="rounded-xl border border-[#0D0D0C]/25 bg-white p-5 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCD8CB] pb-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#1F5A3A]" />
-              <h3 className="font-mono font-bold text-xs uppercase tracking-wider text-[#0D0D0C]">
+          <div className="flex items-center justify-between gap-2 border-b border-[#DCD8CB] pb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+              <h3 className="font-mono font-bold text-xs uppercase tracking-wider text-[#0D0D0C] truncate">
                 Opt-In GitHub Repository Agent Discovery
               </h3>
             </div>
             <button
               type="button"
               onClick={() => setDiscoveryOpen(false)}
-              className="p-1 text-[#6B675C] hover:text-[#0D0D0C] cursor-pointer"
+              className="p-1 text-[#6B675C] hover:text-[#0D0D0C] cursor-pointer shrink-0"
               aria-label="Close discovery panel"
             >
               <X className="w-4 h-4" />
@@ -287,26 +274,19 @@ export default function AgentsTab({
               value={repoSlugInput}
               onChange={(e) => setRepoSlugInput(e.target.value)}
               placeholder="owner/repository (defaults to project repo in Integrations)"
-              className="flex-1 px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] font-mono text-xs text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
+              className="min-w-0 flex-1 px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] font-mono text-xs text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
             />
             <Button
               type="button"
               variant="primary"
               loading={discovering}
               onClick={handleDiscoverFromGithub}
-              className="text-xs py-2 px-4 font-mono gap-1.5 shrink-0"
+              className="text-xs py-2 px-4 font-mono gap-1.5 whitespace-nowrap shrink-0"
             >
               <Search className="w-3.5 h-3.5" />
               <span>{discovering ? 'Scanning Repo...' : 'Scan Repository'}</span>
             </Button>
           </div>
-
-          {discoveryError && (
-            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{discoveryError}</span>
-            </div>
-          )}
 
           {discoveryResult && (
             <div className="space-y-3 pt-1">
@@ -344,13 +324,13 @@ export default function AgentsTab({
                           className="mt-1 rounded border-[#DCD8CB] accent-[#0D0D0C]"
                         />
                         <div className="flex-1 min-w-0 space-y-1.5 font-mono">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-[#0D0D0C]">{cand.name}</span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[#0D0D0C] truncate">{cand.name}</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A] whitespace-nowrap">
                                 {cand.kind === 'mcp_config' ? 'MCP Config' : 'Agent Code'}
                               </span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C]">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C] whitespace-nowrap">
                                 {cand.confidence}% confidence
                               </span>
                             </div>
@@ -380,7 +360,7 @@ export default function AgentsTab({
                       type="button"
                       variant="primary"
                       onClick={handleImportDiscovered}
-                      className="text-xs py-2 px-4 font-mono uppercase tracking-wider"
+                      className="text-xs py-2 px-4 font-mono uppercase tracking-wider whitespace-nowrap"
                     >
                       <Check className="w-3.5 h-3.5 mr-1.5" />
                       <span>Import Selected Agents</span>
@@ -390,34 +370,6 @@ export default function AgentsTab({
               )}
             </div>
           )}
-        </div>
-      )}
-
-      {importNotice && (
-        <div className="p-3.5 rounded-xl bg-[#FFF8E1] border border-[#A66E00]/30 flex items-center justify-between gap-2.5 text-xs font-mono text-[#7A5200]">
-          <span>{importNotice}</span>
-          <button
-            type="button"
-            onClick={() => setImportNotice('')}
-            className="p-0.5 hover:opacity-75 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Save Alerts */}
-      {saveSuccess && (
-        <div className="p-3.5 rounded-xl bg-[#E3EFE7] border border-[#1F5A3A]/30 flex items-center gap-2.5 text-xs text-[#1F5A3A] font-semibold animate-in fade-in duration-150">
-          <Check className="w-4 h-4" />
-          <span>Agent mappings saved successfully! Blast radius calculations are now active.</span>
-        </div>
-      )}
-
-      {saveError && (
-        <div className="p-3.5 rounded-xl bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2.5 text-xs text-[#D8341B] animate-in fade-in duration-150">
-          <AlertCircle className="w-4 h-4" />
-          <span>{saveError}</span>
         </div>
       )}
 

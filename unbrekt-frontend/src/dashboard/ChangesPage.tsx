@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApi } from './hooks/useApi';
 import { downloadApiFile } from '../shared/lib/api';
+import { useToast } from '../shared/ui/useToast';
 import { RiskBadge } from './components/RiskBadge';
 import { TimeAgo } from './components/TimeAgo';
 import { Spinner } from './components/Spinner';
@@ -45,6 +46,7 @@ interface ChangesResponse {
 
 export default function ChangesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const toast = useToast();
 
   const riskFilter = searchParams.get('risk') || 'all';
   const statusFilter = searchParams.get('status') || 'all';
@@ -75,8 +77,9 @@ export default function ChangesPage() {
       if (categoryFilter !== 'all') params.set('category', categoryFilter);
       if (projectFilter !== 'all') params.set('projectId', projectFilter);
       await downloadApiFile(`/changes/export?${params.toString()}`, `unbrekt-changes.${format}`);
-    } catch {
-      // ignore cancelled/blocked downloads quietly
+      toast.success(`Exported ${format.toUpperCase()} drift report.`);
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to export ${format.toUpperCase()} report.`);
     } finally {
       setExportingFormat(null);
     }
@@ -117,14 +120,14 @@ export default function ChangesPage() {
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Page Title */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#DCD8CB]/70">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans">
-              Changes & Drift Feed
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-2 border-b border-[#DCD8CB]/70">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans truncate">
+              Changes &amp; Drift Feed
             </h1>
             {data && data.total > 0 && (
-              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-full bg-[#0D0D0C] text-[#C8F031]">
+              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-full bg-[#0D0D0C] text-[#C8F031] whitespace-nowrap shrink-0">
                 {data.total}
               </span>
             )}
@@ -134,25 +137,25 @@ export default function ChangesPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0 self-start lg:self-auto">
           {(['csv', 'json', 'sarif'] as const).map((fmt) => (
             <button
               key={fmt}
               type="button"
               disabled={exportingFormat !== null}
               onClick={() => handleExport(fmt)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-[11px] font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 text-[11px] font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
             >
-              <Download className="w-3 h-3" />
+              <Download className="w-3 h-3 shrink-0" />
               <span>{exportingFormat === fmt ? '...' : fmt}</span>
             </button>
           ))}
           <button
             type="button"
             onClick={() => reload()}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 h-9 px-3.5 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5 shrink-0" />
             <span>Refresh</span>
           </button>
         </div>
@@ -248,13 +251,13 @@ export default function ChangesPage() {
                 ? 'HTTP 404 · Project Not Found'
                 : 'HTTP 400 · Invalid Filter'}
             </div>
-            <h3 className="font-sans font-bold text-lg uppercase text-[#0D0D0C] tracking-tight">
+            <h2 className="font-sans font-bold text-lg uppercase text-[#0D0D0C] tracking-tight">
               {errorStatus === 403
                 ? 'Unauthorized Project Access'
                 : errorStatus === 404
                 ? 'Requested Project Not Found'
                 : 'Invalid Project Parameter'}
-            </h3>
+            </h2>
             <p className="font-mono text-xs text-[#6B675C] max-w-md mx-auto leading-relaxed">
               {error}
             </p>
@@ -283,9 +286,9 @@ export default function ChangesPage() {
       ) : filteredChanges.length === 0 ? (
         <div className="rounded-xl border border-[#DCD8CB] bg-white p-12 text-center shadow-xs">
           <CheckCircle2 className="w-10 h-10 text-[#1F5A3A] mx-auto mb-3" />
-          <h3 className="font-sans font-bold text-lg uppercase text-[#0D0D0C] tracking-tight">
+          <h2 className="font-sans font-bold text-lg uppercase text-[#0D0D0C] tracking-tight">
             No changes found
-          </h3>
+          </h2>
           <p className="font-mono text-xs text-[#6B675C] max-w-md mx-auto mt-1 leading-relaxed">
             {searchTerm || riskFilter !== 'all' || statusFilter !== 'all' || categoryFilter !== 'all'
               ? 'No change records match your active search filters.'
@@ -323,24 +326,24 @@ export default function ChangesPage() {
                     <RiskBadge risk={change.risk} />
 
                     {hasSecurity && (
-                      <span className="text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full bg-[#D8341B] text-white">
+                      <span className="text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full bg-[#D8341B] text-white whitespace-nowrap shrink-0">
                         {change.category === 'mixed' ? 'Security + Schema' : 'Security Poisoning'}
                       </span>
                     )}
 
-                    <span className="text-xs font-mono font-bold text-[#0D0D0C]">
+                    <span className="text-xs font-mono font-bold text-[#0D0D0C] truncate max-w-[200px]" title={change.dependencyId?.name || 'MCP Server'}>
                       {change.dependencyId?.name || 'MCP Server'}
                     </span>
 
                     {change.projectId?.name && (
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F3F1EA] text-[#6B675C]">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F3F1EA] text-[#6B675C] truncate max-w-[160px]" title={change.projectId.name}>
                         {change.projectId.name}
                       </span>
                     )}
 
                     {/* Status badge */}
                     <span
-                      className={`text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full ${
+                      className={`text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0 ${
                         change.status === 'open'
                           ? 'bg-[#D8341B]/15 text-[#D8341B] border border-[#D8341B]/30'
                           : change.status === 'acknowledged'
@@ -353,7 +356,7 @@ export default function ChangesPage() {
                       {change.status}
                     </span>
 
-                    <span className="text-[11px] font-mono text-[#9A978B] ml-auto sm:ml-0">
+                    <span className="text-[11px] font-mono text-[#9A978B] ml-auto sm:ml-0 whitespace-nowrap shrink-0">
                       <TimeAgo date={change.createdAt} />
                     </span>
                   </div>

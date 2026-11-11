@@ -4,13 +4,14 @@ import { useAuth, type TwoFactorChallenge } from './AuthContext';
 import { Input } from '../shared/ui/Input';
 import { Button } from '../shared/ui/Button';
 import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
-import { AlertCircle, ArrowLeft, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { SocialAuthButtons } from './components/SocialAuthButtons';
 import { siteConfig } from '../config/site';
 import { BrandLogo } from '../shared/ui/BrandLogo';
 import { TurnstileWidget } from '../shared/ui/TurnstileWidget';
 import { usePublicConfig } from '../shared/hooks/usePublicConfig';
 import { peekPostLoginRedirect, savePostLoginRedirect } from './redirectTarget';
+import { useToast } from '../shared/ui/useToast';
 
 /** Editorial login page for user authentication with optional Authenticator 2FA verification. */
 export default function LoginPage() {
@@ -19,11 +20,11 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
-  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const [localChallenge, setLocalChallenge] = useState<TwoFactorChallenge | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState('');
+  const toast = useToast();
 
   const {
     login,
@@ -51,16 +52,15 @@ export default function LoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
     clearOAuthError();
 
     if (!email || !password) {
-      setError('Please provide both email and password.');
+      toast.error('Please provide both email and password.');
       return;
     }
 
     if (turnstileRequired && !turnstileToken) {
-      setError('Please complete the Cloudflare security check before signing in.');
+      toast.error('Please complete the Cloudflare security check before signing in.');
       return;
     }
 
@@ -77,7 +77,7 @@ export default function LoginPage() {
       }
       navigate(peekPostLoginRedirect(location.state, '/app'), { replace: true });
     } catch (err: any) {
-      setError(err.message || 'Invalid email or password.');
+      toast.error(err.message || 'Invalid email or password.');
       if (turnstileRequired) {
         setTurnstileToken(null);
         setTurnstileResetKey((k) => k + 1);
@@ -90,11 +90,10 @@ export default function LoginPage() {
   const handleVerifyTwoFactor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeChallenge) return;
-    setError(null);
 
     const cleanedCode = twoFactorCode.trim();
     if (!cleanedCode || cleanedCode.length < 6) {
-      setError('Enter your 6-digit authenticator code or an 8-character recovery code.');
+      toast.error('Enter your 6-digit authenticator code or an 8-character recovery code.');
       return;
     }
 
@@ -105,7 +104,7 @@ export default function LoginPage() {
       clearPendingTwoFactor();
       navigate(peekPostLoginRedirect(location.state, '/app'), { replace: true });
     } catch (err: any) {
-      setError(err.message || 'Invalid authenticator or recovery code.');
+      toast.error(err.message || 'Invalid authenticator or recovery code.');
     } finally {
       setLoading(false);
     }
@@ -115,7 +114,6 @@ export default function LoginPage() {
     setLocalChallenge(null);
     clearPendingTwoFactor();
     setTwoFactorCode('');
-    setError(null);
     if (turnstileRequired) {
       setTurnstileToken(null);
       setTurnstileResetKey((k) => k + 1);
@@ -123,7 +121,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-center items-center px-4 py-12 selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-hidden">
+    <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-center items-center px-4 py-12 selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-x-clip">
       {/* Background Animated Dependency Graph - Hidden below 1024px (lg) with 0.4 opacity */}
       <DependencyGraphBg variant="auth" className="hidden lg:block opacity-40" />
 
@@ -183,18 +181,11 @@ export default function LoginPage() {
                   rightElement={<KeyRound className="w-4 h-4 text-[#6B675C]" />}
                 />
 
-                {error && (
-                  <div className="p-3 rounded-md bg-[#FDE7E2] border border-[#D8341B]/30 flex items-start gap-2.5 text-xs text-[#D8341B]">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
                 <Button
                   type="submit"
                   variant="primary"
                   loading={loading}
-                  className="w-full font-mono uppercase tracking-wider text-xs py-3"
+                  className="w-full font-mono uppercase tracking-wider text-xs py-3 whitespace-nowrap"
                 >
                   Verify & Sign In
                 </Button>
@@ -215,7 +206,6 @@ export default function LoginPage() {
               <SocialAuthButtons
                 mode="login"
                 onRequiresTwoFactor={(challenge) => {
-                  setError(null);
                   setLocalChallenge(challenge);
                   setTwoFactorCode('');
                 }}
@@ -253,6 +243,7 @@ export default function LoginPage() {
                         onClick={() => setShowPassword(!showPassword)}
                         className="p-1 text-[#6B675C] hover:text-[#0D0D0C] transition-colors cursor-pointer"
                         title={showPassword ? 'Hide password' : 'Show password'}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -265,19 +256,11 @@ export default function LoginPage() {
                   resetKey={turnstileResetKey}
                 />
 
-                {/* Error Alert placed at bottom */}
-                {error && (
-                  <div className="p-3 rounded-md bg-[#FDE7E2] border border-[#D8341B]/30 flex items-start gap-2.5 text-xs text-[#D8341B] animate-in fade-in duration-150">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
                 <Button
                   type="submit"
                   variant="primary"
                   loading={loading}
-                  className="w-full mt-2 font-mono uppercase tracking-wider text-xs py-3"
+                  className="w-full mt-2 font-mono uppercase tracking-wider text-xs py-3 whitespace-nowrap"
                 >
                   Sign In
                 </Button>

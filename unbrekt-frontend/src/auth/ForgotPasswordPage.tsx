@@ -4,19 +4,20 @@ import { Input } from '../shared/ui/Input';
 import { Button } from '../shared/ui/Button';
 import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
 import { api } from '../shared/lib/api';
-import { AlertCircle, ArrowLeft, Mail } from 'lucide-react';
+import { ArrowLeft, Mail } from 'lucide-react';
 import { BrandLogo } from '../shared/ui/BrandLogo';
 import { TurnstileWidget } from '../shared/ui/TurnstileWidget';
 import { usePublicConfig } from '../shared/hooks/usePublicConfig';
 import { siteConfig } from '../config/site';
+import { useToast } from '../shared/ui/useToast';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const toast = useToast();
 
   const { publicConfig } = usePublicConfig();
   const turnstileRequired =
@@ -25,21 +26,19 @@ export default function ForgotPasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
 
     if (!email) {
-      setError('Please provide your registered email address.');
+      toast.error('Please provide your registered email address.');
       return;
     }
 
     if (turnstileRequired && !turnstileToken) {
-      setError('Please complete the Cloudflare security check before requesting a reset link.');
+      toast.error('Please complete the Cloudflare security check before requesting a reset link.');
       return;
     }
 
     try {
       setLoading(true);
-      setError(null);
       await api('/auth/forgot-password', {
         method: 'POST',
         body: {
@@ -48,8 +47,9 @@ export default function ForgotPasswordPage() {
         }
       });
       setSubmitted(true);
+      toast.success('Reset link instructions sent if your account exists.');
     } catch (err: any) {
-      setError(err.message || 'Failed to send password reset link.');
+      toast.error(err.message || 'Failed to send password reset link.');
       if (turnstileRequired) {
         setTurnstileToken(null);
         setTurnstileResetKey((k) => k + 1);
@@ -60,7 +60,7 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-center items-center px-4 py-12 selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-hidden">
+    <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-center items-center px-4 py-12 selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-x-clip">
       {/* Background Animated Dependency Graph */}
       <DependencyGraphBg variant="auth" className="hidden lg:block opacity-40" />
 
@@ -104,19 +104,11 @@ export default function ForgotPasswordPage() {
                   resetKey={turnstileResetKey}
                 />
 
-                {/* Error Alert placed at bottom */}
-                {error && (
-                  <div className="p-3 rounded-md bg-[#FDE7E2] border border-[#D8341B]/30 flex items-start gap-2.5 text-xs text-[#D8341B] animate-in fade-in duration-150">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
                 <Button
                   type="submit"
                   variant="primary"
                   loading={loading}
-                  className="w-full mt-2 font-mono uppercase tracking-wider text-xs py-3"
+                  className="w-full mt-2 font-mono uppercase tracking-wider text-xs py-3 whitespace-nowrap"
                 >
                   Send Reset Link
                 </Button>
@@ -139,9 +131,9 @@ export default function ForgotPasswordPage() {
               </div>
 
               <div>
-                <h2 className="text-lg font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
+                <h1 className="text-lg font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
                   Check Your Inbox
-                </h2>
+                </h1>
                 <p className="text-xs text-[#6B675C] font-mono mt-2 leading-relaxed">
                   A password reset link has been sent to <strong className="text-[#0D0D0C]">{email}</strong>. The link is valid for 30 minutes.
                 </p>

@@ -51,9 +51,9 @@ export default function GetStarted() {
                   <ShieldCheck className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="font-bold text-xs uppercase tracking-wider text-[#0D0D0C] font-mono">
+                  <h3 className="font-bold text-xs uppercase tracking-wider text-[#0D0D0C] font-mono">
                     Read-Only Scans &amp; Guarded Canaries
-                  </h4>
+                  </h3>
                   <p className="text-xs text-[#6B675C] mt-0.5 leading-relaxed">
                     Default scans only inspect initialize + tools/list metadata (HTTP, SSE, or local CLI stdio). Optional read-only canary probes (tools/call) are off by default and auto-blocked prior to outbound requests if poisoning rules trigger.
                   </p>
@@ -65,9 +65,9 @@ export default function GetStarted() {
                   <Database className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="font-bold text-xs uppercase tracking-wider text-[#0D0D0C] font-mono">
+                  <h3 className="font-bold text-xs uppercase tracking-wider text-[#0D0D0C] font-mono">
                     Contract Metadata First
-                  </h4>
+                  </h3>
                   <p className="text-xs text-[#6B675C] mt-0.5 leading-relaxed">
                     Cloud monitoring stores tool names, descriptions, and parameter schemas—never customer payloads or user prompts. GitHub repo discovery and multi-file PRs run only when triggered per project.
                   </p>
@@ -79,9 +79,9 @@ export default function GetStarted() {
                   <Lock className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="font-bold text-xs uppercase tracking-wider text-[#0D0D0C] font-mono">
+                  <h3 className="font-bold text-xs uppercase tracking-wider text-[#0D0D0C] font-mono">
                     Encrypted, Scoped, and Deletable
-                  </h4>
+                  </h3>
                   <p className="text-xs text-[#6B675C] mt-0.5 leading-relaxed">
                     Bearer tokens, webhooks, and optional Project GitHub PATs use AES-256-GCM encryption; CLI API keys (ubk_) store SHA-256 hashes scoped strictly to snapshot pushes.
                   </p>

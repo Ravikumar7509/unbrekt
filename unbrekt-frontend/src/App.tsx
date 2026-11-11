@@ -26,6 +26,7 @@ import SupportPage from './dashboard/SupportPage';
 import WelcomePage from './dashboard/WelcomePage';
 import { CookieConsentBanner } from './shared/ui/CookieConsentBanner';
 import { PublicConfigProvider } from './shared/hooks/PublicConfigProvider';
+import { RouteSeo } from './shared/seo/RouteSeo';
 import {
   GlobalErrorBoundary,
   NotFoundPage,
@@ -40,6 +41,7 @@ export default function App() {
   return (
     <GlobalErrorBoundary>
       <PublicConfigProvider>
+        <RouteSeo />
         <Routes>
         {/* Public & Legal Compliance Pages */}
         <Route path="/" element={<HomeRoute />} />

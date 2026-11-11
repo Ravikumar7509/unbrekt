@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../auth/AuthContext';
 import { siteConfig } from '../../../config/site';
+import { useToast } from '../../../shared/ui/useToast';
 
 interface Scenario {
   id: string;
@@ -211,6 +212,7 @@ function resolveTabFromHash(hash: string): ActiveTab | null {
 /** Fully theme-based, clean editorial architecture showcase (Cream #F3F1EA, White cards, Line borders, Ink text) */
 export default function SystemTopologySection() {
   const { isLoggedIn } = useAuth();
+  const toast = useToast();
   const [activeScenarioId, setActiveScenarioId] = useState<string>('github-mcp');
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
     if (typeof window === 'undefined') return 'overview';
@@ -249,11 +251,12 @@ export default function SystemTopologySection() {
   const handleCopyPatch = () => {
     navigator.clipboard.writeText(scenario.patchCode);
     setCopiedPatch(true);
+    toast.success('Sample remediation patch copied to clipboard.');
     setTimeout(() => setCopiedPatch(false), 2000);
   };
 
   return (
-    <section id="how" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB] scroll-mt-12 relative overflow-hidden">
+    <section id="how" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB] scroll-mt-12 relative overflow-x-clip">
       {/* Subtle blueprint grid pattern */}
       <div 
         className="absolute inset-0 pointer-events-none opacity-[0.035]"
@@ -463,21 +466,21 @@ export default function SystemTopologySection() {
                 >
                   <div>
                     {/* Card Header */}
-                    <div className="flex items-start justify-between pb-4 mb-4 border-b border-[#DCD8CB]">
-                      <div className="flex items-center gap-2.5">
+                    <div className="flex items-start justify-between gap-3 pb-4 mb-4 border-b border-[#DCD8CB]">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="p-2 rounded-lg bg-[#ECE9DF] text-[#0D0D0C] shrink-0">
                           <Server className="w-4 h-4" />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="font-mono text-[10px] text-[#6B675C] uppercase tracking-wider">
                             Stage 01
                           </div>
-                          <div className="font-bold text-xs uppercase tracking-tight text-[#0D0D0C]">
+                          <div className="font-bold text-xs uppercase tracking-tight text-[#0D0D0C] truncate">
                             Upstream MCP Server
                           </div>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#DDF2E8] text-[#1F5A3A] font-mono text-[10px] font-semibold">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#DDF2E8] text-[#1F5A3A] font-mono text-[10px] font-semibold whitespace-nowrap shrink-0">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D4F]" />
                         CONNECTED
                       </span>
@@ -517,21 +520,21 @@ export default function SystemTopologySection() {
                 >
                   <div>
                     {/* Card Header */}
-                    <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#DCD8CB]">
-                      <div className="flex items-center gap-2.5">
+                    <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-[#DCD8CB]">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="p-2 rounded-lg bg-[#ECE9DF] text-[#0D0D0C] shrink-0">
                           <Cpu className="w-4 h-4" />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="font-mono text-[10px] text-[#6B675C] uppercase tracking-wider">
                             Stage 02
                           </div>
-                          <div className="font-bold text-xs uppercase tracking-tight text-[#0D0D0C]">
+                          <div className="font-bold text-xs uppercase tracking-tight text-[#0D0D0C] truncate">
                             Diff & Risk Engine
                           </div>
                         </div>
                       </div>
-                      <span className="px-2.5 py-1 rounded-full bg-[#C8F031] text-[#0D0D0C] font-mono text-[10px] font-bold uppercase tracking-wider">
+                      <span className="px-2.5 py-1 rounded-full bg-[#C8F031] text-[#0D0D0C] font-mono text-[10px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0">
                         CONFIDENCE {scenario.confidence}%
                       </span>
                     </div>
@@ -570,21 +573,21 @@ export default function SystemTopologySection() {
                 >
                   <div>
                     {/* Card Header */}
-                    <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#DCD8CB]">
-                      <div className="flex items-center gap-2.5">
+                    <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-[#DCD8CB]">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="p-2 rounded-lg bg-[#FDE7E2] text-[#D8341B] shrink-0">
                           <ShieldAlert className="w-4 h-4" />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="font-mono text-[10px] text-[#6B675C] uppercase tracking-wider">
                             Stage 03
                           </div>
-                          <div className="font-bold text-xs uppercase tracking-tight text-[#0D0D0C]">
+                          <div className="font-bold text-xs uppercase tracking-tight text-[#0D0D0C] truncate">
                             Impact Path
                           </div>
                         </div>
                       </div>
-                      <span className="px-2.5 py-1 rounded-full bg-[#FDE7E2] text-[#D8341B] font-mono text-[10px] font-bold uppercase tracking-wider">
+                      <span className="px-2.5 py-1 rounded-full bg-[#FDE7E2] text-[#D8341B] font-mono text-[10px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0">
                         FAIL RISK
                       </span>
                     </div>
@@ -647,11 +650,11 @@ export default function SystemTopologySection() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('remediation')}
-                    className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer shadow-xs transition-colors"
+                    className="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer shadow-xs transition-colors whitespace-nowrap"
                   >
-                    <Code2 className="w-4 h-4 text-[#0D0D0C]" />
+                    <Code2 className="w-4 h-4 text-[#0D0D0C] shrink-0" />
                     <span>Preview Fix Patch</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-[#0D0D0C]" />
+                    <ArrowRight className="w-3.5 h-3.5 text-[#0D0D0C] shrink-0" />
                   </button>
                 </div>
               </motion.div>
@@ -694,7 +697,7 @@ export default function SystemTopologySection() {
                 <div className="rounded-xl bg-[#FDE7E2]/40 border border-[#D8341B]/30 p-3.5 sm:p-5">
                   <div className="text-[10px] sm:text-[11px] font-bold text-[#D8341B] uppercase tracking-wider mb-2.5 sm:mb-3 flex items-center justify-between gap-2">
                     <span className="truncate">Detected Drift (New Definition)</span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#D8341B] text-white text-[9px] sm:text-[10px] shrink-0">BREAKING</span>
+                    <span className="px-1.5 py-0.5 rounded bg-[#D8341B] text-white text-[9px] sm:text-[10px] whitespace-nowrap shrink-0">BREAKING</span>
                   </div>
                   <pre className="overflow-x-auto text-[#0D0D0C] leading-relaxed font-semibold">
                     <code>{scenario.newCode.join('\n')}</code>
@@ -715,17 +718,17 @@ export default function SystemTopologySection() {
               className="bg-white border border-[#DCD8CB] rounded-xl p-4 sm:p-6 shadow-sm space-y-4 sm:space-y-5"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#DCD8CB] text-xs font-mono">
-                <div className="flex flex-wrap items-center gap-2 text-[#0D0D0C] font-bold">
+                <div className="flex flex-wrap items-center gap-2 text-[#0D0D0C] font-bold min-w-0 flex-1">
                   <Sparkles className="w-4 h-4 text-[#1F5A3A] shrink-0" />
                   <span className="truncate">Suggested Fix: {scenario.patchFile}</span>
-                  <span className="px-2 py-0.5 rounded bg-[#ECE9DF] text-[#524E43] text-[10px] font-normal">
+                  <span className="px-2 py-0.5 rounded bg-[#ECE9DF] text-[#524E43] text-[10px] font-normal whitespace-nowrap shrink-0">
                     branch: unbrekt/fix-{scenario.targetTool}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={handleCopyPatch}
-                  className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-[#FAF9F5] hover:bg-[#ECE9DF] border border-[#DCD8CB] text-[#0D0D0C] text-[11px] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-[#FAF9F5] hover:bg-[#ECE9DF] border border-[#DCD8CB] text-[#0D0D0C] text-[11px] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {copiedPatch ? <Check className="w-3.5 h-3.5 text-[#1F5A3A]" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedPatch ? 'Copied' : 'Copy Patch'}</span>

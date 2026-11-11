@@ -51,11 +51,11 @@ export default function GapSection() {
           <div className="p-8 sm:p-12 bg-[#0D0D0C] text-[#F3F1EA] flex flex-col justify-between relative overflow-hidden group">
             <div className="absolute top-0 right-0 w-64 h-64 bg-[#C8F031]/5 rounded-full blur-3xl pointer-events-none group-hover:bg-[#C8F031]/10 transition-colors duration-500" />
             <div>
-              <div className="flex items-center justify-between mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <span className="font-mono text-xs uppercase tracking-wider text-[#A8A59A] font-semibold">
                   The {siteConfig.name} alert
                 </span>
-                <span className="bg-[#C8F031] text-[#0D0D0C] font-mono text-[10px] font-bold px-2 py-0.5 rounded uppercase shadow-sm">
+                <span className="bg-[#C8F031] text-[#0D0D0C] font-mono text-[10px] font-bold px-2 py-0.5 rounded uppercase shadow-sm whitespace-nowrap shrink-0">
                   CRITICAL · CONFIDENCE 98%
                 </span>
               </div>

@@ -280,11 +280,6 @@ export const Sidebar: FC<SidebarProps> = ({
                     <ShieldCheck className="w-4 h-4 shrink-0 text-[#1F5A3A]" />
                     {!isCollapsed && <span>Super Admin</span>}
                   </div>
-                  {!isCollapsed && (
-                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full font-bold uppercase bg-[#1F5A3A] text-white">
-                      ROOT
-                    </span>
-                  )}
                 </Link>
               </div>
             )}

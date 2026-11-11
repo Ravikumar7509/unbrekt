@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApi } from '../hooks/useApi';
 import { EmptyState } from '../components/EmptyState';
@@ -8,6 +8,7 @@ import { TimeAgo } from '../components/TimeAgo';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Button } from '../../shared/ui/Button';
 import { Input } from '../../shared/ui/Input';
+import { useToast } from '../../shared/ui/useToast';
 import { api } from '../../shared/lib/api';
 import {
   Server,
@@ -75,6 +76,7 @@ export default function DependenciesTab({
   callerRole = 'owner',
   onNavigateToChanges
 }: DependenciesTabProps) {
+  const toast = useToast();
   const canEditDeps = callerRole !== 'viewer';
   const [searchParams, setSearchParams] = useSearchParams();
   const {
@@ -101,12 +103,9 @@ export default function DependenciesTab({
   const [newCanaryTool, setNewCanaryTool] = useState('');
   const [newCanaryArgsJson, setNewCanaryArgsJson] = useState('{}');
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState('');
-  const [baselineAlert, setBaselineAlert] = useState<{ type: 'success' | 'warning'; message: string } | null>(null);
 
   // Per-row scanning state
   const [scanningId, setScanningId] = useState<string | null>(null);
-  const [scanToast, setScanToast] = useState<{ id: string; message: string; isChange?: boolean } | null>(null);
 
   // Opt-in Canary config modal state
   const [editingCanaryDep, setEditingCanaryDep] = useState<DependencyData | null>(null);
@@ -114,7 +113,6 @@ export default function DependenciesTab({
   const [canaryToolDraft, setCanaryToolDraft] = useState('');
   const [canaryArgsDraft, setCanaryArgsDraft] = useState('{}');
   const [savingCanary, setSavingCanary] = useState(false);
-  const [canaryError, setCanaryError] = useState('');
 
   // Upstream MCP OAuth 2.1 + PKCE modal state
   const [oauthModalDep, setOauthModalDep] = useState<DependencyData | null>(null);
@@ -125,28 +123,37 @@ export default function DependenciesTab({
   const [oauthTokenUrlDraft, setOauthTokenUrlDraft] = useState('');
   const [oauthShowManualUrls, setOauthShowManualUrls] = useState(false);
   const [oauthStarting, setOauthStarting] = useState(false);
-  const [oauthModalError, setOauthModalError] = useState('');
   const [disconnectingOAuthId, setDisconnectingOAuthId] = useState<string | null>(null);
 
   // Deletion modal state
   const [deleteTarget, setDeleteTarget] = useState<DependencyData | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Copied URL helper
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const dismissOAuthQueryBanner = () => {
+  useEffect(() => {
+    if (oauthParamError) {
+      toast.error(`OAuth authorization error: ${oauthParamError}`);
+    } else if (oauthParamStatus === 'connected') {
+      toast.success(
+        `OAuth connected successfully${oauthParamDep ? ` for "${oauthParamDep}"` : ''}! Tokens are stored encrypted with automatic refresh.`
+      );
+    } else {
+      return;
+    }
+
     const next = new URLSearchParams(searchParams);
     next.delete('oauth');
     next.delete('oauth_error');
     next.delete('dep');
     setSearchParams(next, { replace: true });
-  };
+  }, [oauthParamStatus, oauthParamError, oauthParamDep, searchParams, setSearchParams, toast]);
 
   const handleCopyUrl = (id: string, url: string) => {
     navigator.clipboard.writeText(url);
     setCopiedId(id);
+    toast.success('Endpoint URL copied.');
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -156,8 +163,6 @@ export default function DependenciesTab({
 
     try {
       setSubmitting(true);
-      setSubmitError('');
-      setBaselineAlert(null);
 
       const effectiveAuthType = depType !== 'mcp' && newAuthType === 'oauth2' ? 'none' : newAuthType;
 
@@ -196,25 +201,22 @@ export default function DependenciesTab({
       });
 
       if (res.firstScan === 'oauth_pending') {
-        setBaselineAlert({
-          type: 'success',
-          message: `"${res.name}" registered with MCP OAuth 2.1 + PKCE. Click "Connect OAuth" on the server row below to authorize access and run the baseline scan.`
-        });
+        toast.info(
+          `"${res.name}" saved with OAuth login. Click "Connect OAuth" on the server row to authorize and run the baseline scan.`
+        );
       } else if (res.firstScan === 'error') {
-        setBaselineAlert({
-          type: 'warning',
-          message: `Server registered, but initial snapshot failed: ${res.error || 'Connection timeout'}`
-        });
+        toast.warning(`Server registered, but initial snapshot failed: ${res.error || 'Connection timeout'}`);
       } else if (res.changeEventId || (res.changesCount ?? 0) > 0) {
-        setBaselineAlert({
-          type: 'warning',
-          message: `Baseline snapshot created, and ${res.changesCount || 1} Day-1 security warning(s) flagged! Review Changes & Drift immediately.`
-        });
+        toast.warning(
+          `Baseline snapshot created with ${res.changesCount || 1} Day-1 security warning(s) flagged.`,
+          {
+            action: onNavigateToChanges
+              ? { label: 'Open Changes & Drift', onClick: onNavigateToChanges }
+              : undefined
+          }
+        );
       } else {
-        setBaselineAlert({
-          type: 'success',
-          message: `Server added, baseline snapshot created, and initial security checks passed.`
-        });
+        toast.success('Server added, baseline snapshot created, and initial security checks passed.');
       }
 
       setDepName('');
@@ -229,7 +231,7 @@ export default function DependenciesTab({
       setModalOpen(false);
       reload();
     } catch (err: any) {
-      setSubmitError(err.message || 'Failed to register MCP server.');
+      toast.error(err?.message || 'Failed to register MCP server.');
     } finally {
       setSubmitting(false);
     }
@@ -245,7 +247,6 @@ export default function DependenciesTab({
     setOauthShowManualUrls(
       Boolean(dep.oauthConfig?.authorizationEndpoint || dep.oauthConfig?.tokenEndpoint)
     );
-    setOauthModalError('');
   };
 
   const handleStartMcpOAuth = async (e: React.FormEvent) => {
@@ -253,7 +254,6 @@ export default function DependenciesTab({
     if (!oauthModalDep) return;
     try {
       setOauthStarting(true);
-      setOauthModalError('');
       const res = await api<{ authorizationUrl: string }>(
         `/projects/${projectId}/dependencies/${oauthModalDep._id}/oauth/start`,
         {
@@ -272,12 +272,12 @@ export default function DependenciesTab({
         }
       );
       if (!res?.authorizationUrl) {
-        setOauthModalError('Server did not return an OAuth authorization URL.');
+        toast.error('Server did not return an OAuth authorization URL.');
         return;
       }
       window.location.assign(res.authorizationUrl);
     } catch (err: any) {
-      setOauthModalError(err?.message || 'Failed to start MCP OAuth 2.1 + PKCE flow.');
+      toast.error(err?.message || 'Failed to start OAuth login flow.');
     } finally {
       setOauthStarting(false);
     }
@@ -290,12 +290,10 @@ export default function DependenciesTab({
         method: 'POST',
         body: {}
       });
+      toast.success(`Disconnected OAuth credentials for "${dep.name}".`);
       await reload();
     } catch (err: any) {
-      setScanToast({
-        id: dep._id,
-        message: err?.message || 'Failed to disconnect OAuth credentials.'
-      });
+      toast.error(err?.message || 'Failed to disconnect OAuth credentials.');
     } finally {
       setDisconnectingOAuthId(null);
     }
@@ -306,7 +304,6 @@ export default function DependenciesTab({
     setCanaryEnabledDraft(Boolean(dep.canaryEnabled));
     setCanaryToolDraft(dep.canaryTool || '');
     setCanaryArgsDraft(dep.canaryArgsJson || '{}');
-    setCanaryError('');
   };
 
   const handleSaveCanary = async (e: React.FormEvent) => {
@@ -314,7 +311,6 @@ export default function DependenciesTab({
     if (!editingCanaryDep) return;
     try {
       setSavingCanary(true);
-      setCanaryError('');
       await api(`/projects/${projectId}/dependencies/${editingCanaryDep._id}`, {
         method: 'PATCH',
         body: {
@@ -323,10 +319,11 @@ export default function DependenciesTab({
           canaryArgsJson: canaryArgsDraft.trim() || '{}'
         }
       });
+      toast.success(`Canary probe settings saved for "${editingCanaryDep.name}".`);
       setEditingCanaryDep(null);
       reload();
     } catch (err: any) {
-      setCanaryError(err?.message || 'Failed to update read-only canary settings.');
+      toast.error(err?.message || 'Failed to update read-only canary settings.');
     } finally {
       setSavingCanary(false);
     }
@@ -335,7 +332,6 @@ export default function DependenciesTab({
   const handleScanNow = async (dep: DependencyData) => {
     try {
       setScanningId(dep._id);
-      setScanToast(null);
 
       const result = await api<{
         status: 'unchanged' | 'changed' | 'error';
@@ -347,35 +343,24 @@ export default function DependenciesTab({
       });
 
       if (result.skippedStdio) {
-        setScanToast({
-          id: dep._id,
-          message:
-            'Local stdio subprocesses run exclusively on your machine via CLI: unbrekt scan --stdio "<cmd>" --push --api-key ubk_...'
-        });
+        toast.info(
+          'Local stdio subprocesses run on your machine via CLI: unbrekt scan --stdio "<cmd>" --push --api-key ubk_...'
+        );
       } else if (result.status === 'changed') {
-        setScanToast({
-          id: dep._id,
-          message: `Drift detected! ${result.changesCount || 'New'} changes found.`,
-          isChange: true
+        toast.warning(`Drift detected on ${dep.name}! ${result.changesCount || 'New'} change(s) found.`, {
+          action: onNavigateToChanges
+            ? { label: 'View Changes', onClick: onNavigateToChanges }
+            : undefined
         });
       } else if (result.status === 'unchanged') {
-        setScanToast({
-          id: dep._id,
-          message: 'Upstream schema is in sync. No changes detected.'
-        });
+        toast.success(`${dep.name}: upstream schema is in sync. No changes detected.`);
       } else {
-        setScanToast({
-          id: dep._id,
-          message: `Scan failed: ${result.error || 'Connection error'}`
-        });
+        toast.error(`Scan failed on ${dep.name}: ${result.error || 'Connection error'}`);
       }
 
       reload();
     } catch (err: any) {
-      setScanToast({
-        id: dep._id,
-        message: err.message || 'Failed to scan MCP server.'
-      });
+      toast.error(err?.message || 'Failed to scan MCP server.');
     } finally {
       setScanningId(null);
     }
@@ -384,15 +369,16 @@ export default function DependenciesTab({
   const handleDeleteDependency = async () => {
     if (!deleteTarget) return;
     try {
-      setDeleteError(null);
       setDeleting(true);
+      const targetName = deleteTarget.name;
       await api(`/projects/${projectId}/dependencies/${deleteTarget._id}`, {
         method: 'DELETE'
       });
       setDeleteTarget(null);
+      toast.success(`Removed "${targetName}".`);
       reload();
     } catch (err: any) {
-      setDeleteError(err?.message || 'Failed to remove dependency.');
+      toast.error(err?.message || 'Failed to remove dependency.');
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
@@ -401,91 +387,11 @@ export default function DependenciesTab({
 
   return (
     <div className="space-y-6">
-      {(oauthParamStatus === 'connected' || oauthParamError) && (
-        <div
-          className={`p-4 rounded-xl border flex items-center justify-between gap-3 text-xs font-mono ${
-            oauthParamError
-              ? 'bg-[#FDE7E2] border-[#D8341B]/30 text-[#D8341B]'
-              : 'bg-[#E3EFE7] border-[#1F5A3A]/30 text-[#1F5A3A]'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {oauthParamError ? (
-              <AlertCircle className="w-4 h-4 shrink-0" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            )}
-            <span className="font-semibold">
-              {oauthParamError
-                ? `MCP OAuth 2.1 authorization error: ${oauthParamError}`
-                : `MCP OAuth 2.1 connected successfully${
-                    oauthParamDep ? ` for "${oauthParamDep}"` : ''
-                  }! Encrypted tokens stored with automatic refresh.`}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={dismissOAuthQueryBanner}
-            className="p-0.5 hover:opacity-75 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {deleteError && (
-        <div className="p-3.5 rounded-xl border border-[#D8341B]/30 bg-[#FDE7E2] text-[#D8341B] text-xs font-mono flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{deleteError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDeleteError(null)}
-            className="p-0.5 hover:opacity-75 cursor-pointer"
-            aria-label="Dismiss error"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-      {/* Top Banner Alert (e.g. from baseline creation) */}
-      {baselineAlert && (
-        <div
-          className={`p-4 rounded-xl border flex items-start justify-between gap-3 text-xs ${
-            baselineAlert.type === 'success'
-              ? 'bg-[#E3EFE7] border-[#1F5A3A]/30 text-[#1F5A3A]'
-              : 'bg-[#FFF8E1] border-[#A66E00]/30 text-[#A66E00]'
-          }`}
-        >
-          <div className="flex items-center gap-2 flex-wrap">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span className="font-semibold">{baselineAlert.message}</span>
-            {baselineAlert.type === 'warning' && onNavigateToChanges && (
-              <button
-                type="button"
-                onClick={onNavigateToChanges}
-                className="underline font-bold ml-1 cursor-pointer"
-              >
-                Open Changes &amp; Drift →
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setBaselineAlert(null)}
-            className="p-1 hover:opacity-75"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
-            MCP Servers & Dependencies
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
+            MCP Servers &amp; Dependencies
           </h2>
           <p className="text-xs text-[#6B675C] font-mono mt-0.5">
             Monitored HTTP/SSE servers, OpenAI/OpenAPI contracts, and local CLI <code className="text-[#0D0D0C]">stdio</code> pushes.
@@ -495,11 +401,8 @@ export default function DependenciesTab({
         {canEditDeps && (
           <Button
             variant="primary"
-            onClick={() => {
-              setSubmitError('');
-              setModalOpen(true);
-            }}
-            className="font-mono text-xs uppercase tracking-wider py-2 px-3.5 self-start sm:self-auto shrink-0"
+            onClick={() => setModalOpen(true)}
+            className="font-mono text-xs uppercase tracking-wider py-2 px-3.5 self-start sm:self-auto whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4 mr-1.5" />
             <span>Add MCP Server</span>
@@ -535,117 +438,119 @@ export default function DependenciesTab({
                 key={dep._id}
                 className="p-4 sm:p-5 hover:bg-[#F3F1EA]/30 transition-colors space-y-2.5"
               >
-                {/* Top Line: Server Name, Type Badge, Status Badge & Actions */}
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    {isStdio ? (
-                      <Terminal className="w-4 h-4 text-[#0D0D0C] shrink-0" />
-                    ) : (
-                      <Server className="w-4 h-4 text-[#1F5A3A] shrink-0" />
-                    )}
-                    <span className="font-bold text-sm text-[#0D0D0C] font-mono tracking-tight" title={dep.name}>
-                      {dep.name}
-                    </span>
-                    <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-[#ECE9DF] text-[#6B675C] shrink-0">
-                      {dep.type || 'mcp'}
-                    </span>
-
-                    {isStdio && (
-                      <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] shrink-0">
-                        STDIO · CLI PUSH
+                {/* Top Line: 1-line Server Name + Status Badges & 1-Row Action Buttons */}
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isStdio ? (
+                        <Terminal className="w-4 h-4 text-[#0D0D0C] shrink-0" />
+                      ) : (
+                        <Server className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+                      )}
+                      <span className="font-bold text-sm text-[#0D0D0C] font-mono tracking-tight truncate min-w-0" title={dep.name}>
+                        {dep.name}
                       </span>
-                    )}
-
-                    {/* Status Badge (Directly alongside server name) */}
-                    {hasError ? (
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#FDE7E2] text-[#D8341B] border border-[#D8341B]/30 shrink-0">
-                        <AlertCircle className="w-3 h-3" />
-                        <span>Error</span>
+                      <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-[#ECE9DF] text-[#6B675C] whitespace-nowrap shrink-0">
+                        {dep.type || 'mcp'}
                       </span>
-                    ) : dep.lastScanStatus === 'first_snapshot' ? (
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#E8F4FD] text-[#0A66C2] border border-[#0A66C2]/30 shrink-0">
-                        <span>Baseline</span>
-                      </span>
-                    ) : dep.lastScanStatus === 'changed' ? (
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#FFF0E6] text-[#DD5C1B] border border-[#DD5C1B]/30 shrink-0">
-                        <span>Drift Detected</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/30 shrink-0">
-                        <CheckCircle2 className="w-3 h-3" />
-                        <span>Healthy</span>
-                      </span>
-                    )}
-
-                    {showOAuthBadge && (
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider border shrink-0 ${
-                          dep.oauthStatus === 'connected'
-                            ? 'bg-[#E3EFE7] text-[#1F5A3A] border-[#1F5A3A]/30'
-                            : dep.oauthStatus === 'error'
-                            ? 'bg-[#FDE7E2] text-[#D8341B] border-[#D8341B]/30'
-                            : dep.oauthStatus === 'expired'
-                            ? 'bg-[#FFF8E1] text-[#A66E00] border-[#A66E00]/30'
-                            : 'bg-[#ECE9DF] text-[#6B675C] border-[#DCD8CB]'
-                        }`}
-                        title={dep.oauthLastError || 'MCP OAuth 2.1 + PKCE status'}
-                      >
-                        <KeyRound className="w-3 h-3" />
-                        <span>
-                          {dep.oauthStatus === 'connected'
-                            ? 'OAuth 2.1 Connected'
-                            : dep.oauthStatus === 'expired'
-                            ? 'OAuth Expired'
-                            : dep.oauthStatus === 'error'
-                            ? 'OAuth Error'
-                            : 'OAuth Pending'}
+                      {isStdio && (
+                        <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] whitespace-nowrap shrink-0">
+                          STDIO · CLI PUSH
                         </span>
-                      </span>
-                    )}
+                      )}
+                    </div>
 
-                    {(dep.canaryEnabled || dep.lastCanaryStatus) && (
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider border shrink-0 ${
-                          dep.lastCanaryStatus === 'blocked_security' || dep.lastCanaryStatus === 'failed'
-                            ? 'bg-[#FDE7E2] text-[#D8341B] border-[#D8341B]/30'
-                            : dep.lastCanaryStatus === 'passed'
-                            ? 'bg-[#E3EFE7] text-[#1F5A3A] border-[#1F5A3A]/30'
-                            : 'bg-[#F3F1EA] text-[#0D0D0C] border-[#DCD8CB]'
-                        }`}
-                        title={dep.lastCanaryError || (dep.lastCanaryTool ? `Canary tool: ${dep.lastCanaryTool}` : 'Read-only canary enabled')}
-                      >
-                        <Activity className="w-3 h-3" />
-                        <span>
-                          {dep.lastCanaryStatus === 'passed'
-                            ? `Canary Passed${typeof dep.lastCanaryLatencyMs === 'number' ? ` · ${dep.lastCanaryLatencyMs}ms` : ''}`
-                            : dep.lastCanaryStatus === 'blocked_security'
-                            ? 'Canary Guard Blocked'
-                            : dep.lastCanaryStatus === 'failed'
-                            ? 'Canary Failed'
-                            : 'Canary Opt-In'}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {hasError ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#FDE7E2] text-[#D8341B] border border-[#D8341B]/30 whitespace-nowrap shrink-0">
+                          <AlertCircle className="w-3 h-3" />
+                          <span>Error</span>
                         </span>
-                      </span>
-                    )}
+                      ) : dep.lastScanStatus === 'first_snapshot' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#E8F4FD] text-[#0A66C2] border border-[#0A66C2]/30 whitespace-nowrap shrink-0">
+                          <span>Baseline</span>
+                        </span>
+                      ) : dep.lastScanStatus === 'changed' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#FFF0E6] text-[#DD5C1B] border border-[#DD5C1B]/30 whitespace-nowrap shrink-0">
+                          <span>Drift Detected</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/30 whitespace-nowrap shrink-0">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Healthy</span>
+                        </span>
+                      )}
+
+                      {showOAuthBadge && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider border whitespace-nowrap shrink-0 ${
+                            dep.oauthStatus === 'connected'
+                              ? 'bg-[#E3EFE7] text-[#1F5A3A] border-[#1F5A3A]/30'
+                              : dep.oauthStatus === 'error'
+                              ? 'bg-[#FDE7E2] text-[#D8341B] border-[#D8341B]/30'
+                              : dep.oauthStatus === 'expired'
+                              ? 'bg-[#FFF8E1] text-[#A66E00] border-[#A66E00]/30'
+                              : 'bg-[#ECE9DF] text-[#6B675C] border-[#DCD8CB]'
+                          }`}
+                          title={dep.oauthLastError || 'OAuth connection status'}
+                        >
+                          <KeyRound className="w-3 h-3" />
+                          <span>
+                            {dep.oauthStatus === 'connected'
+                              ? 'OAuth Connected'
+                              : dep.oauthStatus === 'expired'
+                              ? 'OAuth Expired'
+                              : dep.oauthStatus === 'error'
+                              ? 'OAuth Error'
+                              : 'OAuth Pending'}
+                          </span>
+                        </span>
+                      )}
+
+                      {(dep.canaryEnabled || dep.lastCanaryStatus) && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider border whitespace-nowrap shrink-0 ${
+                            dep.lastCanaryStatus === 'blocked_security' || dep.lastCanaryStatus === 'failed'
+                              ? 'bg-[#FDE7E2] text-[#D8341B] border-[#D8341B]/30'
+                              : dep.lastCanaryStatus === 'passed'
+                              ? 'bg-[#E3EFE7] text-[#1F5A3A] border-[#1F5A3A]/30'
+                              : 'bg-[#F3F1EA] text-[#0D0D0C] border-[#DCD8CB]'
+                          }`}
+                          title={dep.lastCanaryError || (dep.lastCanaryTool ? `Canary tool: ${dep.lastCanaryTool}` : 'Read-only canary enabled')}
+                        >
+                          <Activity className="w-3 h-3" />
+                          <span>
+                            {dep.lastCanaryStatus === 'passed'
+                              ? `Canary Passed${typeof dep.lastCanaryLatencyMs === 'number' ? ` · ${dep.lastCanaryLatencyMs}ms` : ''}`
+                              : dep.lastCanaryStatus === 'blocked_security'
+                              ? 'Canary Guard Blocked'
+                              : dep.lastCanaryStatus === 'failed'
+                              ? 'Canary Failed'
+                              : 'Canary Enabled'}
+                          </span>
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  {/* Actions (OAuth, Canary, Scan & Delete) aligned neatly to the right */}
+                  {/* Single-Row Aligned Action Controls */}
                   {canEditDeps && (
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0">
                       {isOAuthEligible && (
-                        <div className="flex items-center gap-1">
+                        <>
                           <button
                             type="button"
                             onClick={() => openOAuthModal(dep)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-xs font-mono font-semibold transition-colors cursor-pointer shrink-0 ${
+                            className={`inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                               dep.oauthStatus === 'connected'
                                 ? 'border-[#1F5A3A]/40 bg-[#E3EFE7]/60 text-[#1F5A3A] hover:bg-[#E3EFE7]'
                                 : dep.authType === 'oauth2'
                                 ? 'border-[#0D0D0C] bg-[#C8F031] text-[#0D0D0C] hover:opacity-90'
                                 : 'border-[#DCD8CB] bg-white text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
                             }`}
-                            title="Authorize via MCP OAuth 2.1 + PKCE"
+                            title="Connect via OAuth"
                           >
-                            <KeyRound className="w-3 h-3" />
+                            <KeyRound className="w-3 h-3 shrink-0" />
                             <span>
                               {dep.oauthStatus === 'connected' ? 'Reconnect OAuth' : 'Connect OAuth'}
                             </span>
@@ -656,27 +561,27 @@ export default function DependenciesTab({
                               type="button"
                               disabled={disconnectingOAuthId === dep._id}
                               onClick={() => handleDisconnectOAuth(dep)}
-                              className="p-1.5 text-[#9A978B] hover:text-[#D8341B] rounded hover:bg-[#FDE7E2]/60 transition-colors shrink-0 cursor-pointer"
-                              title="Disconnect MCP OAuth tokens"
+                              className="inline-flex items-center justify-center h-8 w-8 border border-[#DCD8CB] text-[#9A978B] hover:text-[#D8341B] rounded-lg hover:bg-[#FDE7E2]/60 transition-colors shrink-0 cursor-pointer"
+                              title="Disconnect OAuth"
                             >
                               <Unlink className="w-3.5 h-3.5" />
                             </button>
                           )}
-                        </div>
+                        </>
                       )}
 
                       {isCanaryEligible && (
                         <button
                           type="button"
                           onClick={() => openCanaryModal(dep)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-xs font-mono font-semibold transition-colors cursor-pointer shrink-0 ${
+                          className={`inline-flex items-center justify-center gap-1 h-8 px-2.5 rounded-lg border text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                             dep.canaryEnabled
                               ? 'border-[#1F5A3A]/40 bg-[#E3EFE7]/60 text-[#1F5A3A] hover:bg-[#E3EFE7]'
                               : 'border-[#DCD8CB] bg-white text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
                           }`}
                           title="Configure Opt-In Read-Only Canary Probe"
                         >
-                          <Activity className="w-3 h-3" />
+                          <Activity className="w-3 h-3 shrink-0" />
                           <span>Canary</span>
                         </button>
                       )}
@@ -686,7 +591,7 @@ export default function DependenciesTab({
                         disabled={isScanning}
                         loading={isScanning}
                         onClick={() => handleScanNow(dep)}
-                        className="text-xs py-1 px-2.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap shadow-2xs font-mono font-semibold"
+                        className="h-8 text-xs px-2.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap shadow-2xs font-mono font-semibold shrink-0"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isScanning ? 'animate-spin' : ''}`} />
                         <span>{isStdio ? 'CLI Info' : 'Scan'}</span>
@@ -695,10 +600,10 @@ export default function DependenciesTab({
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(dep)}
-                        className="p-1.5 text-[#9A978B] hover:text-[#D8341B] rounded hover:bg-[#FDE7E2]/60 transition-colors shrink-0 cursor-pointer"
+                        className="inline-flex items-center justify-center h-8 w-8 border border-[#DCD8CB] text-[#9A978B] hover:text-[#D8341B] rounded-lg hover:bg-[#FDE7E2]/60 transition-colors shrink-0 cursor-pointer"
                         title="Remove dependency"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   )}
@@ -706,8 +611,8 @@ export default function DependenciesTab({
 
                 {/* Sub Line: Full Endpoint URL & Last Scan Timestamp */}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B675C] font-mono">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="truncate max-w-[320px] sm:max-w-[500px]" title={dep.url}>
+                  <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+                    <span className="truncate max-w-[260px] sm:max-w-[460px]" title={dep.url}>
                       {dep.url}
                     </span>
                     <button
@@ -726,49 +631,33 @@ export default function DependenciesTab({
 
                   <span className="text-[#DCD8CB] hidden sm:inline">·</span>
 
-                  <span className="text-[11px] text-[#9A978B] flex items-center gap-1">
+                  <span className="text-[11px] text-[#9A978B] flex items-center gap-1 whitespace-nowrap">
                     <span>Scanned:</span>
                     <TimeAgo date={dep.lastScannedAt || dep.createdAt} />
                   </span>
                 </div>
 
-                {/* Error Banner Callout (Full width on single line, clearly readable) */}
+                {/* Persisted Health Diagnostics */}
                 {hasError && dep.lastError && (
-                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[#FDE7E2]/60 border border-[#D8341B]/20 text-[#D8341B] text-xs font-mono">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span className="font-semibold leading-normal">{dep.lastError}</span>
+                  <div className="flex items-start gap-2 p-2.5 rounded-lg bg-[#FDE7E2]/60 border border-[#D8341B]/20 text-[#D8341B] text-xs font-mono">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span className="font-semibold leading-normal break-words min-w-0">{dep.lastError}</span>
                   </div>
                 )}
 
                 {dep.oauthLastError && (dep.oauthStatus === 'error' || dep.oauthStatus === 'expired') && (
-                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[#FFF8E1] border border-[#A66E00]/25 text-[#7A5200] text-xs font-mono">
-                    <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                    <span className="leading-normal">OAuth 2.1: {dep.oauthLastError}</span>
+                  <div className="flex items-start gap-2 p-2.5 rounded-lg bg-[#FFF8E1] border border-[#A66E00]/25 text-[#7A5200] text-xs font-mono">
+                    <KeyRound className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span className="leading-normal break-words min-w-0">OAuth 2.1: {dep.oauthLastError}</span>
                   </div>
                 )}
 
                 {dep.lastCanaryError && (
-                  <div className="flex items-center gap-2 p-2.5 rounded-lg bg-[#FFF8E1] border border-[#A66E00]/25 text-[#7A5200] text-xs font-mono">
-                    <Activity className="w-3.5 h-3.5 shrink-0" />
-                    <span className="leading-normal">
+                  <div className="flex items-start gap-2 p-2.5 rounded-lg bg-[#FFF8E1] border border-[#A66E00]/25 text-[#7A5200] text-xs font-mono">
+                    <Activity className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span className="leading-normal break-words min-w-0">
                       Canary ({dep.lastCanaryTool || dep.canaryTool || 'auto'}): {dep.lastCanaryError}
                     </span>
-                  </div>
-                )}
-
-                {/* Inline Toast Notification for this row */}
-                {scanToast?.id === dep._id && (
-                  <div className="text-[11px] font-mono flex items-center gap-1.5 text-[#0D0D0C] bg-[#F3F1EA] p-2 rounded-lg">
-                    <span>{scanToast.message}</span>
-                    {scanToast.isChange && onNavigateToChanges && (
-                      <button
-                        type="button"
-                        onClick={onNavigateToChanges}
-                        className="text-[#1F5A3A] font-bold underline cursor-pointer ml-auto"
-                      >
-                        View Changes
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
@@ -780,29 +669,22 @@ export default function DependenciesTab({
       {/* Add Dependency Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0D0D0C]/40 backdrop-blur-xs">
-          <div className="bg-white border border-[#DCD8CB] rounded-xl max-w-lg w-full p-6 sm:p-7 shadow-xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Server className="w-5 h-5 text-[#1F5A3A]" />
-                <h3 className="text-base font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
+          <div className="bg-white border border-[#DCD8CB] rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 shadow-xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Server className="w-5 h-5 text-[#1F5A3A] shrink-0" />
+                <h3 className="text-base font-bold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
                   Register MCP Server
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-[#6B675C] hover:text-[#0D0D0C] rounded"
+                className="p-1 text-[#6B675C] hover:text-[#0D0D0C] rounded shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            {submitError && (
-              <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 flex items-start gap-2 text-xs text-[#D8341B]">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{submitError}</span>
-              </div>
-            )}
 
             <form onSubmit={handleAddDependency} className="space-y-4">
               <div className="space-y-1.5">
@@ -935,7 +817,7 @@ export default function DependenciesTab({
                           : 'bg-white text-[#6B675C] border-[#DCD8CB]'
                       }`}
                     >
-                      MCP OAuth 2.1
+                      OAuth 2.1
                     </button>
                   )}
                 </div>
@@ -951,7 +833,7 @@ export default function DependenciesTab({
                     />
                     <p className="text-[11px] text-[#6B675C] font-mono flex items-center gap-1">
                       <Lock className="w-3 h-3 text-[#1F5A3A]" />
-                      <span>Encrypted at rest with AES-256-GCM.</span>
+                      <span>Stored securely encrypted.</span>
                     </p>
                   </div>
                 )}
@@ -959,12 +841,12 @@ export default function DependenciesTab({
                 {newAuthType === 'oauth2' && depType === 'mcp' && (
                   <div className="p-3 rounded-xl border border-[#DCD8CB] bg-[#FAF9F5] space-y-2.5">
                     <p className="text-[11px] font-mono text-[#6B675C] leading-relaxed">
-                      Supports RFC 9728 / RFC 8414 discovery + PKCE <code className="text-[#0D0D0C]">S256</code> + automatic token refresh. After saving, click <strong>Connect OAuth</strong> on the dependency row.
+                      Automatically discovers your MCP server&apos;s OAuth login and refreshes access tokens before they expire. After saving, click <strong>Connect OAuth</strong> on the dependency row.
                     </p>
                     <Input
-                      label="OAuth Client ID (Optional if RFC 7591 enabled)"
+                      label="OAuth Client ID (Optional)"
                       type="text"
-                      placeholder="Leave blank for Dynamic Client Registration"
+                      placeholder="Leave blank if auto-registration is enabled"
                       value={newOAuthClientId}
                       onChange={(e) => setNewOAuthClientId(e.target.value)}
                     />
@@ -1063,18 +945,18 @@ export default function DependenciesTab({
       {/* Opt-In Read-Only Canary Config Modal */}
       {editingCanaryDep && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0D0D0C]/40 backdrop-blur-xs">
-          <div className="bg-white border border-[#DCD8CB] rounded-xl max-w-lg w-full p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-              <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-[#1F5A3A]" />
-                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-[#0D0D0C]">
+          <div className="bg-white border border-[#DCD8CB] rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Activity className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-[#0D0D0C] truncate">
                   Read-Only Canary Config · {editingCanaryDep.name}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingCanaryDep(null)}
-                className="p-1 text-[#6B675C] hover:text-[#0D0D0C] rounded"
+                className="p-1 text-[#6B675C] hover:text-[#0D0D0C] rounded shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1086,12 +968,6 @@ export default function DependenciesTab({
                 Zero blind execution: Unbrekt verifies tool safety with <code className="font-bold">analyzeToolSecurity</code>, rejects mutating/destructive names or missing <code className="font-bold">readOnlyHint</code>, and halts before sending any <code className="font-bold">tools/call</code> request.
               </span>
             </div>
-
-            {canaryError && (
-              <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 text-xs font-mono text-[#D8341B]">
-                {canaryError}
-              </div>
-            )}
 
             <form onSubmit={handleSaveCanary} className="space-y-4">
               <label className="flex items-center gap-2.5 p-3 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] cursor-pointer">
@@ -1158,46 +1034,40 @@ export default function DependenciesTab({
       {/* Upstream MCP OAuth 2.1 + PKCE Connect Modal */}
       {oauthModalDep && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0D0D0C]/40 backdrop-blur-xs">
-          <div className="bg-white border border-[#DCD8CB] rounded-xl max-w-lg w-full p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-              <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-[#1F5A3A]" />
-                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-[#0D0D0C]">
-                  Connect MCP OAuth 2.1 · {oauthModalDep.name}
+          <div className="bg-white border border-[#DCD8CB] rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <KeyRound className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+                <h3 className="text-sm font-bold font-mono uppercase tracking-wider text-[#0D0D0C] truncate">
+                  Connect OAuth · {oauthModalDep.name}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setOauthModalDep(null)}
-                className="p-1 text-[#6B675C] hover:text-[#0D0D0C] rounded cursor-pointer"
+                className="p-1 text-[#6B675C] hover:text-[#0D0D0C] rounded cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-3 rounded-lg bg-[#FAF9F5] border border-[#DCD8CB] text-[11px] font-mono text-[#6B675C] leading-relaxed">
-              Unbrekt discovers <code className="text-[#0D0D0C]">/.well-known/oauth-protected-resource</code> and <code className="text-[#0D0D0C]">oauth-authorization-server</code> metadata, creates an ephemeral PKCE <code className="text-[#0D0D0C]">S256</code> challenge, and stores tokens encrypted with AES-256-GCM.
+              Unbrekt automatically detects the server&apos;s OAuth endpoints, verifies consent securely, and stores encrypted tokens with automatic refresh.
             </div>
-
-            {oauthModalError && (
-              <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 text-xs font-mono text-[#D8341B]">
-                {oauthModalError}
-              </div>
-            )}
 
             <form onSubmit={handleStartMcpOAuth} className="space-y-3.5">
               <Input
-                label="OAuth Client ID (Optional if RFC 7591 Dynamic Registration)"
+                label="OAuth Client ID (Optional)"
                 type="text"
-                placeholder="Leave blank if server supports Dynamic Client Registration"
+                placeholder="Leave blank if server supports auto-registration"
                 value={oauthClientIdDraft}
                 onChange={(e) => setOauthClientIdDraft(e.target.value)}
               />
 
               <Input
-                label="OAuth Client Secret (Optional · Leave blank for Public PKCE)"
+                label="OAuth Client Secret (Optional)"
                 type="password"
-                placeholder={oauthModalDep.oauthConfig?.hasClientSecret ? '•••• (keep saved)' : 'Optional confidential client secret'}
+                placeholder={oauthModalDep.oauthConfig?.hasClientSecret ? '•••• (keep saved)' : 'Optional client secret'}
                 value={oauthClientSecretDraft}
                 onChange={(e) => setOauthClientSecretDraft(e.target.value)}
               />

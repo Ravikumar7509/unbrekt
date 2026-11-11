@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { triggerSync, useApi } from './hooks/useApi';
 import { api } from '../shared/lib/api';
 import { Button } from '../shared/ui/Button';
+import { useToast } from '../shared/ui/useToast';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { UpgradeModal } from './components/UpgradeModal';
 import { siteConfig } from '../config/site';
@@ -12,8 +13,6 @@ import {
   Sparkles,
   Layers,
   AlertTriangle,
-  AlertCircle,
-  Check,
   CreditCard,
   KeyRound,
   ShieldCheck,
@@ -24,7 +23,8 @@ import {
   Terminal,
   Plus,
   Trash2,
-  RefreshCw
+  RefreshCw,
+  LogOut
 } from 'lucide-react';
 
 interface CliApiKeyItem {
@@ -60,6 +60,8 @@ function formatScanInterval(minutes?: number): string {
 
 export default function SettingsPage() {
   const { user, logout, updateProfile, applySession, refreshUser } = useAuth();
+  const navigate = useNavigate();
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: planData, reload: reloadPlan } = useApi<PlanResponse>('/plan');
 
@@ -68,33 +70,14 @@ export default function SettingsPage() {
   const nameInput = nameDraft ?? (user?.name || '');
   const setNameInput = (val: string) => setNameDraft(val);
   const [savingName, setSavingName] = useState(false);
-  const [nameSuccess, setNameSuccess] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
-
-  const [billingNotice, setBillingNotice] = useState<{
-    type: 'success' | 'warning' | 'error';
-    message: string;
-  } | null>(() => {
-    if (searchParams.get('payment_cancelled') === '1') {
-      return {
-        type: 'warning',
-        message: 'Stripe checkout was cancelled before payment completed. No charges were made.'
-      };
-    }
-    if (searchParams.get('stripe_session_id') && searchParams.get('order_id')) {
-      return { type: 'warning', message: 'Verifying Stripe payment session...' };
-    }
-    return null;
-  });
 
   // Password & Session Security state
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -110,14 +93,11 @@ export default function SettingsPage() {
   const [twoFactorDisablePassword, setTwoFactorDisablePassword] = useState('');
   const [twoFactorDisableCode, setTwoFactorDisableCode] = useState('');
   const [twoFactorLoading, setTwoFactorLoading] = useState(false);
-  const [twoFactorError, setTwoFactorError] = useState<string | null>(null);
-  const [twoFactorSuccess, setTwoFactorSuccess] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<'manual' | 'backup' | 'cli_token' | 'cli_cmd' | null>(null);
 
   // Scoped CLI API Keys state
   const [apiKeys, setApiKeys] = useState<CliApiKeyItem[]>([]);
   const [apiKeysLoading, setApiKeysLoading] = useState(true);
-  const [apiKeysError, setApiKeysError] = useState<string | null>(null);
   const [newKeyName, setNewKeyName] = useState('');
   const [newKeyExpiryDays, setNewKeyExpiryDays] = useState<string>('90');
   const [creatingKey, setCreatingKey] = useState(false);
@@ -142,11 +122,10 @@ export default function SettingsPage() {
   const loadApiKeys = async () => {
     try {
       setApiKeysLoading(true);
-      setApiKeysError(null);
       const res = await api<{ keys: CliApiKeyItem[] }>('/auth/api-keys');
       setApiKeys(res.keys || []);
     } catch (err: any) {
-      setApiKeysError(err?.message || 'Failed to load CLI API keys.');
+      toast.error(err?.message || 'Failed to load CLI API keys.');
     } finally {
       setApiKeysLoading(false);
     }
@@ -159,7 +138,7 @@ export default function SettingsPage() {
         if (active) setApiKeys(res.keys || []);
       })
       .catch((err: any) => {
-        if (active) setApiKeysError(err?.message || 'Failed to load CLI API keys.');
+        if (active) toast.error(err?.message || 'Failed to load CLI API keys.');
       })
       .finally(() => {
         if (active) setApiKeysLoading(false);
@@ -167,7 +146,7 @@ export default function SettingsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [toast]);
 
   // Verify Stripe Checkout return session automatically
   useEffect(() => {
@@ -176,6 +155,7 @@ export default function SettingsPage() {
     const paymentCancelled = searchParams.get('payment_cancelled');
 
     if (paymentCancelled === '1') {
+      toast.warning('Stripe checkout was cancelled before payment completed. No charges were made.');
       setSearchParams({}, { replace: true });
       return;
     }
@@ -183,6 +163,7 @@ export default function SettingsPage() {
     if (!stripeSessionId || !orderId) return;
 
     let cancelled = false;
+    toast.info('Verifying Stripe payment session...');
 
     api<{
       success: boolean;
@@ -207,17 +188,11 @@ export default function SettingsPage() {
         }
         reloadPlan();
         triggerSync();
-        setBillingNotice({
-          type: 'success',
-          message: res.message || 'Payment verified and subscription tier upgraded!'
-        });
+        toast.success(res.message || 'Payment verified and subscription tier upgraded!');
       })
       .catch((err: any) => {
         if (cancelled) return;
-        setBillingNotice({
-          type: 'error',
-          message: err?.message || 'Unable to verify Stripe payment session.'
-        });
+        toast.error(err?.message || 'Unable to verify Stripe payment session.');
       })
       .finally(() => {
         if (!cancelled) {
@@ -228,20 +203,17 @@ export default function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [searchParams, setSearchParams, applySession, refreshUser, reloadPlan]);
+  }, [searchParams, setSearchParams, applySession, refreshUser, reloadPlan, toast]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setProfileError(null);
-    setNameSuccess(false);
     try {
       setSavingName(true);
       await updateProfile(nameInput.trim());
       setNameDraft(null);
-      setNameSuccess(true);
-      setTimeout(() => setNameSuccess(false), 3000);
+      toast.success('Profile updated.');
     } catch (err: any) {
-      setProfileError(err.message || 'Failed to update profile.');
+      toast.error(err?.message || 'Failed to update profile.');
     } finally {
       setSavingName(false);
     }
@@ -249,19 +221,17 @@ export default function SettingsPage() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setPasswordError(null);
-    setPasswordSuccess(null);
 
     if (user?.hasPassword !== false && !currentPassword) {
-      setPasswordError('Please enter your current password.');
+      toast.error('Please enter your current password.');
       return;
     }
     if (newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters long.');
+      toast.error('New password must be at least 8 characters long.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordError('New password and confirmation do not match.');
+      toast.error('New password and confirmation do not match.');
       return;
     }
 
@@ -284,19 +254,17 @@ export default function SettingsPage() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setPasswordSuccess(
+      toast.success(
         res.message || 'Password updated. Active sessions on other devices have been revoked.'
       );
     } catch (err: any) {
-      setPasswordError(err.message || 'Failed to update password.');
+      toast.error(err?.message || 'Failed to update password.');
     } finally {
       setSavingPassword(false);
     }
   };
 
   const handleStartTwoFactorSetup = async () => {
-    setTwoFactorError(null);
-    setTwoFactorSuccess(null);
     setTwoFactorBackupCodes(null);
     try {
       setTwoFactorLoading(true);
@@ -306,7 +274,7 @@ export default function SettingsPage() {
       setTwoFactorSetup({ qrDataUrl: res.qrDataUrl, manualKey: res.manualKey });
       setTwoFactorCode('');
     } catch (err: any) {
-      setTwoFactorError(err.message || 'Failed to start two-factor setup.');
+      toast.error(err?.message || 'Failed to start two-factor setup.');
     } finally {
       setTwoFactorLoading(false);
     }
@@ -314,12 +282,10 @@ export default function SettingsPage() {
 
   const handleEnableTwoFactor = async (e: React.FormEvent) => {
     e.preventDefault();
-    setTwoFactorError(null);
-    setTwoFactorSuccess(null);
 
     const code = twoFactorCode.trim();
     if (code.length < 6) {
-      setTwoFactorError('Enter the 6-digit code shown in your authenticator app.');
+      toast.error('Enter the 6-digit code shown in your authenticator app.');
       return;
     }
 
@@ -340,11 +306,9 @@ export default function SettingsPage() {
       setTwoFactorSetup(null);
       setTwoFactorCode('');
       setTwoFactorBackupCodes(res.backupCodes || []);
-      setTwoFactorSuccess(
-        'Two-factor authentication is now enabled. Store your recovery codes in a safe place.'
-      );
+      toast.success('Two-factor authentication enabled. Save your recovery codes offline.');
     } catch (err: any) {
-      setTwoFactorError(err.message || 'Failed to verify authenticator code.');
+      toast.error(err?.message || 'Failed to verify authenticator code.');
     } finally {
       setTwoFactorLoading(false);
     }
@@ -352,15 +316,13 @@ export default function SettingsPage() {
 
   const handleDisableTwoFactor = async (e: React.FormEvent) => {
     e.preventDefault();
-    setTwoFactorError(null);
-    setTwoFactorSuccess(null);
 
     if (user?.hasPassword !== false && !twoFactorDisablePassword) {
-      setTwoFactorError('Enter your current account password.');
+      toast.error('Enter your current account password.');
       return;
     }
     if (twoFactorDisableCode.trim().length < 6) {
-      setTwoFactorError('Enter an active 6-digit authenticator code or backup code.');
+      toast.error('Enter an active 6-digit authenticator code or backup code.');
       return;
     }
 
@@ -385,9 +347,9 @@ export default function SettingsPage() {
       setTwoFactorDisablePassword('');
       setTwoFactorDisableCode('');
       setTwoFactorBackupCodes(null);
-      setTwoFactorSuccess(res.message || 'Two-factor authentication disabled.');
+      toast.success(res.message || 'Two-factor authentication disabled.');
     } catch (err: any) {
-      setTwoFactorError(err.message || 'Failed to disable two-factor authentication.');
+      toast.error(err?.message || 'Failed to disable two-factor authentication.');
     } finally {
       setTwoFactorLoading(false);
     }
@@ -400,9 +362,10 @@ export default function SettingsPage() {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(label);
+      toast.success('Copied to clipboard.');
       setTimeout(() => setCopiedKey(null), 2000);
     } catch {
-      // ignore clipboard errors
+      toast.error('Unable to copy to clipboard.');
     }
   };
 
@@ -410,13 +373,12 @@ export default function SettingsPage() {
     e.preventDefault();
     const trimmed = newKeyName.trim();
     if (!trimmed) {
-      setApiKeysError('Enter a descriptive name for the CLI API key.');
+      toast.error('Enter a descriptive name for the CLI API key.');
       return;
     }
 
     try {
       setCreatingKey(true);
-      setApiKeysError(null);
       const days = newKeyExpiryDays === 'never' ? undefined : Number(newKeyExpiryDays);
       const res = await api<{ apiKey: CliApiKeyItem; token: string }>('/auth/api-keys', {
         method: 'POST',
@@ -427,9 +389,10 @@ export default function SettingsPage() {
       });
       setNewlyCreatedToken(res.token);
       setNewKeyName('');
+      toast.success(`CLI API key "${trimmed}" generated.`);
       await loadApiKeys();
     } catch (err: any) {
-      setApiKeysError(err?.message || 'Failed to generate CLI API key.');
+      toast.error(err?.message || 'Failed to generate CLI API key.');
     } finally {
       setCreatingKey(false);
     }
@@ -439,12 +402,13 @@ export default function SettingsPage() {
     if (!keyToRevoke) return;
     try {
       setRevokingKey(true);
-      setApiKeysError(null);
+      const revokedName = keyToRevoke.name;
       await api(`/auth/api-keys/${keyToRevoke.id}`, { method: 'DELETE' });
       setKeyToRevoke(null);
+      toast.success(`Revoked API key "${revokedName}".`);
       await loadApiKeys();
     } catch (err: any) {
-      setApiKeysError(err?.message || 'Failed to revoke API key.');
+      toast.error(err?.message || 'Failed to revoke API key.');
       setKeyToRevoke(null);
     } finally {
       setRevokingKey(false);
@@ -471,21 +435,22 @@ export default function SettingsPage() {
       }
       reloadPlan();
       triggerSync();
-      setBillingNotice({
-        type: 'success',
-        message:
-          res.message ||
+      toast.success(
+        res.message ||
           'Auto-renew disabled. Your paid workspace tier stays active until the current billing period ends.'
-      });
+      );
     } catch (err: any) {
-      setBillingNotice({
-        type: 'error',
-        message: err?.message || 'Unable to update subscription renewal settings.'
-      });
+      toast.error(err?.message || 'Unable to update subscription renewal settings.');
     } finally {
       setCancelingSub(false);
       setCancelSubConfirmOpen(false);
     }
+  };
+
+  const handleConfirmLogout = () => {
+    setShowLogoutConfirm(false);
+    logout();
+    navigate('/login');
   };
 
   const handleDeleteAccount = async () => {
@@ -503,62 +468,33 @@ export default function SettingsPage() {
     <div className="space-y-8 max-w-4xl animate-in fade-in duration-200">
       {/* Title Bar */}
       <div className="pb-2 border-b border-[#DCD8CB]/70">
-        <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans">
-          Account & Plan Settings
+        <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans truncate">
+          Account &amp; Plan Settings
         </h1>
         <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
           Manage your personal profile, security credentials, subscription plan, and workspace quotas.
         </p>
       </div>
 
-      {billingNotice && (
-        <div
-          className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs font-mono ${
-            billingNotice.type === 'success'
-              ? 'bg-[#E3EFE7] border-[#1F5A3A]/30 text-[#1F5A3A]'
-              : billingNotice.type === 'warning'
-              ? 'bg-[#FFF8E1] border-[#A66E00]/30 text-[#7A5200]'
-              : 'bg-[#FDE7E2] border-[#D8341B]/30 text-[#D8341B]'
-          }`}
-        >
-          <span className="font-semibold">{billingNotice.message}</span>
-          <button
-            type="button"
-            onClick={() => setBillingNotice(null)}
-            className="p-0.5 hover:opacity-75 cursor-pointer"
-            aria-label="Dismiss billing notice"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {/* 1. Profile Section */}
       <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-5">
         <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-3">
-          <User className="w-4 h-4 text-[#0D0D0C]" />
-          <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
+          <User className="w-4 h-4 text-[#0D0D0C] shrink-0" />
+          <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C] truncate">
             Profile Information
           </h2>
         </div>
 
         <form onSubmit={handleSaveProfile} className="space-y-4">
-          {profileError && (
-            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{profileError}</span>
-            </div>
-          )}
-
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-[#0D0D0C] text-[#C8F031] font-mono font-extrabold text-xl flex items-center justify-center">
+            <div className="w-12 h-12 rounded-xl bg-[#0D0D0C] text-[#C8F031] font-mono font-extrabold text-xl flex items-center justify-center shrink-0">
               {displayName.charAt(0).toUpperCase()}
             </div>
-            <div>
-              <span className="font-mono text-sm font-bold text-[#0D0D0C] block">
+            <div className="min-w-0">
+              <span className="font-mono text-sm font-bold text-[#0D0D0C] block truncate">
                 {displayName}
               </span>
-              <span className="font-mono text-xs text-[#6B675C]">
+              <span className="font-mono text-xs text-[#6B675C] truncate block">
                 {user?.email}
               </span>
             </div>
@@ -591,18 +527,11 @@ export default function SettingsPage() {
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#DCD8CB]/50">
-            {nameSuccess ? (
-              <span className="text-xs font-mono font-bold text-[#1F5A3A] flex items-center gap-1.5 animate-in fade-in">
-                <Check className="w-4 h-4" />
-                Profile updated successfully
-              </span>
-            ) : (
-              <span className="text-[11px] font-mono text-[#6B675C] truncate">
-                Authentication powered by {siteConfig.name} OTP & JWT Engine
-              </span>
-            )}
+            <span className="text-[11px] font-mono text-[#6B675C] truncate">
+              Workspace profile details for {siteConfig.name}
+            </span>
 
-            <Button type="submit" disabled={savingName} className="px-4 py-2 text-xs font-mono self-end sm:self-auto shrink-0 shadow-xs">
+            <Button type="submit" disabled={savingName} className="px-4 py-2 text-xs font-mono self-end sm:self-auto whitespace-nowrap shrink-0 shadow-xs">
               {savingName ? 'Saving...' : 'Save Profile'}
             </Button>
           </div>
@@ -611,33 +540,14 @@ export default function SettingsPage() {
 
       {/* 2. Password & Session Security Section */}
       <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-5">
-        <div className="flex items-center justify-between gap-2 border-b border-[#DCD8CB] pb-3">
-          <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-[#0D0D0C]" />
-            <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
-              {user?.hasPassword === false ? 'Set Account Password' : 'Password & Session Security'}
-            </h2>
-          </div>
-          <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-[#F3F1EA] text-[#6B675C]">
-            Revokes old sessions
-          </span>
+        <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-3">
+          <KeyRound className="w-4 h-4 text-[#0D0D0C] shrink-0" />
+          <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C] truncate">
+            {user?.hasPassword === false ? 'Set Account Password' : 'Password & Security'}
+          </h2>
         </div>
 
         <form onSubmit={handleChangePassword} className="space-y-4">
-          {passwordError && (
-            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{passwordError}</span>
-            </div>
-          )}
-
-          {passwordSuccess && (
-            <div className="p-3 rounded-lg bg-[#E3EFE7] border border-[#1F5A3A]/30 flex items-center gap-2 text-xs font-mono text-[#1F5A3A] font-semibold">
-              <Check className="w-4 h-4 shrink-0" />
-              <span>{passwordSuccess}</span>
-            </div>
-          )}
-
           <div
             className={`grid grid-cols-1 ${
               user?.hasPassword === false ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
@@ -693,7 +603,7 @@ export default function SettingsPage() {
               Updating your password rotates your session version and signs out other active browsers.
             </span>
 
-            <Button type="submit" disabled={savingPassword} className="px-4 py-2 text-xs font-mono self-end sm:self-auto shrink-0 shadow-xs">
+            <Button type="submit" disabled={savingPassword} className="px-4 py-2 text-xs font-mono self-end sm:self-auto whitespace-nowrap shrink-0 shadow-xs">
               {savingPassword
                 ? 'Updating...'
                 : user?.hasPassword === false
@@ -706,37 +616,23 @@ export default function SettingsPage() {
 
       {/* 2B. Two-Factor Authentication (Authenticator App) */}
       <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCD8CB] pb-3">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#0D0D0C]" />
-            <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
-              Two-Factor Authentication (TOTP)
+        <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="w-4 h-4 text-[#0D0D0C] shrink-0" />
+            <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C] truncate">
+              Two-Factor Authentication (2FA)
             </h2>
           </div>
           <span
-            className={`text-[10px] font-mono font-bold uppercase px-2.5 py-0.5 rounded-full border ${
+            className={`text-[10px] font-mono font-bold uppercase px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
               user?.twoFactorEnabled
                 ? 'bg-[#E3EFE7] text-[#1F5A3A] border-[#1F5A3A]/30'
                 : 'bg-[#FFF8E1] text-[#7A5200] border-[#A66E00]/30'
             }`}
           >
-            {user?.twoFactorEnabled ? 'Enabled (Authenticator App)' : 'Disabled'}
+            {user?.twoFactorEnabled ? 'Enabled' : 'Disabled'}
           </span>
         </div>
-
-        {twoFactorError && (
-          <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{twoFactorError}</span>
-          </div>
-        )}
-
-        {twoFactorSuccess && (
-          <div className="p-3 rounded-lg bg-[#E3EFE7] border border-[#1F5A3A]/30 flex items-center gap-2 text-xs font-mono text-[#1F5A3A] font-semibold">
-            <Check className="w-4 h-4 shrink-0" />
-            <span>{twoFactorSuccess}</span>
-          </div>
-        )}
 
         {twoFactorBackupCodes && twoFactorBackupCodes.length > 0 && (
           <div className="p-4 rounded-xl bg-[#0D0D0C] text-[#F3F1EA] space-y-3">
@@ -783,7 +679,7 @@ export default function SettingsPage() {
           !twoFactorSetup ? (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <p className="text-xs font-mono text-[#6B675C] leading-relaxed max-w-xl">
-                Protect your account{user?.role === 'admin' ? ' and Super-Admin controls' : ''} with Google Authenticator, 1Password, or Authy TOTP verification on every password and OAuth login.
+                Protect your account{user?.role === 'admin' ? ' and Super-Admin controls' : ''} with Google Authenticator, 1Password, or Authy 2FA codes on every sign-in.
               </p>
               <Button
                 type="button"
@@ -809,7 +705,7 @@ export default function SettingsPage() {
                       1. Scan QR Code in Authenticator App
                     </div>
                     <p className="text-[11px] font-mono text-[#6B675C] mt-0.5 leading-relaxed">
-                      Open Google Authenticator, 1Password, or Authy and scan the QR image, or enter the manual Base32 setup key below.
+                      Open Google Authenticator, 1Password, or Authy and scan the QR image, or enter the manual setup key below.
                     </p>
                   </div>
 
@@ -851,41 +747,36 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTwoFactorSetup(null);
-                      setTwoFactorCode('');
-                      setTwoFactorError(null);
-                    }}
-                    className="px-3.5 py-2 rounded-lg border border-[#DCD8CB] text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C] cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <Button
-                    type="submit"
-                    disabled={twoFactorLoading}
-                    className="px-4 py-2 text-xs font-mono"
-                  >
-                    {twoFactorLoading ? 'Verifying...' : 'Verify & Activate 2FA'}
-                  </Button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTwoFactorSetup(null);
+                        setTwoFactorCode('');
+                      }}
+                      className="px-3.5 py-2 rounded-lg border border-[#DCD8CB] text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C] cursor-pointer whitespace-nowrap"
+                    >
+                      Cancel
+                    </button>
+                    <Button
+                      type="submit"
+                      disabled={twoFactorLoading}
+                      className="px-4 py-2 text-xs font-mono whitespace-nowrap"
+                    >
+                      {twoFactorLoading ? 'Verifying...' : 'Verify & Activate 2FA'}
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            </form>
-          )
+              </form>
+            )
         ) : !twoFactorDisableOpen ? (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <p className="text-xs font-mono text-[#6B675C] leading-relaxed">
-              Authenticator TOTP 2FA is guarding sign-ins to this account. Every login requires a fresh 6-digit code or single-use recovery code.
+              Two-factor authentication is guarding sign-ins to this account. Every login requires a 6-digit authenticator code or recovery code.
             </p>
             <button
               type="button"
-              onClick={() => {
-                setTwoFactorDisableOpen(true);
-                setTwoFactorError(null);
-                setTwoFactorSuccess(null);
-              }}
-              className="px-4 py-2 rounded-lg border border-[#D8341B]/50 bg-white text-[#D8341B] hover:bg-[#FDE7E2] text-xs font-mono font-bold transition-colors cursor-pointer shrink-0"
+              onClick={() => setTwoFactorDisableOpen(true)}
+              className="px-4 py-2 rounded-lg border border-[#D8341B]/50 bg-white text-[#D8341B] hover:bg-[#FDE7E2] text-xs font-mono font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               Disable 2FA
             </button>
@@ -929,16 +820,15 @@ export default function SettingsPage() {
                   setTwoFactorDisableOpen(false);
                   setTwoFactorDisablePassword('');
                   setTwoFactorDisableCode('');
-                  setTwoFactorError(null);
                 }}
-                className="px-3.5 py-2 rounded-lg border border-[#DCD8CB] bg-white text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C] cursor-pointer"
+                className="px-3.5 py-2 rounded-lg border border-[#DCD8CB] bg-white text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C] cursor-pointer whitespace-nowrap"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={twoFactorLoading}
-                className="px-4 py-2 rounded-lg bg-[#D8341B] text-white text-xs font-mono font-bold hover:bg-[#b52813] disabled:opacity-50 cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#D8341B] text-white text-xs font-mono font-bold hover:bg-[#b52813] disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 {twoFactorLoading ? 'Disabling...' : 'Confirm Disable 2FA'}
               </button>
@@ -949,15 +839,15 @@ export default function SettingsPage() {
 
       {/* 3. Plan & Quotas Section */}
       <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-5">
-        <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-          <div className="flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-[#0D0D0C]" />
-            <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
-              Subscription Plan & Usage
+        <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <CreditCard className="w-4 h-4 text-[#0D0D0C] shrink-0" />
+            <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C] truncate">
+              Subscription Plan &amp; Usage
             </h2>
           </div>
 
-          <span className="font-mono text-xs font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-[#C8F031] text-[#0D0D0C] border border-[#0D0D0C]/20">
+          <span className="font-mono text-xs font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-[#C8F031] text-[#0D0D0C] border border-[#0D0D0C]/20 whitespace-nowrap shrink-0">
             {plan.toUpperCase()} TIER
           </span>
         </div>
@@ -1090,31 +980,19 @@ export default function SettingsPage() {
         )}
       </div>
 
-      {/* 3B. Scoped CLI & CI/CD API Keys */}
+      {/* 3B. CLI & CI/CD API Keys */}
       <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCD8CB] pb-3">
-          <div className="flex items-center gap-2">
-            <Key className="w-4 h-4 text-[#0D0D0C]" />
-            <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
-              Scoped CLI &amp; CI/CD API Keys
-            </h2>
-          </div>
-          <span className="text-[10px] font-mono font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#F3F1EA] text-[#1F5A3A] border border-[#DCD8CB]">
-            SHA-256 Hashed · Scan &amp; Push Only
-          </span>
+        <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-3">
+          <Key className="w-4 h-4 text-[#0D0D0C] shrink-0" />
+          <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C] truncate">
+            CLI &amp; CI/CD API Keys
+          </h2>
         </div>
 
         <p className="text-xs font-mono text-[#6B675C] leading-relaxed">
           Generate <code className="text-[#0D0D0C] font-bold">ubk_...</code> keys to run{' '}
-          <code className="text-[#0D0D0C]">npx @unbrekt/cli scan --stdio &quot;...&quot; --push</code> locally or inside CI/CD pipelines. For security, scoped API keys cannot modify billing, account passwords, or key settings.
+          <code className="text-[#0D0D0C]">npx @unbrekt/cli scan --stdio &quot;...&quot; --push</code> locally or inside CI/CD pipelines. API keys are limited to snapshot scans and cannot modify billing, passwords, or account settings.
         </p>
-
-        {apiKeysError && (
-          <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{apiKeysError}</span>
-          </div>
-        )}
 
         {newlyCreatedToken && (
           <div className="p-4 rounded-xl bg-[#0D0D0C] text-[#F3F1EA] space-y-3">
@@ -1133,7 +1011,7 @@ export default function SettingsPage() {
               </button>
             </div>
             <p className="text-[11px] font-mono text-[#A8A59A]">
-              Copy this token immediately — Unbrekt stores only its SHA-256 digest and will not display the plaintext key again.
+              Copy this token immediately — for your security, it will not be shown again after you close this message.
             </p>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <code className="flex-1 px-3 py-2 rounded-lg bg-white/10 border border-white/15 font-mono text-xs text-[#C8F031] break-all">
@@ -1263,7 +1141,37 @@ export default function SettingsPage() {
         )}
       </div>
 
-      {/* 4. Danger Zone */}
+      {/* 4. Session & Sign Out */}
+      <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-4">
+        <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-3">
+          <LogOut className="w-4 h-4 text-[#0D0D0C]" />
+          <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
+            Active Session
+          </h2>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <span className="font-mono text-xs font-bold text-[#0D0D0C] block">
+              Signed in as {user?.email}
+            </span>
+            <p className="font-mono text-[11px] text-[#6B675C]">
+              Sign out of your {siteConfig.name} account on this browser. You can sign back in anytime.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowLogoutConfirm(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#FDE7E2] hover:border-[#D8341B]/40 text-[#0D0D0C] hover:text-[#D8341B] font-mono text-xs font-bold transition-colors cursor-pointer shrink-0"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 5. Danger Zone */}
       <div className="bg-white border border-[#D8341B]/30 rounded-xl p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-2 border-b border-[#D8341B]/20 pb-3">
           <AlertTriangle className="w-4 h-4 text-[#D8341B]" />
@@ -1295,7 +1203,7 @@ export default function SettingsPage() {
       {/* Delete Confirmation Modal */}
       {showDeleteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0D0D0C]/60 backdrop-blur-xs">
-          <div className="bg-white border border-[#DCD8CB] rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in">
+          <div className="bg-white border border-[#DCD8CB] rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in">
             <h3 className="text-lg font-bold uppercase font-sans text-[#D8341B]">
               Confirm Account Deletion
             </h3>
@@ -1329,6 +1237,19 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={showLogoutConfirm}
+        title="Confirm Sign Out"
+        message={`Are you sure you want to sign out of your ${siteConfig.name} session? Any unsaved edits will be discarded.`}
+        confirmLabel="Sign Out"
+        cancelLabel="Stay Logged In"
+        confirmVariant="danger"
+        icon={<LogOut className="w-5 h-5 text-[#D8341B]" />}
+        iconBg="bg-[#FDE7E2]"
+        onConfirm={handleConfirmLogout}
+        onCancel={() => setShowLogoutConfirm(false)}
+      />
 
       <ConfirmDialog
         isOpen={Boolean(keyToRevoke)}

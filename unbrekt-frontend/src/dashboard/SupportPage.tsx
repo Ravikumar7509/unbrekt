@@ -8,12 +8,11 @@ import { Button } from '../shared/ui/Button';
 import { siteConfig } from '../config/site';
 import { usePublicConfig } from '../shared/hooks/usePublicConfig';
 import { TurnstileWidget } from '../shared/ui/TurnstileWidget';
+import { useToast } from '../shared/ui/useToast';
 import { openCookieSettingsModal } from '../shared/ui/cookieConsentEvents';
 import {
   LifeBuoy,
   Send,
-  Check,
-  AlertCircle,
   Mail,
   BookOpen,
   ArrowRight,
@@ -93,6 +92,7 @@ const FAQ_ITEMS = [
 /** Authenticated Dashboard Help, Documentation, FAQ & Direct Support Inquiry page. */
 export default function SupportPage() {
   const { user } = useAuth();
+  const toast = useToast();
   const { publicConfig } = usePublicConfig();
   const { data: planData } = useApi<PlanResponse>('/plan');
   const supportEmail = publicConfig.supportEmail || siteConfig.supportEmail;
@@ -111,9 +111,6 @@ export default function SupportPage() {
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [submittedNote, setSubmittedNote] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const turnstileRequired =
     publicConfig.turnstileEnabled &&
@@ -129,27 +126,25 @@ export default function SupportPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setErrorMsg(null);
-    setSubmitted(false);
 
     const trimmedName = name.trim();
     const trimmedEmail = email.trim();
     const trimmedMessage = message.trim();
 
     if (!trimmedName) {
-      setErrorMsg('Please enter your name.');
+      toast.error('Please enter your name.');
       return;
     }
     if (!trimmedEmail) {
-      setErrorMsg('Please enter a valid contact email.');
+      toast.error('Please enter a valid contact email.');
       return;
     }
     if (trimmedMessage.length < 5) {
-      setErrorMsg('Please enter at least 5 characters describing your question or issue.');
+      toast.error('Please enter at least 5 characters describing your question or issue.');
       return;
     }
     if (turnstileRequired && !turnstileToken) {
-      setErrorMsg('Please complete the Cloudflare security check before sending your request.');
+      toast.error('Please complete the security check before sending your request.');
       return;
     }
 
@@ -169,19 +164,18 @@ export default function SupportPage() {
           }
         }
       );
-      setSubmittedNote(
+      toast.success(
         res?.emailDelivered === false
-          ? 'Support request saved for engineering team review (automated email relay unavailable).'
+          ? 'Support request saved for engineering team review.'
           : `Support message received! Our team will reply to ${trimmedEmail} shortly.`
       );
-      setSubmitted(true);
       setMessage('');
       if (turnstileRequired) {
         setTurnstileToken(null);
         setTurnstileResetKey((k) => k + 1);
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to send support request. Please try again.');
+      toast.error(err?.message || 'Failed to send support request. Please try again.');
       if (turnstileRequired) {
         setTurnstileToken(null);
         setTurnstileResetKey((k) => k + 1);
@@ -208,22 +202,22 @@ export default function SupportPage() {
         {/* Left: In-App Support Inquiry Form */}
         <div className="lg:col-span-7 bg-white border border-[#DCD8CB] rounded-2xl shadow-xs overflow-hidden">
           {/* Card Header Band */}
-          <div className="px-6 py-4 bg-[#F3F1EA]/75 border-b border-[#DCD8CB] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+          <div className="px-6 py-4 bg-[#F3F1EA]/75 border-b border-[#DCD8CB] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <div className="w-9 h-9 rounded-xl bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center shrink-0 shadow-2xs">
                 <LifeBuoy className="w-4 h-4" />
               </div>
-              <div>
-                <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
+              <div className="min-w-0">
+                <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C] truncate">
                   Send Support Request
                 </h2>
-                <p className="text-[11px] font-mono text-[#6B675C]">
+                <p className="text-[11px] font-mono text-[#6B675C] truncate">
                   Engineering support · Auto-tagged with {activePlan} workspace tier
                 </p>
               </div>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase px-2.5 py-1 rounded-full bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/20 shrink-0">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase px-2.5 py-1 rounded-full bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/20 whitespace-nowrap shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-[#1F5A3A]" />
               <span>24–48h Response</span>
             </span>
@@ -325,20 +319,6 @@ export default function SupportPage() {
               onTokenChange={setTurnstileToken}
               resetKey={turnstileResetKey}
             />
-
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            {submitted && (
-              <div className="p-3 rounded-xl bg-[#E3EFE7] border border-[#1F5A3A]/20 flex items-center gap-2 text-xs font-mono font-semibold text-[#1F5A3A]">
-                <Check className="w-4 h-4 shrink-0" />
-                <span>{submittedNote}</span>
-              </div>
-            )}
 
             {/* Action & Direct Mail Footer */}
             <div className="pt-4 border-t border-[#DCD8CB]/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

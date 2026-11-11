@@ -9,11 +9,10 @@ import {
   Save,
   Send,
   RotateCcw,
-  CheckCircle2,
-  AlertCircle,
   Server
 } from 'lucide-react';
 import { api } from '../../shared/lib/api';
+import { useToast } from '../../shared/ui/useToast';
 
 export type SecretFieldName =
   | 'resendApiKey'
@@ -138,20 +137,20 @@ interface TriStateSwitchProps {
 
 function TriStateSwitch({ label, value, envLabel, effective, onChange }: TriStateSwitchProps) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg bg-[#F3F1EA]/70 border border-[#DCD8CB]">
-      <div>
-        <div className="font-mono text-xs font-bold text-[#0D0D0C]">{label}</div>
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-lg bg-[#F3F1EA]/70 border border-[#DCD8CB]">
+      <div className="min-w-0 flex-1">
+        <div className="font-mono text-xs font-bold text-[#0D0D0C] truncate">{label}</div>
         <div className="font-mono text-[10px] text-[#6B675C]">
           Live: <strong className={effective ? 'text-[#1F5A3A]' : 'text-[#D8341B]'}>{effective ? 'ON' : 'OFF'}</strong> · .env default: {envLabel}
         </div>
       </div>
-      <div className="inline-flex rounded-md border border-[#DCD8CB] bg-white p-0.5 font-mono text-[10px] font-bold uppercase shrink-0">
+      <div className="inline-flex rounded-md border border-[#DCD8CB] bg-white p-0.5 font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 self-start sm:self-auto">
         {(['inherit', 'on', 'off'] as TriStateMode[]).map((option) => (
           <button
             key={option}
             type="button"
             onClick={() => onChange(option)}
-            className={`px-2.5 py-1 rounded transition-colors cursor-pointer ${
+            className={`px-2.5 py-1 rounded transition-colors cursor-pointer whitespace-nowrap ${
               value === option
                 ? 'bg-[#0D0D0C] text-[#C8F031]'
                 : 'text-[#6B675C] hover:text-[#0D0D0C]'
@@ -275,12 +274,9 @@ export function LiveControlsPanel({
   onSave,
   defaultTestEmail
 }: LiveControlsPanelProps) {
+  const toast = useToast();
   const [testEmailTo, setTestEmailTo] = useState(defaultTestEmail);
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
-  const [testEmailStatus, setTestEmailStatus] = useState<{
-    type: 'ok' | 'err';
-    msg: string;
-  } | null>(null);
 
   const hints = sysForm.envFallbackHints;
   const secrets = sysForm.secrets;
@@ -300,9 +296,8 @@ export function LiveControlsPanel({
   };
 
   const handleSendTestEmail = async () => {
-    setTestEmailStatus(null);
     if (!testEmailTo.trim()) {
-      setTestEmailStatus({ type: 'err', msg: 'Enter a target email address first.' });
+      toast.error('Enter a target email address first.');
       return;
     }
     try {
@@ -311,9 +306,9 @@ export function LiveControlsPanel({
         method: 'POST',
         body: { to: testEmailTo.trim() }
       });
-      setTestEmailStatus({ type: 'ok', msg: res.message || 'Test email sent!' });
+      toast.success(res.message || 'Test email sent!');
     } catch (err: any) {
-      setTestEmailStatus({ type: 'err', msg: err.message || 'Test email delivery failed.' });
+      toast.error(err.message || 'Test email delivery failed.');
     } finally {
       setSendingTestEmail(false);
     }
@@ -322,11 +317,11 @@ export function LiveControlsPanel({
   return (
     <form onSubmit={onSave} className="space-y-6">
       {/* Top Action Bar */}
-      <div className="bg-white rounded-xl border border-[#DCD8CB] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-        <div>
-          <h3 className="font-sans font-extrabold text-base text-[#0D0D0C]">
+      <div className="bg-white rounded-xl border border-[#DCD8CB] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-sans font-extrabold text-base text-[#0D0D0C] truncate">
             Live Environment, Security &amp; API Controls
-          </h3>
+          </h2>
           <p className="text-xs font-mono text-[#6B675C]">
             Operate Cloudflare Turnstile, Email APIs, Payment Secrets &amp; Auth toggles live from Admin. All API secrets saved here are AES-256-GCM encrypted in MongoDB and fall back to <code className="px-1 bg-[#F3F1EA] rounded">.env</code> when cleared.
           </p>
@@ -334,32 +329,32 @@ export function LiveControlsPanel({
         <button
           type="submit"
           disabled={savingConfig}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors shrink-0"
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap shrink-0"
         >
           <Save className="w-4 h-4" />
           <span>{savingConfig ? 'Saving...' : 'Save Live Controls'}</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* CARD 1: CLOUDFLARE TURNSTILE PROTECTION */}
         <div className="bg-white rounded-xl border border-[#DCD8CB] p-6 space-y-4 shadow-2xs">
-          <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center">
+          <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-8 h-8 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center shrink-0">
                 <Shield className="w-4 h-4" />
               </div>
-              <div>
-                <h4 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
                   Cloudflare Turnstile Protection
-                </h4>
+                </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
                   Bot check on Login · Signup OTP · Forgot Password · Contact
                 </p>
               </div>
             </div>
             <span
-              className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
+              className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
                 sysForm.turnstileEnabledEffective
                   ? 'bg-[#C8F031] text-[#0D0D0C]'
                   : 'bg-[#F3F1EA] text-[#6B675C]'
@@ -419,21 +414,21 @@ export function LiveControlsPanel({
 
         {/* CARD 2: EMAIL ENGINE & SENDER ROUTING */}
         <div className="bg-white rounded-xl border border-[#DCD8CB] p-6 space-y-4 shadow-2xs">
-          <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center">
+          <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-8 h-8 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center shrink-0">
                 <Mail className="w-4 h-4" />
               </div>
-              <div>
-                <h4 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
                   Email Engine &amp; API Routing
-                </h4>
+                </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
                   Switch Resend API Key, SMTP fallback &amp; From headers live
                 </p>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] font-mono text-[10px] font-bold uppercase">
+            <span className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
               {sysForm.emailProviderEffective}
             </span>
           </div>
@@ -555,7 +550,7 @@ export function LiveControlsPanel({
                 type="button"
                 disabled={sendingTestEmail}
                 onClick={handleSendTestEmail}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] hover:bg-[#262522] font-mono text-xs font-bold uppercase cursor-pointer disabled:opacity-50 shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] hover:bg-[#262522] font-mono text-xs font-bold uppercase cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>{sendingTestEmail ? 'Sending...' : 'Send Test Email'}</span>
@@ -564,42 +559,26 @@ export function LiveControlsPanel({
             <p className="text-[10px] font-mono text-[#6B675C]">
               Save changes before testing if you edited the Resend key or SMTP settings above.
             </p>
-            {testEmailStatus && (
-              <div
-                className={`p-2.5 rounded-md border flex items-center gap-2 text-xs font-mono ${
-                  testEmailStatus.type === 'ok'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-[#FDE7E2] border-[#D8341B]/30 text-[#D8341B]'
-                }`}
-              >
-                {testEmailStatus.type === 'ok' ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                )}
-                <span>{testEmailStatus.msg}</span>
-              </div>
-            )}
           </div>
         </div>
 
         {/* CARD 3: PAYMENT GATEWAY KEYS & SECRETS */}
         <div className="bg-white rounded-xl border border-[#DCD8CB] p-6 space-y-4 shadow-2xs">
-          <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center">
+          <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-8 h-8 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center shrink-0">
                 <CreditCard className="w-4 h-4" />
               </div>
-              <div>
-                <h4 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
                   Payment Gateway API Keys
-                </h4>
+                </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
                   UPI VPA, Razorpay &amp; Stripe encrypted keys
                 </p>
               </div>
             </div>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
+            <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0">
               <input
                 type="checkbox"
                 checked={sysForm.paymentsEnabled}
@@ -722,15 +701,15 @@ export function LiveControlsPanel({
 
         {/* CARD 4: AUTH FEATURE FLAGS, OAUTH SECRETS & BRAND CONTROLS */}
         <div className="bg-white rounded-xl border border-[#DCD8CB] p-6 space-y-4 shadow-2xs">
-          <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center">
+          <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-8 h-8 rounded-lg bg-[#0D0D0C] text-[#C8F031] flex items-center justify-center shrink-0">
                 <Lock className="w-4 h-4" />
               </div>
-              <div>
-                <h4 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
                   Auth Providers &amp; Public Site Controls
-                </h4>
+                </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
                   Toggle signups, OAuth logins, support email &amp; maintenance notice
                 </p>
@@ -910,30 +889,30 @@ export function LiveControlsPanel({
       {/* Bootstrap .env Security Checklist (Read-Only) */}
       {sysForm.bootstrapStatus && (
         <div className="bg-white rounded-xl border border-[#DCD8CB] p-5 space-y-3 shadow-2xs">
-          <div className="flex items-center gap-2">
-            <Server className="w-4 h-4 text-[#1F5A3A]" />
-            <h4 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Server className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+            <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
               Bootstrap Infrastructure (.env Only — Locked for Security)
-            </h4>
+            </h3>
           </div>
           <div className="flex flex-wrap gap-2 font-mono text-[11px]">
-            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB]">
+            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] max-w-full">
               ENV: <strong>{sysForm.bootstrapStatus.nodeEnv}</strong>
             </span>
-            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB]">
+            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] max-w-full break-all">
               APP_URL: <strong>{sysForm.bootstrapStatus.appUrl}</strong>
             </span>
-            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB]">
+            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] max-w-full break-all">
               API_URL: <strong>{sysForm.bootstrapStatus.apiUrl}</strong>
             </span>
-            <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
+            <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 max-w-full">
               JWT Secret: {sysForm.bootstrapStatus.jwtConfigured ? 'Configured' : 'Missing'}
             </span>
-            <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
+            <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 max-w-full">
               DB Secret Encryption (AES-256-GCM):{' '}
               {sysForm.bootstrapStatus.encryptionConfigured ? 'Active' : 'Missing'}
             </span>
-            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB]">
+            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] max-w-full">
               Super-Admins: <strong>{sysForm.bootstrapStatus.superAdminCount}</strong>
             </span>
           </div>
@@ -945,9 +924,9 @@ export function LiveControlsPanel({
         <button
           type="submit"
           disabled={savingConfig}
-          className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+          className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap"
         >
-          <Save className="w-4 h-4" />
+          <Save className="w-4 h-4 shrink-0" />
           <span>{savingConfig ? 'Saving...' : 'Save Live Controls'}</span>
         </button>
       </div>

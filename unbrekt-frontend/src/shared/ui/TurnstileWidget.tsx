@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { usePublicConfig } from '../hooks/usePublicConfig';
 import { siteConfig } from '../../config/site';
+import { useToast } from './useToast';
 
 declare global {
   interface Window {
@@ -75,15 +76,19 @@ export function TurnstileWidget({
   className = ''
 }: TurnstileWidgetProps) {
   const { publicConfig } = usePublicConfig();
+  const toast = useToast();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onTokenChange);
+  const toastRef = useRef(toast);
 
   useEffect(() => {
     onTokenRef.current = onTokenChange;
   }, [onTokenChange]);
 
-  const [widgetError, setWidgetError] = useState<string | null>(null);
+  useEffect(() => {
+    toastRef.current = toast;
+  }, [toast]);
 
   const effectiveSiteKey = (publicConfig.turnstileSiteKey || siteConfig.auth.turnstileSiteKey || '').trim();
   const isActive = publicConfig.turnstileEnabled && Boolean(effectiveSiteKey);
@@ -100,7 +105,6 @@ export function TurnstileWidget({
     loadTurnstileScript()
       .then(() => {
         if (cancelled || !containerRef.current || !window.turnstile) return;
-        setWidgetError(null);
 
         // Clean any leftover instance before rendering
         if (widgetIdRef.current) {
@@ -117,7 +121,6 @@ export function TurnstileWidget({
           theme: 'light',
           size: 'flexible',
           callback: (token: string) => {
-            setWidgetError(null);
             onTokenRef.current(token);
           },
           'expired-callback': () => {
@@ -125,7 +128,7 @@ export function TurnstileWidget({
           },
           'error-callback': () => {
             onTokenRef.current(null);
-            setWidgetError(
+            toastRef.current.error(
               'Security widget failed to load for this hostname. Verify Turnstile allowed hostnames & Site Key.'
             );
           }
@@ -134,7 +137,9 @@ export function TurnstileWidget({
       .catch(() => {
         if (!cancelled) {
           onTokenRef.current(null);
-          setWidgetError('Could not load Cloudflare security verification. Check network or blocker.');
+          toastRef.current.error(
+            'Could not load Cloudflare security verification. Check network or blocker.'
+          );
         }
       });
 
@@ -167,14 +172,9 @@ export function TurnstileWidget({
   }
 
   return (
-    <div className={`space-y-1.5 ${className}`}>
-      <div
-        ref={containerRef}
-        className="min-h-[65px] rounded-md border border-[#DCD8CB] bg-[#F3F1EA]/50 px-2 py-1.5 flex items-center justify-center overflow-hidden"
-      />
-      {widgetError && (
-        <p className="text-[11px] font-mono text-[#D8341B] leading-snug">{widgetError}</p>
-      )}
-    </div>
+    <div
+      ref={containerRef}
+      className={`min-h-[65px] w-full flex items-center ${className}`}
+    />
   );
 }

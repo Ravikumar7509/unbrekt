@@ -269,16 +269,16 @@ export default function OverviewPage() {
           <div className="space-y-8">
             {/* 1. Needs Attention */}
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-[#D8341B]" />
-                  <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#0D0D0C]">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-[#D8341B] shrink-0" />
+                  <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-[#0D0D0C] truncate">
                     Needs Attention (Latest Unresolved)
                   </h2>
                 </div>
                 <Link
                   to="/app/changes"
-                  className="text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C] inline-flex items-center gap-1"
+                  className="text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C] inline-flex items-center gap-1 whitespace-nowrap shrink-0"
                 >
                   View all ({metrics.openRisks}) <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
@@ -396,31 +396,31 @@ export default function OverviewPage() {
                 <div className="rounded-xl border border-[#DCD8CB] bg-white overflow-hidden shadow-xs divide-y divide-[#DCD8CB]">
                   {metrics.atRiskAgents.map((agent) => (
                     <div key={agent.name} className="p-4 sm:p-5 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Cpu className="w-3.5 h-3.5 text-[#6B675C]" />
-                          <span className="font-mono text-xs font-bold text-[#0D0D0C]">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Cpu className="w-3.5 h-3.5 text-[#6B675C] shrink-0" />
+                          <span className="font-mono text-xs font-bold text-[#0D0D0C] truncate">
                             {agent.name}
                           </span>
                         </div>
                         {agent.criticalCount > 0 ? (
-                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#D8341B] text-white">
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#D8341B] text-white whitespace-nowrap shrink-0">
                             {agent.criticalCount} Critical
                           </span>
                         ) : agent.changesCount > 0 ? (
-                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#E56D00] text-white">
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#E56D00] text-white whitespace-nowrap shrink-0">
                             {agent.changesCount} Warning
                           </span>
                         ) : (
-                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#1F5A3A]/15 text-[#1F5A3A]">
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#1F5A3A]/15 text-[#1F5A3A] whitespace-nowrap shrink-0">
                             Healthy
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between text-xs font-mono text-[#6B675C]">
-                        <span>Project: {agent.projectName}</span>
-                        <span>{agent.tools.length} mapped tools</span>
+                      <div className="flex items-center justify-between gap-3 text-xs font-mono text-[#6B675C]">
+                        <span className="truncate">Project: {agent.projectName}</span>
+                        <span className="whitespace-nowrap shrink-0">{agent.tools.length} mapped tools</span>
                       </div>
                     </div>
                   ))}

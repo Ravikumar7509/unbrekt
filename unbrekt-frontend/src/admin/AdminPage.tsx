@@ -1,9 +1,9 @@
-import { useState, useMemo, type Dispatch, type SetStateAction } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useMemo, useEffect, useCallback, type Dispatch, type SetStateAction } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { motion, AnimatePresence } from 'motion/react';
 import { useApi } from '../dashboard/hooks/useApi';
 import { api, downloadApiFile } from '../shared/lib/api';
 import { siteConfig } from '../config/site';
-import logoImg from '../assets/Neon Lime U Logo Icon.png';
 import {
   clampDiscountPercent,
   computeDiscountedPrice,
@@ -14,23 +14,23 @@ import { ErrorBox } from '../dashboard/components/ErrorBox';
 import { TimeAgo } from '../dashboard/components/TimeAgo';
 import { useAuth } from '../auth/AuthContext';
 import { usePublicConfig } from '../shared/hooks/usePublicConfig';
+import { useToast } from '../shared/ui/useToast';
+import { UserMenu } from '../dashboard/components/UserMenu';
 import {
   LiveControlsPanel,
   type AdminDynamicPlanTier,
   type SecretFieldName,
   type SystemConfigData
 } from './components/LiveControlsPanel';
+import { AdminSidebar } from './components/AdminSidebar';
+import { ADMIN_TAB_META, type AdminMetrics, type AdminTab } from './adminTypes';
 import { ConfirmDialog } from '../dashboard/components/ConfirmDialog';
 import {
   Users,
   Layers,
   Activity,
   Server,
-  ArrowLeft,
   Search,
-  CheckCircle2,
-  AlertCircle,
-  X,
   Mail,
   UserCheck,
   UserX,
@@ -40,29 +40,14 @@ import {
   Sparkles,
   Inbox,
   CreditCard,
-  Sliders,
-  ShieldCheck,
   Play,
   Save,
   RotateCcw,
-  KeyRound,
-  History,
+  ShieldCheck,
   ShieldAlert,
-  Download
+  Download,
+  Menu
 } from 'lucide-react';
-
-interface AdminMetrics {
-  totalUsers: number;
-  totalProjects: number;
-  totalDependencies: number;
-  healthyDependenciesCount: number;
-  failingDependenciesCount: number;
-  totalDrifts: number;
-  totalAlertsSent: number;
-  newInquiriesCount: number;
-  pendingPaymentsCount: number;
-  plans: Record<string, number>;
-}
 
 interface AdminUser {
   _id: string;
@@ -137,15 +122,16 @@ interface AuditLogEntry {
 
 type DynamicPlanTier = AdminDynamicPlanTier;
 
-type AdminTab =
-  | 'users'
-  | 'pricing'
-  | 'controls'
-  | 'transactions'
-  | 'dependencies'
-  | 'logs'
-  | 'inquiries'
-  | 'audit';
+const VALID_ADMIN_TABS: ReadonlySet<AdminTab> = new Set([
+  'users',
+  'pricing',
+  'controls',
+  'transactions',
+  'dependencies',
+  'logs',
+  'inquiries',
+  'audit'
+]);
 
 interface NumericFieldProps {
   value: number;
@@ -217,7 +203,71 @@ function NumericField({
 export default function AdminPage() {
   const { user } = useAuth();
   const { refreshPublicConfig } = usePublicConfig();
-  const [activeTab, setActiveTab] = useState<AdminTab>('users');
+  const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const rawTab = searchParams.get('tab') as AdminTab | null;
+  const activeTab: AdminTab = rawTab && VALID_ADMIN_TABS.has(rawTab) ? rawTab : 'users';
+
+  const setActiveTab = useCallback(
+    (nextTab: AdminTab) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (nextTab === 'users') {
+            next.delete('tab');
+          } else {
+            next.set('tab', nextTab);
+          }
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
+
+  // Dashboard-matched Sidebar drawer & collapse state
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    const saved = localStorage.getItem('unbrekt_admin_sidebar_collapsed');
+    if (saved !== null) return saved === 'true';
+    return false;
+  });
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem('unbrekt_admin_sidebar_collapsed', String(next));
+      return next;
+    });
+  }, []);
+
+  // Keyboard shortcuts: Ctrl+B / Cmd+B toggles sidebar; Escape closes mobile drawer
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [toggleSidebar, mobileMenuOpen]);
 
   // Users filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -246,14 +296,11 @@ export default function AdminPage() {
   const [deletingDep, setDeletingDep] = useState<{ id: string; name: string } | null>(null);
   const [isDeletingDep, setIsDeletingDep] = useState(false);
 
-  // System Config state for Pricing & Live Controls tabs
+  // System Config state for Pricing & Live Controls sections
   const [sysDraft, setSysDraft] = useState<SystemConfigData | null>(null);
   const [secretDrafts, setSecretDrafts] = useState<Partial<Record<SecretFieldName, string>>>({});
   const [clearSecrets, setClearSecrets] = useState<SecretFieldName[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
-
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   // APIs
   const { data: metrics, reload: reloadMetrics } = useApi<AdminMetrics>('/admin/metrics');
@@ -273,8 +320,12 @@ export default function AdminPage() {
     reload: reloadUsers
   } = useApi<UsersResponse>(usersQuery);
 
-  const { data: sysConfigData, reload: reloadSysConfig } =
-    useApi<SystemConfigData>('/admin/system-config');
+  const {
+    data: sysConfigData,
+    loading: loadingSysConfig,
+    error: sysConfigError,
+    reload: reloadSysConfig
+  } = useApi<SystemConfigData>('/admin/system-config');
 
   const sysForm = sysDraft ?? sysConfigData ?? null;
   const setSysForm: Dispatch<SetStateAction<SystemConfigData | null>> = (updater) => {
@@ -294,6 +345,7 @@ export default function AdminPage() {
   const {
     data: transactions,
     loading: loadingTx,
+    error: txError,
     reload: reloadTransactions
   } = useApi<TransactionItem[]>(txQuery);
 
@@ -307,12 +359,16 @@ export default function AdminPage() {
   const {
     data: dependencies,
     loading: loadingDeps,
+    error: depsError,
     reload: reloadDependencies
   } = useApi<GlobalDependencyItem[]>(depsQuery);
 
-  const { data: logsData, reload: reloadLogs } = useApi<{ drifts: any[]; alerts: any[] }>(
-    '/admin/logs'
-  );
+  const {
+    data: logsData,
+    loading: loadingLogs,
+    error: logsError,
+    reload: reloadLogs
+  } = useApi<{ drifts: any[]; alerts: any[] }>('/admin/logs');
 
   const auditLogsQuery = useMemo(() => {
     const params = new URLSearchParams({ limit: '150' });
@@ -325,21 +381,23 @@ export default function AdminPage() {
   const {
     data: auditLogs,
     loading: loadingAuditLogs,
+    error: auditLogsError,
     reload: reloadAuditLogs
   } = useApi<AuditLogEntry[]>(auditLogsQuery);
 
-  const { data: inquiries, reload: reloadInquiries } = useApi<InquiryItem[]>('/admin/inquiries');
+  const {
+    data: inquiries,
+    loading: loadingInquiries,
+    error: inquiriesError,
+    reload: reloadInquiries
+  } = useApi<InquiryItem[]>('/admin/inquiries');
 
   const showNotification = (msg: string) => {
-    setActionError(null);
-    setActionSuccess(msg);
-    setTimeout(() => setActionSuccess(null), 4000);
+    toast.success(msg);
   };
 
   const showError = (msg: string) => {
-    setActionSuccess(null);
-    setActionError(msg);
-    setTimeout(() => setActionError(null), 6000);
+    toast.error(msg);
   };
 
   const reloadAll = () => {
@@ -351,6 +409,7 @@ export default function AdminPage() {
     reloadLogs();
     reloadAuditLogs();
     reloadInquiries();
+    toast.info('Refreshed live Super-Admin telemetry.');
   };
 
   const handleChangePlan = async (e: React.FormEvent) => {
@@ -544,427 +603,481 @@ export default function AdminPage() {
     }
   };
 
+  const activeMeta = ADMIN_TAB_META[activeTab];
+
   return (
-    <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] selection:bg-[#C8F031] selection:text-[#0D0D0C] pb-20">
-      {/* Top Header */}
-      <header className="bg-white border-b border-[#DCD8CB] sticky top-0 z-40 px-4 sm:px-6 py-3.5 sm:py-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+    <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col lg:flex-row overflow-x-clip selection:bg-[#C8F031] selection:text-[#0D0D0C]">
+      {/* Persistent Super-Admin Sidebar (Matches Dashboard Sidebar 1:1) */}
+      <AdminSidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        metrics={metrics}
+        mobileOpen={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebar}
+      />
+
+      {/* Right Column: Sticky Topbar + Main Section Content */}
+      <div className="flex-1 flex flex-col min-w-0 transition-all duration-300">
+        {/* Sticky Topbar matching Dashboard Topbar */}
+        <header className="sticky top-0 z-30 h-[65px] bg-white border-b border-[#DCD8CB] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
+          {/* Left: Mobile Drawer Trigger + Section Title */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <Link
-              to="/app"
-              className="p-1.5 rounded-lg border border-[#DCD8CB] hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors shrink-0"
-              title="Return to Dashboard"
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 text-[#6B675C] hover:text-[#0D0D0C] rounded-lg hover:bg-[#F3F1EA] transition-colors shrink-0 cursor-pointer"
+              aria-label="Open navigation menu"
             >
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <img
-                src={logoImg}
-                alt={`${siteConfig.name} Logo`}
-                className="w-5 h-5 sm:w-6 sm:h-6 object-contain shrink-0"
-              />
-              <span className="font-extrabold text-sm sm:text-lg uppercase tracking-tight font-sans truncate">
-                <span className="hidden sm:inline">{siteConfig.name} </span>Super-Admin
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-extrabold text-sm sm:text-base lg:text-lg tracking-tight uppercase font-sans text-[#0D0D0C] whitespace-nowrap truncate">
+                {activeMeta.title}
+              </span>
+              <span className="text-xs text-[#DCD8CB] font-mono hidden lg:inline shrink-0">/</span>
+              <span className="text-xs text-[#6B675C] font-mono uppercase tracking-wider hidden lg:inline shrink-0">
+                Super-Admin
+              </span>
+              <span className="hidden xl:inline-block text-[10px] font-mono font-bold uppercase bg-[#C8F031] text-[#0D0D0C] px-2 py-0.5 rounded shadow-2xs whitespace-nowrap shrink-0">
+                Governance
               </span>
             </div>
-            <span className="hidden md:inline-block text-[10px] font-mono font-bold uppercase bg-[#C8F031] text-[#0D0D0C] px-2 py-0.5 rounded shadow-2xs whitespace-nowrap shrink-0">
-              Full Governance Control
-            </span>
           </div>
 
+          {/* Right: Refresh + Account Menu */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={reloadAll}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] transition-colors cursor-pointer whitespace-nowrap"
+              aria-label="Refresh Admin Data"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">Refresh</span>
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Refresh</span>
             </button>
-            <Link
-              to="/app"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-mono font-bold uppercase rounded-lg bg-[#0D0D0C] text-[#F3F1EA] hover:bg-[#262522] transition-colors whitespace-nowrap"
-            >
-              <span>Dashboard</span>
-            </Link>
-          </div>
-        </div>
-      </header>
 
-      {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 space-y-8">
-        {/* Super-Admin Authenticator 2FA Status Banner */}
-        <div
-          className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono ${
-            user?.twoFactorEnabled
-              ? 'bg-[#E3EFE7] border-[#1F5A3A]/30 text-[#1F5A3A]'
-              : 'bg-[#FFF8E1] border-[#A66E00]/35 text-[#7A5200]'
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {user?.twoFactorEnabled ? (
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-            ) : (
-              <ShieldAlert className="w-4 h-4 shrink-0" />
-            )}
-            <span>
-              {user?.twoFactorEnabled
-                ? 'Super-Admin Authenticator TOTP 2FA is active on your account.'
-                : 'Security recommendation: Enable Authenticator TOTP 2FA in Account Settings to safeguard Super-Admin controls.'}
-            </span>
+            <UserMenu />
           </div>
-          <Link
-            to="/app/settings"
-            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg border border-current/25 bg-white/80 hover:bg-white font-bold uppercase text-[10px] tracking-wider shrink-0 transition-colors"
-          >
-            {user?.twoFactorEnabled ? 'Manage 2FA' : 'Enable 2FA Now →'}
-          </Link>
-        </div>
+        </header>
 
-        {/* Toast Banner */}
-        {actionSuccess && (
-          <div className="p-3.5 rounded-xl bg-[#0D0D0C] text-[#C8F031] font-mono text-xs font-bold flex items-center justify-between gap-2 shadow-md">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{actionSuccess}</span>
+        {/* Main Workspace Canvas */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-6 xl:p-8 max-w-7xl w-full mx-auto space-y-6">
+          <h1 className="sr-only">
+            {siteConfig.name} Super-Admin Governance Console — {activeMeta.title}
+          </h1>
+
+          {/* Security Notice (Shown only if TOTP 2FA is not enabled yet) */}
+          {!user?.twoFactorEnabled && (
+            <div className="p-3.5 rounded-xl border bg-[#FFF8E1] border-[#A66E00]/35 text-[#7A5200] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>
+                  Security recommendation: Enable Authenticator TOTP 2FA in Account Settings to safeguard Super-Admin controls.
+                </span>
+              </div>
+              <Link
+                to="/app/settings"
+                className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg border border-current/25 bg-white/80 hover:bg-white font-bold uppercase text-[10px] tracking-wider whitespace-nowrap shrink-0 transition-colors"
+              >
+                Enable 2FA Now →
+              </Link>
             </div>
+          )}
+
+          {/* Global KPI Metrics Grid (Quick Section Shortcuts) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5">
             <button
               type="button"
-              onClick={() => setActionSuccess(null)}
-              aria-label="Dismiss notification"
-              className="p-0.5 hover:opacity-80 cursor-pointer"
+              onClick={() => setActiveTab('users')}
+              className={`text-left bg-white rounded-xl border p-4 shadow-2xs flex flex-col justify-between transition-all cursor-pointer ${
+                activeTab === 'users'
+                  ? 'border-[#0D0D0C] ring-1 ring-[#0D0D0C]/15'
+                  : 'border-[#DCD8CB] hover:border-[#0D0D0C]/40'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
+              <div className="flex items-center justify-between gap-2 text-[#6B675C] mb-1.5">
+                <span className="text-[10px] font-mono uppercase tracking-wider truncate">Users</span>
+                <Users className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+              </div>
+              <div className="text-2xl font-extrabold font-mono text-[#0D0D0C]">
+                {metrics?.totalUsers ?? '—'}
+              </div>
             </button>
-          </div>
-        )}
-        {actionError && (
-          <div
-            role="alert"
-            className="p-3.5 rounded-xl bg-[#FDE7E2] border border-[#D8341B]/40 text-[#D8341B] font-mono text-xs font-bold flex items-center justify-between gap-2 shadow-sm"
-          >
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{actionError}</span>
+
+            <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 shadow-2xs flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2 text-[#6B675C] mb-1.5">
+                <span className="text-[10px] font-mono uppercase tracking-wider truncate">Projects</span>
+                <Layers className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+              </div>
+              <div className="text-2xl font-extrabold font-mono text-[#0D0D0C]">
+                {metrics?.totalProjects ?? '—'}
+              </div>
             </div>
+
             <button
               type="button"
-              onClick={() => setActionError(null)}
-              aria-label="Dismiss error"
-              className="p-0.5 hover:opacity-80 cursor-pointer"
+              onClick={() => setActiveTab('dependencies')}
+              className={`text-left bg-white rounded-xl border p-4 shadow-2xs flex flex-col justify-between transition-all cursor-pointer ${
+                activeTab === 'dependencies'
+                  ? 'border-[#0D0D0C] ring-1 ring-[#0D0D0C]/15'
+                  : 'border-[#DCD8CB] hover:border-[#0D0D0C]/40'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
+              <div className="flex items-center justify-between gap-2 text-[#6B675C] mb-1.5">
+                <span className="text-[10px] font-mono uppercase tracking-wider truncate">Dependencies</span>
+                <Server className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+              </div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <span className="text-2xl font-extrabold font-mono text-[#0D0D0C]">
+                  {metrics?.totalDependencies ?? '—'}
+                </span>
+                {metrics && (
+                  <span className="text-[10px] font-mono text-[#6B675C] whitespace-nowrap">
+                    {metrics.healthyDependenciesCount} ok · {metrics.failingDependenciesCount} err
+                  </span>
+                )}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('transactions')}
+              className={`text-left bg-white rounded-xl border p-4 shadow-2xs flex flex-col justify-between transition-all cursor-pointer ${
+                activeTab === 'transactions'
+                  ? 'border-[#0D0D0C] ring-1 ring-[#0D0D0C]/15'
+                  : 'border-[#DCD8CB] hover:border-[#0D0D0C]/40'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[#6B675C] mb-1.5">
+                <span className="text-[10px] font-mono uppercase tracking-wider truncate">Pending UTRs</span>
+                <CreditCard className="w-4 h-4 text-[#F59E0B] shrink-0" />
+              </div>
+              <div className="text-2xl font-extrabold font-mono text-[#0D0D0C]">
+                {metrics?.pendingPaymentsCount ?? '—'}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('logs')}
+              className={`text-left bg-white rounded-xl border p-4 shadow-2xs flex flex-col justify-between transition-all cursor-pointer ${
+                activeTab === 'logs'
+                  ? 'border-[#0D0D0C] ring-1 ring-[#0D0D0C]/15'
+                  : 'border-[#DCD8CB] hover:border-[#0D0D0C]/40'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[#6B675C] mb-1.5">
+                <span className="text-[10px] font-mono uppercase tracking-wider truncate">Drifts Caught</span>
+                <Activity className="w-4 h-4 text-[#D8341B] shrink-0" />
+              </div>
+              <div className="text-2xl font-extrabold font-mono text-[#0D0D0C]">
+                {metrics?.totalDrifts ?? '—'}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('inquiries')}
+              className={`text-left bg-white rounded-xl border p-4 shadow-2xs flex flex-col justify-between transition-all cursor-pointer ${
+                activeTab === 'inquiries'
+                  ? 'border-[#0D0D0C] ring-1 ring-[#0D0D0C]/15'
+                  : 'border-[#DCD8CB] hover:border-[#0D0D0C]/40'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[#6B675C] mb-1.5">
+                <span className="text-[10px] font-mono uppercase tracking-wider truncate">New Inquiries</span>
+                <Inbox className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+              </div>
+              <div className="text-2xl font-extrabold font-mono text-[#0D0D0C]">
+                {metrics?.newInquiriesCount ?? '—'}
+              </div>
             </button>
           </div>
-        )}
 
-        {/* Global KPI Metrics Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
-          <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-[#6B675C] mb-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-wider">Users</span>
-              <Users className="w-4 h-4 text-[#1F5A3A]" />
-            </div>
-            <div className="text-2xl font-extrabold font-mono">{metrics?.totalUsers ?? '—'}</div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-[#6B675C] mb-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-wider">Projects</span>
-              <Layers className="w-4 h-4 text-[#1F5A3A]" />
-            </div>
-            <div className="text-2xl font-extrabold font-mono">{metrics?.totalProjects ?? '—'}</div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-[#6B675C] mb-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-wider">Dependencies</span>
-              <Server className="w-4 h-4 text-[#1F5A3A]" />
-            </div>
-            <div className="text-2xl font-extrabold font-mono">
-              {metrics?.totalDependencies ?? '—'}
-            </div>
-            {metrics && (
-              <div className="text-[10px] font-mono text-[#6B675C] mt-0.5">
-                {metrics.healthyDependenciesCount} ok · {metrics.failingDependenciesCount} err
-              </div>
-            )}
-          </div>
-
-          <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-[#6B675C] mb-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-wider">Pending UTRs</span>
-              <CreditCard className="w-4 h-4 text-[#F59E0B]" />
-            </div>
-            <div className="text-2xl font-extrabold font-mono">
-              {metrics?.pendingPaymentsCount ?? '—'}
+          {/* Active Section Header Banner */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#DCD8CB] pb-3">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-extrabold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
+                {activeMeta.title}
+              </h2>
+              <p className="text-xs font-mono text-[#6B675C]">{activeMeta.subtitle}</p>
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-[#6B675C] mb-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-wider">Drifts Caught</span>
-              <Activity className="w-4 h-4 text-[#D8341B]" />
-            </div>
-            <div className="text-2xl font-extrabold font-mono">{metrics?.totalDrifts ?? '—'}</div>
-          </div>
+          {/* Active Section View with Smooth Fade */}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: 'easeOut' }}
+            >
+              {/* SECTION 1: USERS & RBAC */}
+              {activeTab === 'users' && (
+                <div className="space-y-4">
+                  <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-2xs">
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="w-4 h-4 text-[#6B675C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        aria-label="Search users by name or email"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search users by name or email..."
+                        className="w-full pl-9 pr-4 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none focus:border-[#0D0D0C]"
+                      />
+                    </div>
 
-          <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-[#6B675C] mb-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-wider">New Inquiries</span>
-              <Inbox className="w-4 h-4 text-[#1F5A3A]" />
-            </div>
-            <div className="text-2xl font-extrabold font-mono">
-              {metrics?.newInquiriesCount ?? '—'}
-            </div>
-          </div>
-        </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <select
+                        aria-label="Filter users by plan"
+                        value={planFilter}
+                        onChange={(e) => setPlanFilter(e.target.value)}
+                        className="flex-1 sm:flex-none px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none"
+                      >
+                        <option value="all">All Plans</option>
+                        <option value="free">Free</option>
+                        <option value="developer">Developer</option>
+                        <option value="team">Team</option>
+                        <option value="pro">Pro</option>
+                        <option value="enterprise">Enterprise</option>
+                      </select>
 
-        {/* Navigation Tabs (8 Full-Control Modules) */}
-        <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-3 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('users')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-              activeTab === 'users'
-                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Users ({metrics?.totalUsers ?? 0})</span>
-          </button>
+                      <select
+                        aria-label="Filter users by status"
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                        className="flex-1 sm:flex-none px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none"
+                      >
+                        <option value="all">All Status</option>
+                        <option value="active">Active</option>
+                        <option value="suspended">Suspended</option>
+                      </select>
+                    </div>
+                  </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('pricing')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-              activeTab === 'pricing'
-                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>Price &amp; Quotas</span>
-          </button>
+                  {loadingUsers ? (
+                    <div className="py-12 flex justify-center">
+                      <Spinner />
+                    </div>
+                  ) : usersError ? (
+                    <ErrorBox message={usersError} />
+                  ) : !usersData?.users || usersData.users.length === 0 ? (
+                    <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
+                      No user accounts match the current filters.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Desktop Users Table */}
+                      <div className="hidden md:block bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="bg-[#F3F1EA] border-b border-[#DCD8CB] text-[11px] font-mono uppercase text-[#6B675C]">
+                                <th className="py-3 px-4">User</th>
+                                <th className="py-3 px-4">Plan Tier</th>
+                                <th className="py-3 px-4">Role</th>
+                                <th className="py-3 px-4">Usage</th>
+                                <th className="py-3 px-4">Status</th>
+                                <th className="py-3 px-4">Joined</th>
+                                <th className="py-3 px-4 text-right">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
+                              {usersData.users.map((u) => {
+                                const isPrimaryAdmin = Boolean(u.isPrimaryAdmin);
+                                return (
+                                  <tr key={u._id} className="hover:bg-[#FAF9F5] transition-colors">
+                                    <td className="py-3.5 px-4 max-w-[220px]">
+                                      <div className="font-bold font-sans text-sm text-[#0D0D0C] truncate">
+                                        {u.name || 'Unnamed User'}
+                                      </div>
+                                      <div className="text-[11px] text-[#6B675C] truncate" title={u.email}>
+                                        {u.email}
+                                      </div>
+                                    </td>
+                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                      <span
+                                        className={`inline-block px-2.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                          u.plan === 'enterprise' || u.plan === 'pro'
+                                            ? 'bg-[#0D0D0C] text-[#C8F031]'
+                                            : u.plan === 'team' || u.plan === 'developer'
+                                            ? 'bg-[#1F5A3A]/15 text-[#1F5A3A]'
+                                            : 'bg-[#F3F1EA] text-[#6B675C]'
+                                        }`}
+                                      >
+                                        {u.plan}
+                                      </span>
+                                    </td>
+                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                          u.role === 'admin'
+                                            ? 'bg-[#C8F031] text-[#0D0D0C]'
+                                            : 'bg-[#F3F1EA] text-[#6B675C]'
+                                        }`}
+                                      >
+                                        {u.role === 'admin' && <ShieldCheck className="w-3 h-3 shrink-0" />}
+                                        {u.role}
+                                      </span>
+                                    </td>
+                                    <td className="py-3.5 px-4 text-[#0D0D0C] whitespace-nowrap">
+                                      {u.projectsCount} proj · {u.dependenciesCount || 0} deps
+                                    </td>
+                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                      <span
+                                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                          u.status === 'suspended'
+                                            ? 'bg-red-100 text-red-700'
+                                            : 'bg-emerald-100 text-emerald-800'
+                                        }`}
+                                      >
+                                        {u.status || 'active'}
+                                      </span>
+                                    </td>
+                                    <td className="py-3.5 px-4 text-[#6B675C] whitespace-nowrap">
+                                      <TimeAgo date={u.createdAt} />
+                                    </td>
+                                    <td className="py-3.5 px-4 text-right">
+                                      <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingPlanUser(u);
+                                            setTargetPlan(u.plan);
+                                          }}
+                                          className="h-7 inline-flex items-center gap-1 px-2.5 rounded border border-[#DCD8CB] bg-white hover:bg-[#C8F031] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer"
+                                          title="Change User Plan"
+                                        >
+                                          <Edit3 className="w-3 h-3" />
+                                          <span>Plan</span>
+                                        </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('controls')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-              activeTab === 'controls'
-                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>Live Controls</span>
-          </button>
+                                        {!isPrimaryAdmin && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleRole(u)}
+                                              className="h-7 inline-flex items-center px-2 rounded border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer"
+                                              title="Toggle Admin Role"
+                                            >
+                                              {u.role === 'admin' ? 'Demote' : 'Make Admin'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleStatus(u)}
+                                              className="h-7 w-7 inline-flex items-center justify-center rounded border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors cursor-pointer"
+                                              title={
+                                                u.status === 'suspended'
+                                                  ? 'Activate User'
+                                                  : 'Suspend User'
+                                              }
+                                              aria-label={
+                                                u.status === 'suspended'
+                                                  ? 'Activate User'
+                                                  : 'Suspend User'
+                                              }
+                                            >
+                                              {u.status === 'suspended' ? (
+                                                <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                                              ) : (
+                                                <UserX className="w-3.5 h-3.5 text-amber-600" />
+                                              )}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setDeletingUser(u)}
+                                              className="h-7 w-7 inline-flex items-center justify-center rounded border border-[#DCD8CB] bg-white hover:bg-red-50 text-red-600 transition-colors cursor-pointer"
+                                              title="Delete User & Data"
+                                              aria-label="Delete User & Data"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          </>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('transactions')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-              activeTab === 'transactions'
-                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
-            }`}
-          >
-            <CreditCard className="w-3.5 h-3.5" />
-            <span>Payments / UTR</span>
-            {(metrics?.pendingPaymentsCount || 0) > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-[#C8F031] text-[#0D0D0C] font-extrabold">
-                {metrics?.pendingPaymentsCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('dependencies')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-              activeTab === 'dependencies'
-                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
-            }`}
-          >
-            <Server className="w-3.5 h-3.5" />
-            <span>Dependencies ({metrics?.totalDependencies ?? 0})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('logs')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-              activeTab === 'logs'
-                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
-            }`}
-          >
-            <Activity className="w-3.5 h-3.5" />
-            <span>Drifts &amp; Alerts</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('inquiries')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-              activeTab === 'inquiries'
-                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
-            }`}
-          >
-            <Mail className="w-3.5 h-3.5" />
-            <span>Inquiries</span>
-            {(metrics?.newInquiriesCount || 0) > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-[#D8341B] text-white font-extrabold">
-                {metrics?.newInquiriesCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('audit')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
-              activeTab === 'audit'
-                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
-                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
-            }`}
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>Audit Logs</span>
-          </button>
-        </div>
-
-        {/* TAB 1: USERS & RBAC */}
-        {activeTab === 'users' && (
-          <div className="space-y-4">
-            <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-[#6B675C] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search users by name or email..."
-                  className="w-full pl-9 pr-4 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none focus:border-[#0D0D0C]"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <select
-                  value={planFilter}
-                  onChange={(e) => setPlanFilter(e.target.value)}
-                  className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none"
-                >
-                  <option value="all">All Plans</option>
-                  <option value="free">Free</option>
-                  <option value="developer">Developer</option>
-                  <option value="team">Team</option>
-                  <option value="pro">Pro</option>
-                  <option value="enterprise">Enterprise</option>
-                </select>
-
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none"
-                >
-                  <option value="all">All Status</option>
-                  <option value="active">Active</option>
-                  <option value="suspended">Suspended</option>
-                </select>
-              </div>
-            </div>
-
-            {loadingUsers ? (
-              <div className="py-12 flex justify-center">
-                <Spinner />
-              </div>
-            ) : usersError ? (
-              <ErrorBox message={usersError} />
-            ) : (
-              <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-[#F3F1EA] border-b border-[#DCD8CB] text-[11px] font-mono uppercase text-[#6B675C]">
-                        <th className="py-3 px-4">User</th>
-                        <th className="py-3 px-4">Plan Tier</th>
-                        <th className="py-3 px-4">Role</th>
-                        <th className="py-3 px-4">Usage</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4">Joined</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
-                      {usersData?.users.map((u) => {
-                        const isPrimaryAdmin = Boolean(u.isPrimaryAdmin);
-                        return (
-                          <tr key={u._id} className="hover:bg-[#FAF9F5] transition-colors">
-                            <td className="py-3.5 px-4">
-                              <div className="font-bold font-sans text-sm text-[#0D0D0C]">
-                                {u.name || 'Unnamed User'}
+                      {/* Mobile Users Card List */}
+                      <div className="md:hidden space-y-3">
+                        {usersData.users.map((u) => {
+                          const isPrimaryAdmin = Boolean(u.isPrimaryAdmin);
+                          return (
+                            <div
+                              key={u._id}
+                              className="bg-white rounded-xl border border-[#DCD8CB] p-4 space-y-3 shadow-2xs"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0 flex-1">
+                                  <h3 className="font-sans font-bold text-sm text-[#0D0D0C] truncate">
+                                    {u.name || 'Unnamed User'}
+                                  </h3>
+                                  <p className="text-xs font-mono text-[#6B675C] break-all">
+                                    {u.email}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
+                                    u.status === 'suspended'
+                                      ? 'bg-red-100 text-red-700'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  {u.status || 'active'}
+                                </span>
                               </div>
-                              <div className="text-[11px] text-[#6B675C]">{u.email}</div>
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <span
-                                className={`inline-block px-2.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                  u.plan === 'enterprise' || u.plan === 'pro'
-                                    ? 'bg-[#0D0D0C] text-[#C8F031]'
-                                    : u.plan === 'team' || u.plan === 'developer'
-                                    ? 'bg-[#1F5A3A]/15 text-[#1F5A3A]'
-                                    : 'bg-[#F3F1EA] text-[#6B675C]'
-                                }`}
-                              >
-                                {u.plan}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                  u.role === 'admin'
-                                    ? 'bg-[#C8F031] text-[#0D0D0C]'
-                                    : 'bg-[#F3F1EA] text-[#6B675C]'
-                                }`}
-                              >
-                                {u.role === 'admin' && <ShieldCheck className="w-3 h-3" />}
-                                {u.role}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4 text-[#0D0D0C]">
-                              {u.projectsCount} proj · {u.dependenciesCount || 0} deps
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <span
-                                className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                  u.status === 'suspended'
-                                    ? 'bg-red-100 text-red-700'
-                                    : 'bg-emerald-100 text-emerald-800'
-                                }`}
-                              >
-                                {u.status || 'active'}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4 text-[#6B675C]">
-                              <TimeAgo date={u.createdAt} />
-                            </td>
-                            <td className="py-3.5 px-4 text-right">
-                              <div className="inline-flex items-center justify-end gap-1.5">
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono pt-2 border-t border-[#DCD8CB]/70">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                      u.plan === 'enterprise' || u.plan === 'pro'
+                                        ? 'bg-[#0D0D0C] text-[#C8F031]'
+                                        : u.plan === 'team' || u.plan === 'developer'
+                                        ? 'bg-[#1F5A3A]/15 text-[#1F5A3A]'
+                                        : 'bg-[#F3F1EA] text-[#6B675C]'
+                                    }`}
+                                  >
+                                    {u.plan}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                      u.role === 'admin'
+                                        ? 'bg-[#C8F031] text-[#0D0D0C]'
+                                        : 'bg-[#F3F1EA] text-[#6B675C]'
+                                    }`}
+                                  >
+                                    {u.role}
+                                  </span>
+                                </div>
+
+                                <span className="text-[11px] text-[#6B675C]">
+                                  {u.projectsCount} proj · {u.dependenciesCount || 0} deps · <TimeAgo date={u.createdAt} />
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setEditingPlanUser(u);
                                     setTargetPlan(u.plan);
                                   }}
-                                  className="px-2.5 py-1 rounded border border-[#DCD8CB] bg-white hover:bg-[#C8F031] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer"
-                                  title="Change User Plan"
+                                  className="h-8 inline-flex items-center gap-1 px-3 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA] hover:bg-[#C8F031] text-[#0D0D0C] font-mono font-bold text-[11px] uppercase transition-colors cursor-pointer whitespace-nowrap"
                                 >
-                                  <Edit3 className="w-3 h-3 inline mr-1" />
-                                  Plan
+                                  <Edit3 className="w-3 h-3" />
+                                  <span>Change Plan</span>
                                 </button>
 
                                 {!isPrimaryAdmin && (
@@ -972,20 +1085,15 @@ export default function AdminPage() {
                                     <button
                                       type="button"
                                       onClick={() => handleToggleRole(u)}
-                                      className="px-2 py-1 rounded border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer"
-                                      title="Toggle Admin Role"
+                                      className="h-8 inline-flex items-center px-3 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#0D0D0C] font-mono font-bold text-[11px] uppercase transition-colors cursor-pointer whitespace-nowrap"
                                     >
                                       {u.role === 'admin' ? 'Demote' : 'Make Admin'}
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => handleToggleStatus(u)}
-                                      className="p-1.5 rounded border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors cursor-pointer"
-                                      title={
-                                        u.status === 'suspended'
-                                          ? 'Activate User'
-                                          : 'Suspend User'
-                                      }
+                                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] transition-colors cursor-pointer"
+                                      aria-label={u.status === 'suspended' ? 'Activate User' : 'Suspend User'}
                                     >
                                       {u.status === 'suspended' ? (
                                         <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -996,654 +1104,769 @@ export default function AdminPage() {
                                     <button
                                       type="button"
                                       onClick={() => setDeletingUser(u)}
-                                      className="p-1.5 rounded border border-[#DCD8CB] bg-white hover:bg-red-50 text-red-600 transition-colors cursor-pointer"
-                                      title="Delete User & Data"
+                                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#DCD8CB] bg-white hover:bg-red-50 text-red-600 transition-colors cursor-pointer"
+                                      aria-label="Delete User & Data"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
                                     </button>
                                   </>
                                 )}
                               </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </div>
-              </div>
-            )}
-          </div>
-        )}
+              )}
 
-        {/* TAB 2: DYNAMIC PRICING, QUOTAS & SYSTEM CONTROLS */}
-        {activeTab === 'pricing' && sysForm && (
-          <form onSubmit={handleSaveSystemConfig} className="space-y-6">
-            {/* Payment Gateway & Scanner Master Controls */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Billing & UPI Gateway Box */}
-              <div className="bg-white rounded-xl border border-[#DCD8CB] p-6 space-y-4 shadow-2xs">
-                <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-                  <div>
-                    <h3 className="font-sans font-extrabold text-base text-[#0D0D0C]">
-                      Payment Gateway &amp; UPI Controls
-                    </h3>
-                    <p className="text-xs font-mono text-[#6B675C]">
-                      Control checkout availability and UPI merchant VPA live
-                    </p>
+              {/* SECTION 2: DYNAMIC PRICING, QUOTAS & SYSTEM CONTROLS */}
+              {activeTab === 'pricing' && (
+                loadingSysConfig && !sysForm ? (
+                  <div className="py-12 flex justify-center">
+                    <Spinner />
                   </div>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={sysForm.paymentsEnabled}
-                      onChange={(e) =>
-                        setSysForm({ ...sysForm, paymentsEnabled: e.target.checked })
-                      }
-                      className="w-4 h-4 accent-[#0D0D0C]"
-                    />
-                    <span className="font-mono text-xs font-bold uppercase">
-                      {sysForm.paymentsEnabled ? 'Checkout ON' : 'Checkout OFF'}
-                    </span>
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
-                  <div>
-                    <label className="block text-[11px] text-[#6B675C] mb-1">Active Provider</label>
-                    <select
-                      value={sysForm.paymentProvider}
-                      onChange={(e) =>
-                        setSysForm({
-                          ...sysForm,
-                          paymentProvider: e.target.value as any
-                        })
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-                    >
-                      <option value="upi_qr">UPI QR + UTR</option>
-                      <option value="razorpay">Razorpay</option>
-                      <option value="stripe">Stripe</option>
-                      <option value="manual">Manual Invoice</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-[#6B675C] mb-1">Merchant UPI VPA</label>
-                    <input
-                      type="text"
-                      value={sysForm.upiVpa}
-                      onChange={(e) => setSysForm({ ...sysForm, upiVpa: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-[#6B675C] mb-1">UPI Payee Name</label>
-                    <input
-                      type="text"
-                      value={sysForm.upiPayeeName}
-                      onChange={(e) => setSysForm({ ...sysForm, upiPayeeName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Scanner & Maintenance Controls Box */}
-              <div className="bg-white rounded-xl border border-[#DCD8CB] p-6 space-y-4 shadow-2xs">
-                <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-                  <div>
-                    <h3 className="font-sans font-extrabold text-base text-[#0D0D0C]">
-                      Scanner Engine &amp; Maintenance
-                    </h3>
-                    <p className="text-xs font-mono text-[#6B675C]">
-                      Control background cron surveillance and concurrency limits
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={sysForm.scanEnabled}
-                        onChange={(e) =>
-                          setSysForm({ ...sysForm, scanEnabled: e.target.checked })
-                        }
-                        className="w-4 h-4 accent-[#0D0D0C]"
-                      />
-                      <span className="font-mono text-xs font-bold uppercase">Scanner ON</span>
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={sysForm.maintenanceMode}
-                        onChange={(e) =>
-                          setSysForm({ ...sysForm, maintenanceMode: e.target.checked })
-                        }
-                        className="w-4 h-4 accent-[#D8341B]"
-                      />
-                      <span className="font-mono text-xs font-bold uppercase text-[#D8341B]">
-                        Maintenance
-                      </span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
-                  <div>
-                    <label className="block text-[11px] text-[#6B675C] mb-1">
-                      Scan Timeout (ms)
-                    </label>
-                    <NumericField
-                      min={3000}
-                      max={60000}
-                      fallback={20000}
-                      value={sysForm.scanTimeoutMs}
-                      onCommit={(next) => setSysForm({ ...sysForm, scanTimeoutMs: next })}
-                      className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-[#6B675C] mb-1">
-                      Max Concurrent Scans
-                    </label>
-                    <NumericField
-                      min={1}
-                      max={50}
-                      fallback={5}
-                      value={sysForm.maxConcurrentScans}
-                      onCommit={(next) => setSysForm({ ...sysForm, maxConcurrentScans: next })}
-                      className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Dynamic Plan Tiers Editor Table */}
-            <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
-              <div className="p-5 border-b border-[#DCD8CB] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F3F1EA]/60">
-                <div>
-                  <h3 className="font-sans font-extrabold text-base text-[#0D0D0C]">
-                    Dynamic Subscription Pricing, Discounts &amp; Quota Matrix
-                  </h3>
-                  <p className="text-xs font-mono text-[#6B675C]">
-                    Configure Monthly &amp; Annual base prices plus per-tier discount % (0–90%). Changes sync live across Landing Page, Checkout Modal, and Order Totals.
-                  </p>
-                </div>
-                <button
-                  type="submit"
-                  disabled={savingConfig}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors shrink-0"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{savingConfig ? 'Saving...' : 'Save Live Configuration'}</span>
-                </button>
-              </div>
-
-              <div className="divide-y divide-[#DCD8CB]">
-                {sysForm.plans.map((tier, idx) => {
-                  const discountEligible = isDiscountEligiblePlan(tier.id);
-                  const mDisc = discountEligible
-                    ? clampDiscountPercent(tier.monthlyDiscountPercent)
-                    : 0;
-                  const aDisc = discountEligible
-                    ? clampDiscountPercent(tier.annualDiscountPercent)
-                    : 0;
-                  const netInrM = computeDiscountedPrice(tier.pricing.inr.monthly, mDisc) as number;
-                  const netInrA = computeDiscountedPrice(tier.pricing.inr.annual, aDisc) as number;
-                  const netUsdM = computeDiscountedPrice(tier.pricing.usd.monthly, mDisc) as number;
-                  const netUsdA = computeDiscountedPrice(tier.pricing.usd.annual, aDisc) as number;
-                  const annualMatchesMonthly =
-                    tier.pricing.inr.annual === tier.pricing.inr.monthly &&
-                    tier.pricing.usd.annual === tier.pricing.usd.monthly;
-
-                  return (
-                    <div key={tier.id} className="p-5 space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <span className="px-2.5 py-1 rounded bg-[#0D0D0C] text-[#C8F031] font-mono text-xs font-bold uppercase">
-                            {tier.id}
-                          </span>
-                          <input
-                            type="text"
-                            value={tier.name}
-                            onChange={(e) =>
-                              updatePlanField(idx, (t) => ({ ...t, name: e.target.value }))
-                            }
-                            className="font-sans font-extrabold text-base px-2.5 py-1 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                          />
+                ) : sysConfigError && !sysForm ? (
+                  <ErrorBox message={sysConfigError} />
+                ) : sysForm ? (
+                <form onSubmit={handleSaveSystemConfig} className="space-y-6">
+                  {/* Payment Gateway & Scanner Master Controls */}
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                    {/* Billing & UPI Gateway Box */}
+                    <div className="bg-white rounded-xl border border-[#DCD8CB] p-5 sm:p-6 space-y-4 shadow-2xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="font-sans font-extrabold text-base text-[#0D0D0C] truncate">
+                            Payment Gateway &amp; UPI Controls
+                          </h3>
+                          <p className="text-xs font-mono text-[#6B675C]">
+                            Control checkout availability and UPI merchant VPA live
+                          </p>
                         </div>
-
-                        <label className="inline-flex items-center gap-2 font-mono text-xs cursor-pointer">
+                        <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0">
                           <input
                             type="checkbox"
-                            checked={tier.isPick}
+                            checked={sysForm.paymentsEnabled}
                             onChange={(e) =>
-                              updatePlanField(idx, (t) => ({ ...t, isPick: e.target.checked }))
+                              setSysForm({ ...sysForm, paymentsEnabled: e.target.checked })
                             }
                             className="w-4 h-4 accent-[#0D0D0C]"
                           />
-                          <span className="font-bold uppercase">Highlight as &quot;POPULAR&quot;</span>
+                          <span className="font-mono text-xs font-bold uppercase">
+                            {sysForm.paymentsEnabled ? 'Checkout ON' : 'Checkout OFF'}
+                          </span>
                         </label>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 font-mono text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
                         <div>
-                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                            INR Monthly Base (₹)
-                          </label>
-                          <NumericField
-                            min={0}
-                            fallback={0}
-                            value={tier.pricing.inr.monthly}
-                            onCommit={(next) =>
-                              updatePlanField(idx, (t) => ({
-                                ...t,
-                                pricing: {
-                                  ...t.pricing,
-                                  inr: { ...t.pricing.inr, monthly: next }
-                                }
-                              }))
+                          <label className="block text-[11px] text-[#6B675C] mb-1">Active Provider</label>
+                          <select
+                            value={sysForm.paymentProvider}
+                            onChange={(e) =>
+                              setSysForm({
+                                ...sysForm,
+                                paymentProvider: e.target.value as any
+                              })
                             }
-                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
-                          />
+                            className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
+                          >
+                            <option value="upi_qr">UPI QR + UTR</option>
+                            <option value="razorpay">Razorpay</option>
+                            <option value="stripe">Stripe</option>
+                            <option value="manual">Manual Invoice</option>
+                          </select>
                         </div>
-
                         <div>
-                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                            INR Annual Base/mo (₹)
-                          </label>
-                          <NumericField
-                            min={0}
-                            fallback={0}
-                            value={tier.pricing.inr.annual}
-                            onCommit={(next) =>
-                              updatePlanField(idx, (t) => ({
-                                ...t,
-                                pricing: {
-                                  ...t.pricing,
-                                  inr: { ...t.pricing.inr, annual: next }
-                                }
-                              }))
-                            }
-                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                            USD Monthly Base ($)
-                          </label>
-                          <NumericField
-                            min={0}
-                            fallback={0}
-                            value={tier.pricing.usd.monthly}
-                            onCommit={(next) =>
-                              updatePlanField(idx, (t) => ({
-                                ...t,
-                                pricing: {
-                                  ...t.pricing,
-                                  usd: { ...t.pricing.usd, monthly: next }
-                                }
-                              }))
-                            }
-                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                            USD Annual Base/mo ($)
-                          </label>
-                          <NumericField
-                            min={0}
-                            fallback={0}
-                            value={tier.pricing.usd.annual}
-                            onCommit={(next) =>
-                              updatePlanField(idx, (t) => ({
-                                ...t,
-                                pricing: {
-                                  ...t.pricing,
-                                  usd: { ...t.pricing.usd, annual: next }
-                                }
-                              }))
-                            }
-                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                            Max Projects
-                          </label>
-                          <NumericField
-                            min={1}
-                            fallback={1}
-                            value={tier.maxProjects}
-                            onCommit={(next) =>
-                              updatePlanField(idx, (t) => ({
-                                ...t,
-                                maxProjects: next
-                              }))
-                            }
-                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                            Max Dependencies
-                          </label>
-                          <NumericField
-                            min={1}
-                            fallback={1}
-                            value={tier.maxDependencies}
-                            onCommit={(next) =>
-                              updatePlanField(idx, (t) => ({
-                                ...t,
-                                maxDependencies: next
-                              }))
-                            }
-                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                            Scan Interval (Min)
-                          </label>
-                          <NumericField
-                            min={1}
-                            fallback={5}
-                            value={tier.scanIntervalMinutes}
-                            onCommit={(next) =>
-                              updatePlanField(idx, (t) => ({
-                                ...t,
-                                scanIntervalMinutes: next
-                              }))
-                            }
-                            className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Per-Tier Dynamic Monthly & Annual Discounts + Live Price Preview */}
-                      {discountEligible ? (
-                        <div className="rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/55 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 font-mono text-xs">
-                          <div className="flex flex-wrap items-end gap-3">
-                            <div>
-                              <label className="block text-[10px] text-[#6B675C] uppercase mb-1 font-bold">
-                                Monthly Discount (%)
-                              </label>
-                              <NumericField
-                                min={0}
-                                max={90}
-                                step={1}
-                                fallback={0}
-                                value={mDisc}
-                                onCommit={(next) =>
-                                  updatePlanField(idx, (t) => ({
-                                    ...t,
-                                    monthlyDiscountPercent: clampDiscountPercent(next)
-                                  }))
-                                }
-                                className="w-32 px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-white font-bold text-[#0D0D0C]"
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-[10px] text-[#6B675C] uppercase mb-1 font-bold">
-                                Annual Discount (%)
-                              </label>
-                              <NumericField
-                                min={0}
-                                max={90}
-                                step={1}
-                                fallback={0}
-                                value={aDisc}
-                                onCommit={(next) =>
-                                  updatePlanField(idx, (t) => ({
-                                    ...t,
-                                    annualDiscountPercent: clampDiscountPercent(next)
-                                  }))
-                                }
-                                className="w-32 px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-white font-bold text-[#0D0D0C]"
-                              />
-                            </div>
-
-                            <button
-                              type="button"
-                              disabled={annualMatchesMonthly}
-                              onClick={() =>
-                                updatePlanField(idx, (t) => ({
-                                  ...t,
-                                  pricing: {
-                                    inr: { ...t.pricing.inr, annual: t.pricing.inr.monthly },
-                                    usd: { ...t.pricing.usd, annual: t.pricing.usd.monthly }
-                                  }
-                                }))
-                              }
-                              className={`px-3 py-1.5 rounded border text-[11px] font-bold transition-colors ${
-                                annualMatchesMonthly
-                                  ? 'border-[#DCD8CB] bg-white/50 text-[#9A9589] cursor-default'
-                                  : 'border-[#0D0D0C] bg-white hover:bg-[#0D0D0C] hover:text-[#C8F031] text-[#0D0D0C] cursor-pointer'
-                              }`}
-                              title="Copy Monthly Base price to Annual Base so Annual Discount % applies directly cleanly on Monthly price"
-                            >
-                              {annualMatchesMonthly
-                                ? 'Annual Base = Monthly'
-                                : 'Set Annual Base = Monthly'}
-                            </button>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] bg-white px-3.5 py-2 rounded-md border border-[#DCD8CB]">
-                            <div>
-                              <span className="text-[#6B675C] uppercase mr-1.5">Monthly Net:</span>
-                              {mDisc > 0 && (
-                                <span className="line-through text-[#8E8B80] mr-1">
-                                  ₹{tier.pricing.inr.monthly.toLocaleString('en-IN')}
-                                </span>
-                              )}
-                              <span className="font-bold text-[#0D0D0C]">
-                                ₹{netInrM.toLocaleString('en-IN')}
-                              </span>
-                              <span className="text-[#6B675C] mx-1">/</span>
-                              {mDisc > 0 && (
-                                <span className="line-through text-[#8E8B80] mr-1">
-                                  ${tier.pricing.usd.monthly.toLocaleString('en-US')}
-                                </span>
-                              )}
-                              <span className="font-bold text-[#0D0D0C]">
-                                ${netUsdM.toLocaleString('en-US')}
-                              </span>
-                              {mDisc > 0 && (
-                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C] font-bold text-[10px]">
-                                  -{mDisc}%
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="border-l border-[#DCD8CB] pl-4">
-                              <span className="text-[#6B675C] uppercase mr-1.5">Annual Net/mo:</span>
-                              {aDisc > 0 && (
-                                <span className="line-through text-[#8E8B80] mr-1">
-                                  ₹{tier.pricing.inr.annual.toLocaleString('en-IN')}
-                                </span>
-                              )}
-                              <span className="font-bold text-[#0D0D0C]">
-                                ₹{netInrA.toLocaleString('en-IN')}
-                              </span>
-                              <span className="text-[#6B675C] mx-1">/</span>
-                              {aDisc > 0 && (
-                                <span className="line-through text-[#8E8B80] mr-1">
-                                  ${tier.pricing.usd.annual.toLocaleString('en-US')}
-                                </span>
-                              )}
-                              <span className="font-bold text-[#0D0D0C]">
-                                ${netUsdA.toLocaleString('en-US')}
-                              </span>
-                              {aDisc > 0 && (
-                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C] font-bold text-[10px]">
-                                  -{aDisc}%
-                                </span>
-                              )}
-                              <span className="text-[#6B675C] ml-2">
-                                (₹{(netInrA * 12).toLocaleString('en-IN')}/yr)
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="rounded-lg border border-dashed border-[#DCD8CB] bg-[#F3F1EA]/35 px-3.5 py-2 font-mono text-[11px] text-[#6B675C]">
-                          Discounts disabled for{' '}
-                          <span className="font-bold uppercase text-[#0D0D0C]">{tier.name}</span>{' '}
-                          ({tier.id === 'free' ? 'Free $0 tier' : 'Custom enterprise billing'})
-                        </div>
-                      )}
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-xs">
-                        <div>
-                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                            Limits Summary Text
-                          </label>
+                          <label className="block text-[11px] text-[#6B675C] mb-1">Merchant UPI VPA</label>
                           <input
                             type="text"
-                            value={tier.limitsText}
-                            onChange={(e) =>
-                              updatePlanField(idx, (t) => ({ ...t, limitsText: e.target.value }))
-                            }
-                            className="w-full px-3 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                            value={sysForm.upiVpa}
+                            onChange={(e) => setSysForm({ ...sysForm, upiVpa: e.target.value })}
+                            className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                            Features (Comma-Separated)
-                          </label>
+                          <label className="block text-[11px] text-[#6B675C] mb-1">UPI Payee Name</label>
                           <input
                             type="text"
-                            value={tier.features.join(', ')}
-                            onChange={(e) =>
-                              updatePlanField(idx, (t) => ({
-                                ...t,
-                                features: e.target.value
-                                  .split(',')
-                                  .map((s) => s.trim())
-                                  .filter(Boolean)
-                              }))
-                            }
-                            className="w-full px-3 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                            value={sysForm.upiPayeeName}
+                            onChange={(e) => setSysForm({ ...sysForm, upiPayeeName: e.target.value })}
+                            className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
                           />
                         </div>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          </form>
-        )}
 
-        {/* TAB 2B: LIVE ENV, TURNSTILE, EMAIL, PAYMENT & AUTH CONTROLS */}
-        {activeTab === 'controls' && sysForm && (
-          <LiveControlsPanel
-            sysForm={sysForm}
-            setSysForm={setSysForm}
-            secretDrafts={secretDrafts}
-            setSecretDrafts={setSecretDrafts}
-            clearSecrets={clearSecrets}
-            setClearSecrets={setClearSecrets}
-            savingConfig={savingConfig}
-            onSave={handleSaveSystemConfig}
-            defaultTestEmail={user?.email || ''}
-          />
-        )}
-
-        {/* TAB 3: PAYMENTS & UPI UTR APPROVALS */}
-        {activeTab === 'transactions' && (
-          <div className="space-y-4">
-            <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
-                  Subscription Orders &amp; UPI UTR Verification Queue
-                </h3>
-                <p className="text-xs font-mono text-[#6B675C]">
-                  Approving a pending UTR order automatically upgrades the user&apos;s workspace tier and dispatches a confirmation email.
-                </p>
-              </div>
-              <select
-                value={txStatusFilter}
-                onChange={(e) => setTxStatusFilter(e.target.value)}
-                className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB]"
-              >
-                <option value="all">All Transactions</option>
-                <option value="pending_approval">Pending UTR Approval</option>
-                <option value="completed">Completed</option>
-                <option value="failed">Rejected / Failed</option>
-                <option value="refunded">Refunded</option>
-              </select>
-            </div>
-
-            {loadingTx ? (
-              <div className="py-12 flex justify-center">
-                <Spinner />
-              </div>
-            ) : !transactions || transactions.length === 0 ? (
-              <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
-                No payment transactions recorded yet.
-              </div>
-            ) : (
-              <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-[#F3F1EA] border-b border-[#DCD8CB] text-[11px] font-mono uppercase text-[#6B675C]">
-                        <th className="py-3 px-4">Order ID</th>
-                        <th className="py-3 px-4">User Email</th>
-                        <th className="py-3 px-4">Plan &amp; Cycle</th>
-                        <th className="py-3 px-4">Amount</th>
-                        <th className="py-3 px-4">UTR / Payment Ref</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4 text-right">Governance Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
-                      {transactions.map((tx) => (
-                        <tr key={tx._id} className="hover:bg-[#FAF9F5]">
-                          <td className="py-3.5 px-4 font-bold">{tx.orderId}</td>
-                          <td className="py-3.5 px-4">{tx.userEmail}</td>
-                          <td className="py-3.5 px-4">
-                            <span className="font-bold uppercase">{tx.plan}</span> ({tx.billingCycle})
-                          </td>
-                          <td className="py-3.5 px-4 font-bold">
-                            {tx.currency} {tx.amount.toLocaleString()}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <code className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] font-bold text-[#0D0D0C]">
-                              {tx.paymentId || 'Awaiting Ref'}
-                            </code>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                tx.status === 'completed'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : tx.status === 'pending_approval'
-                                  ? 'bg-[#C8F031] text-[#0D0D0C]'
-                                  : tx.status === 'refunded'
-                                  ? 'bg-purple-100 text-purple-800'
-                                  : tx.status === 'failed'
-                                  ? 'bg-red-100 text-red-700'
-                                  : 'bg-[#F3F1EA] text-[#6B675C]'
-                              }`}
-                            >
-                              {tx.status.replace('_', ' ')}
+                    {/* Scanner & Maintenance Controls Box */}
+                    <div className="bg-white rounded-xl border border-[#DCD8CB] p-5 sm:p-6 space-y-4 shadow-2xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="font-sans font-extrabold text-base text-[#0D0D0C] truncate">
+                            Scanner Engine &amp; Maintenance
+                          </h3>
+                          <p className="text-xs font-mono text-[#6B675C]">
+                            Control background cron surveillance and concurrency limits
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-4 whitespace-nowrap shrink-0">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={sysForm.scanEnabled}
+                              onChange={(e) =>
+                                setSysForm({ ...sysForm, scanEnabled: e.target.checked })
+                              }
+                              className="w-4 h-4 accent-[#0D0D0C]"
+                            />
+                            <span className="font-mono text-xs font-bold uppercase">Scanner ON</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={sysForm.maintenanceMode}
+                              onChange={(e) =>
+                                setSysForm({ ...sysForm, maintenanceMode: e.target.checked })
+                              }
+                              className="w-4 h-4 accent-[#D8341B]"
+                            />
+                            <span className="font-mono text-xs font-bold uppercase text-[#D8341B]">
+                              Maintenance
                             </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-right">
-                            <div className="inline-flex items-center gap-1.5">
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
+                        <div>
+                          <label className="block text-[11px] text-[#6B675C] mb-1">
+                            Scan Timeout (ms)
+                          </label>
+                          <NumericField
+                            min={3000}
+                            max={60000}
+                            fallback={20000}
+                            value={sysForm.scanTimeoutMs}
+                            onCommit={(next) => setSysForm({ ...sysForm, scanTimeoutMs: next })}
+                            className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-[#6B675C] mb-1">
+                            Max Concurrent Scans
+                          </label>
+                          <NumericField
+                            min={1}
+                            max={50}
+                            fallback={5}
+                            value={sysForm.maxConcurrentScans}
+                            onCommit={(next) => setSysForm({ ...sysForm, maxConcurrentScans: next })}
+                            className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Dynamic Plan Tiers Editor Table */}
+                  <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
+                    <div className="p-5 border-b border-[#DCD8CB] flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#F3F1EA]/60">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-sans font-extrabold text-base text-[#0D0D0C] truncate">
+                          Dynamic Subscription Pricing, Discounts &amp; Quota Matrix
+                        </h3>
+                        <p className="text-xs font-mono text-[#6B675C]">
+                          Configure Monthly &amp; Annual base prices plus per-tier discount % (0–90%). Changes sync live across Landing Page, Checkout Modal, and Order Totals.
+                        </p>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={savingConfig}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Save className="w-4 h-4 shrink-0" />
+                        <span>{savingConfig ? 'Saving...' : 'Save Live Configuration'}</span>
+                      </button>
+                    </div>
+
+                    <div className="divide-y divide-[#DCD8CB]">
+                      {sysForm.plans.map((tier, idx) => {
+                        const discountEligible = isDiscountEligiblePlan(tier.id);
+                        const mDisc = discountEligible
+                          ? clampDiscountPercent(tier.monthlyDiscountPercent)
+                          : 0;
+                        const aDisc = discountEligible
+                          ? clampDiscountPercent(tier.annualDiscountPercent)
+                          : 0;
+                        const netInrM = computeDiscountedPrice(tier.pricing.inr.monthly, mDisc) as number;
+                        const netInrA = computeDiscountedPrice(tier.pricing.inr.annual, aDisc) as number;
+                        const netUsdM = computeDiscountedPrice(tier.pricing.usd.monthly, mDisc) as number;
+                        const netUsdA = computeDiscountedPrice(tier.pricing.usd.annual, aDisc) as number;
+                        const annualMatchesMonthly =
+                          tier.pricing.inr.annual === tier.pricing.inr.monthly &&
+                          tier.pricing.usd.annual === tier.pricing.usd.monthly;
+
+                        return (
+                          <div key={tier.id} className="p-5 space-y-4">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span className="px-2.5 py-1 rounded bg-[#0D0D0C] text-[#C8F031] font-mono text-xs font-bold uppercase shrink-0">
+                                  {tier.id}
+                                </span>
+                                <input
+                                  type="text"
+                                  value={tier.name}
+                                  onChange={(e) =>
+                                    updatePlanField(idx, (t) => ({ ...t, name: e.target.value }))
+                                  }
+                                  className="min-w-0 flex-1 sm:flex-none font-sans font-extrabold text-base px-2.5 py-1 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                                />
+                              </div>
+
+                              <label className="inline-flex items-center gap-2 font-mono text-xs cursor-pointer whitespace-nowrap shrink-0">
+                                <input
+                                  type="checkbox"
+                                  checked={tier.isPick}
+                                  onChange={(e) =>
+                                    updatePlanField(idx, (t) => ({ ...t, isPick: e.target.checked }))
+                                  }
+                                  className="w-4 h-4 accent-[#0D0D0C]"
+                                />
+                                <span className="font-bold uppercase">Highlight as &quot;POPULAR&quot;</span>
+                              </label>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3 font-mono text-xs">
+                              <div>
+                                <label className="block text-[10px] text-[#6B675C] uppercase mb-1 truncate">
+                                  INR Monthly (₹)
+                                </label>
+                                <NumericField
+                                  min={0}
+                                  fallback={0}
+                                  value={tier.pricing.inr.monthly}
+                                  onCommit={(next) =>
+                                    updatePlanField(idx, (t) => ({
+                                      ...t,
+                                      pricing: {
+                                        ...t.pricing,
+                                        inr: { ...t.pricing.inr, monthly: next }
+                                      }
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-[#6B675C] uppercase mb-1 truncate">
+                                  INR Annual/mo (₹)
+                                </label>
+                                <NumericField
+                                  min={0}
+                                  fallback={0}
+                                  value={tier.pricing.inr.annual}
+                                  onCommit={(next) =>
+                                    updatePlanField(idx, (t) => ({
+                                      ...t,
+                                      pricing: {
+                                        ...t.pricing,
+                                        inr: { ...t.pricing.inr, annual: next }
+                                      }
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-[#6B675C] uppercase mb-1 truncate">
+                                  USD Monthly ($)
+                                </label>
+                                <NumericField
+                                  min={0}
+                                  fallback={0}
+                                  value={tier.pricing.usd.monthly}
+                                  onCommit={(next) =>
+                                    updatePlanField(idx, (t) => ({
+                                      ...t,
+                                      pricing: {
+                                        ...t.pricing,
+                                        usd: { ...t.pricing.usd, monthly: next }
+                                      }
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-[#6B675C] uppercase mb-1 truncate">
+                                  USD Annual/mo ($)
+                                </label>
+                                <NumericField
+                                  min={0}
+                                  fallback={0}
+                                  value={tier.pricing.usd.annual}
+                                  onCommit={(next) =>
+                                    updatePlanField(idx, (t) => ({
+                                      ...t,
+                                      pricing: {
+                                        ...t.pricing,
+                                        usd: { ...t.pricing.usd, annual: next }
+                                      }
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA] font-bold"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-[#6B675C] uppercase mb-1 truncate">
+                                  Max Projects
+                                </label>
+                                <NumericField
+                                  min={1}
+                                  fallback={1}
+                                  value={tier.maxProjects}
+                                  onCommit={(next) =>
+                                    updatePlanField(idx, (t) => ({
+                                      ...t,
+                                      maxProjects: next
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-[#6B675C] uppercase mb-1 truncate">
+                                  Max Dependencies
+                                </label>
+                                <NumericField
+                                  min={1}
+                                  fallback={1}
+                                  value={tier.maxDependencies}
+                                  onCommit={(next) =>
+                                    updatePlanField(idx, (t) => ({
+                                      ...t,
+                                      maxDependencies: next
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-[#6B675C] uppercase mb-1 truncate">
+                                  Scan Interval (Min)
+                                </label>
+                                <NumericField
+                                  min={1}
+                                  fallback={5}
+                                  value={tier.scanIntervalMinutes}
+                                  onCommit={(next) =>
+                                    updatePlanField(idx, (t) => ({
+                                      ...t,
+                                      scanIntervalMinutes: next
+                                    }))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Per-Tier Dynamic Monthly & Annual Discounts + Live Price Preview */}
+                            {discountEligible ? (
+                              <div className="rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/55 p-3.5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 font-mono text-xs">
+                                <div className="flex flex-wrap items-end gap-3">
+                                  <div>
+                                    <label className="block text-[10px] text-[#6B675C] uppercase mb-1 font-bold">
+                                      Monthly Discount (%)
+                                    </label>
+                                    <NumericField
+                                      min={0}
+                                      max={90}
+                                      step={1}
+                                      fallback={0}
+                                      value={mDisc}
+                                      onCommit={(next) =>
+                                        updatePlanField(idx, (t) => ({
+                                          ...t,
+                                          monthlyDiscountPercent: clampDiscountPercent(next)
+                                        }))
+                                      }
+                                      className="w-28 sm:w-32 px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-white font-bold text-[#0D0D0C]"
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[10px] text-[#6B675C] uppercase mb-1 font-bold">
+                                      Annual Discount (%)
+                                    </label>
+                                    <NumericField
+                                      min={0}
+                                      max={90}
+                                      step={1}
+                                      fallback={0}
+                                      value={aDisc}
+                                      onCommit={(next) =>
+                                        updatePlanField(idx, (t) => ({
+                                          ...t,
+                                          annualDiscountPercent: clampDiscountPercent(next)
+                                        }))
+                                      }
+                                      className="w-28 sm:w-32 px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-white font-bold text-[#0D0D0C]"
+                                    />
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    disabled={annualMatchesMonthly}
+                                    onClick={() =>
+                                      updatePlanField(idx, (t) => ({
+                                        ...t,
+                                        pricing: {
+                                          inr: { ...t.pricing.inr, annual: t.pricing.inr.monthly },
+                                          usd: { ...t.pricing.usd, annual: t.pricing.usd.monthly }
+                                        }
+                                      }))
+                                    }
+                                    className={`px-3 py-1.5 rounded border text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+                                      annualMatchesMonthly
+                                        ? 'border-[#DCD8CB] bg-white/50 text-[#9A9589] cursor-default'
+                                        : 'border-[#0D0D0C] bg-white hover:bg-[#0D0D0C] hover:text-[#C8F031] text-[#0D0D0C] cursor-pointer'
+                                    }`}
+                                    title="Copy Monthly Base price to Annual Base so Annual Discount % applies directly cleanly on Monthly price"
+                                  >
+                                    {annualMatchesMonthly
+                                      ? 'Annual Base = Monthly'
+                                      : 'Set Annual Base = Monthly'}
+                                  </button>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-4 text-[11px] bg-white px-3.5 py-2 rounded-md border border-[#DCD8CB]">
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className="text-[#6B675C] uppercase mr-1">Monthly Net:</span>
+                                    {mDisc > 0 && (
+                                      <span className="line-through text-[#8E8B80]">
+                                        ₹{tier.pricing.inr.monthly.toLocaleString('en-IN')}
+                                      </span>
+                                    )}
+                                    <span className="font-bold text-[#0D0D0C]">
+                                      ₹{netInrM.toLocaleString('en-IN')}
+                                    </span>
+                                    <span className="text-[#6B675C]">/</span>
+                                    {mDisc > 0 && (
+                                      <span className="line-through text-[#8E8B80]">
+                                        ${tier.pricing.usd.monthly.toLocaleString('en-US')}
+                                      </span>
+                                    )}
+                                    <span className="font-bold text-[#0D0D0C]">
+                                      ${netUsdM.toLocaleString('en-US')}
+                                    </span>
+                                    {mDisc > 0 && (
+                                      <span className="ml-1 px-1.5 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C] font-bold text-[10px]">
+                                        -{mDisc}%
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-1 sm:border-l sm:border-[#DCD8CB] sm:pl-4">
+                                    <span className="text-[#6B675C] uppercase mr-1">Annual Net/mo:</span>
+                                    {aDisc > 0 && (
+                                      <span className="line-through text-[#8E8B80]">
+                                        ₹{tier.pricing.inr.annual.toLocaleString('en-IN')}
+                                      </span>
+                                    )}
+                                    <span className="font-bold text-[#0D0D0C]">
+                                      ₹{netInrA.toLocaleString('en-IN')}
+                                    </span>
+                                    <span className="text-[#6B675C]">/</span>
+                                    {aDisc > 0 && (
+                                      <span className="line-through text-[#8E8B80]">
+                                        ${tier.pricing.usd.annual.toLocaleString('en-US')}
+                                      </span>
+                                    )}
+                                    <span className="font-bold text-[#0D0D0C]">
+                                      ${netUsdA.toLocaleString('en-US')}
+                                    </span>
+                                    {aDisc > 0 && (
+                                      <span className="ml-1 px-1.5 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C] font-bold text-[10px]">
+                                        -{aDisc}%
+                                      </span>
+                                    )}
+                                    <span className="text-[#6B675C] ml-1">
+                                      (₹{(netInrA * 12).toLocaleString('en-IN')}/yr)
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="rounded-lg border border-dashed border-[#DCD8CB] bg-[#F3F1EA]/35 px-3.5 py-2 font-mono text-[11px] text-[#6B675C]">
+                                Discounts disabled for{' '}
+                                <span className="font-bold uppercase text-[#0D0D0C]">{tier.name}</span>{' '}
+                                ({tier.id === 'free' ? 'Free $0 tier' : 'Custom enterprise billing'})
+                              </div>
+                            )}
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-xs">
+                              <div>
+                                <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                                  Limits Summary Text
+                                </label>
+                                <input
+                                  type="text"
+                                  value={tier.limitsText}
+                                  onChange={(e) =>
+                                    updatePlanField(idx, (t) => ({ ...t, limitsText: e.target.value }))
+                                  }
+                                  className="w-full px-3 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
+                                  Features (Comma-Separated)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={tier.features.join(', ')}
+                                  onChange={(e) =>
+                                    updatePlanField(idx, (t) => ({
+                                      ...t,
+                                      features: e.target.value
+                                        .split(',')
+                                        .map((s) => s.trim())
+                                        .filter(Boolean)
+                                    }))
+                                  }
+                                  className="w-full px-3 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Bottom Save Button */}
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingConfig}
+                      className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap"
+                    >
+                      <Save className="w-4 h-4 shrink-0" />
+                      <span>{savingConfig ? 'Saving...' : 'Save Live Configuration'}</span>
+                    </button>
+                  </div>
+                </form>
+                ) : null
+              )}
+
+              {/* SECTION 3: LIVE ENV, TURNSTILE, EMAIL, PAYMENT & AUTH CONTROLS */}
+              {activeTab === 'controls' && (
+                loadingSysConfig && !sysForm ? (
+                  <div className="py-12 flex justify-center">
+                    <Spinner />
+                  </div>
+                ) : sysConfigError && !sysForm ? (
+                  <ErrorBox message={sysConfigError} />
+                ) : sysForm ? (
+                  <LiveControlsPanel
+                    sysForm={sysForm}
+                    setSysForm={setSysForm}
+                    secretDrafts={secretDrafts}
+                    setSecretDrafts={setSecretDrafts}
+                    clearSecrets={clearSecrets}
+                    setClearSecrets={setClearSecrets}
+                    savingConfig={savingConfig}
+                    onSave={handleSaveSystemConfig}
+                    defaultTestEmail={user?.email || ''}
+                  />
+                ) : null
+              )}
+
+              {/* SECTION 4: PAYMENTS & UPI UTR APPROVALS */}
+              {activeTab === 'transactions' && (
+                <div className="space-y-4">
+                  <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
+                        Subscription Orders &amp; UPI UTR Verification Queue
+                      </h3>
+                      <p className="text-xs font-mono text-[#6B675C]">
+                        Approving a pending UTR order automatically upgrades the user&apos;s workspace tier and dispatches a confirmation email.
+                      </p>
+                    </div>
+                    <select
+                      aria-label="Filter transactions by status"
+                      value={txStatusFilter}
+                      onChange={(e) => setTxStatusFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] shrink-0"
+                    >
+                      <option value="all">All Transactions</option>
+                      <option value="pending_approval">Pending UTR Approval</option>
+                      <option value="completed">Completed</option>
+                      <option value="failed">Rejected / Failed</option>
+                      <option value="refunded">Refunded</option>
+                    </select>
+                  </div>
+
+                  {loadingTx ? (
+                    <div className="py-12 flex justify-center">
+                      <Spinner />
+                    </div>
+                  ) : txError ? (
+                    <ErrorBox message={txError} />
+                  ) : !transactions || transactions.length === 0 ? (
+                    <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
+                      No payment transactions recorded yet.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Desktop Transactions Table */}
+                      <div className="hidden md:block bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="bg-[#F3F1EA] border-b border-[#DCD8CB] text-[11px] font-mono uppercase text-[#6B675C]">
+                                <th className="py-3 px-4">Order ID</th>
+                                <th className="py-3 px-4">User Email</th>
+                                <th className="py-3 px-4">Plan &amp; Cycle</th>
+                                <th className="py-3 px-4">Amount</th>
+                                <th className="py-3 px-4">UTR / Payment Ref</th>
+                                <th className="py-3 px-4">Status</th>
+                                <th className="py-3 px-4 text-right">Governance Action</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
+                              {transactions.map((tx) => (
+                                <tr key={tx._id} className="hover:bg-[#FAF9F5]">
+                                  <td className="py-3.5 px-4 font-bold whitespace-nowrap">{tx.orderId}</td>
+                                  <td className="py-3.5 px-4 max-w-[200px] truncate" title={tx.userEmail}>
+                                    {tx.userEmail}
+                                  </td>
+                                  <td className="py-3.5 px-4 whitespace-nowrap">
+                                    <span className="font-bold uppercase">{tx.plan}</span> ({tx.billingCycle})
+                                  </td>
+                                  <td className="py-3.5 px-4 font-bold whitespace-nowrap">
+                                    {tx.currency} {tx.amount.toLocaleString()}
+                                  </td>
+                                  <td className="py-3.5 px-4 whitespace-nowrap">
+                                    <code className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] font-bold text-[#0D0D0C]">
+                                      {tx.paymentId || 'Awaiting Ref'}
+                                    </code>
+                                  </td>
+                                  <td className="py-3.5 px-4 whitespace-nowrap">
+                                    <span
+                                      className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                        tx.status === 'completed'
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : tx.status === 'pending_approval'
+                                          ? 'bg-[#C8F031] text-[#0D0D0C]'
+                                          : tx.status === 'refunded'
+                                          ? 'bg-purple-100 text-purple-800'
+                                          : tx.status === 'failed'
+                                          ? 'bg-red-100 text-red-700'
+                                          : 'bg-[#F3F1EA] text-[#6B675C]'
+                                      }`}
+                                    >
+                                      {tx.status.replace('_', ' ')}
+                                    </span>
+                                  </td>
+                                  <td className="py-3.5 px-4 text-right">
+                                    <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                                      {tx.status !== 'completed' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleTransactionAction(tx._id, 'completed')}
+                                          className="h-7 px-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer"
+                                        >
+                                          Approve &amp; Upgrade
+                                        </button>
+                                      )}
+                                      {tx.status !== 'failed' && tx.status !== 'completed' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleTransactionAction(tx._id, 'failed')}
+                                          className="h-7 px-2.5 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-[10px] uppercase cursor-pointer"
+                                        >
+                                          Reject
+                                        </button>
+                                      )}
+                                      {tx.status === 'completed' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleTransactionAction(tx._id, 'refunded')}
+                                          className="h-7 inline-flex items-center gap-1 px-2.5 rounded bg-white hover:bg-[#F3F1EA] text-[#6B675C] border border-[#DCD8CB] font-bold text-[10px] uppercase cursor-pointer"
+                                        >
+                                          <RotateCcw className="w-3 h-3" />
+                                          <span>Refund</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      {/* Mobile Transactions Cards */}
+                      <div className="md:hidden space-y-3">
+                        {transactions.map((tx) => (
+                          <div
+                            key={tx._id}
+                            className="bg-white rounded-xl border border-[#DCD8CB] p-4 space-y-3 shadow-2xs font-mono text-xs"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <div className="font-bold text-[#0D0D0C] truncate">{tx.orderId}</div>
+                                <div className="text-[11px] text-[#6B675C] break-all">{tx.userEmail}</div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
+                                  tx.status === 'completed'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : tx.status === 'pending_approval'
+                                    ? 'bg-[#C8F031] text-[#0D0D0C]'
+                                    : tx.status === 'refunded'
+                                    ? 'bg-purple-100 text-purple-800'
+                                    : tx.status === 'failed'
+                                    ? 'bg-red-100 text-red-700'
+                                    : 'bg-[#F3F1EA] text-[#6B675C]'
+                                }`}
+                              >
+                                {tx.status.replace('_', ' ')}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DCD8CB]/70">
+                              <span>
+                                <strong className="uppercase">{tx.plan}</strong> ({tx.billingCycle})
+                              </span>
+                              <span className="font-bold text-sm text-[#0D0D0C]">
+                                {tx.currency} {tx.amount.toLocaleString()}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 bg-[#F3F1EA]/70 rounded-lg px-3 py-2">
+                              <span className="text-[11px] text-[#6B675C]">UTR / Ref:</span>
+                              <code className="font-bold text-[#0D0D0C] select-all break-all text-right">
+                                {tx.paymentId || 'Awaiting Ref'}
+                              </code>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
                               {tx.status !== 'completed' && (
                                 <button
                                   type="button"
                                   onClick={() => handleTransactionAction(tx._id, 'completed')}
-                                  className="px-2.5 py-1 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer"
+                                  className="h-8 px-3 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[11px] uppercase transition-colors cursor-pointer whitespace-nowrap"
                                 >
                                   Approve &amp; Upgrade
                                 </button>
@@ -1652,7 +1875,7 @@ export default function AdminPage() {
                                 <button
                                   type="button"
                                   onClick={() => handleTransactionAction(tx._id, 'failed')}
-                                  className="px-2.5 py-1 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-[10px] uppercase cursor-pointer"
+                                  className="h-8 px-3 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-[11px] uppercase cursor-pointer whitespace-nowrap"
                                 >
                                   Reject
                                 </button>
@@ -1661,123 +1884,204 @@ export default function AdminPage() {
                                 <button
                                   type="button"
                                   onClick={() => handleTransactionAction(tx._id, 'refunded')}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white hover:bg-[#F3F1EA] text-[#6B675C] border border-[#DCD8CB] font-bold text-[10px] uppercase cursor-pointer"
+                                  className="h-8 inline-flex items-center gap-1 px-3 rounded-lg bg-white hover:bg-[#F3F1EA] text-[#6B675C] border border-[#DCD8CB] font-bold text-[11px] uppercase cursor-pointer whitespace-nowrap"
                                 >
                                   <RotateCcw className="w-3 h-3" />
                                   <span>Refund</span>
                                 </button>
                               )}
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
-              </div>
-            )}
-          </div>
-        )}
+              )}
 
-        {/* TAB 4: GLOBAL DEPENDENCIES & SCANNER */}
-        {activeTab === 'dependencies' && (
-          <div className="space-y-4">
-            <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-[#6B675C] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={depSearch}
-                  onChange={(e) => setDepSearch(e.target.value)}
-                  placeholder="Search dependencies by name or endpoint URL..."
-                  className="w-full pl-9 pr-4 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none"
-                />
-              </div>
-              <select
-                value={depStatusFilter}
-                onChange={(e) => setDepStatusFilter(e.target.value)}
-                className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB]"
-              >
-                <option value="all">All Scan States</option>
-                <option value="unchanged">Healthy (Unchanged)</option>
-                <option value="changed">Drift Detected</option>
-                <option value="first_snapshot">Baseline Snapshot</option>
-                <option value="error">Failing / Error</option>
-              </select>
-            </div>
+              {/* SECTION 5: GLOBAL DEPENDENCIES & SCANNER */}
+              {activeTab === 'dependencies' && (
+                <div className="space-y-4">
+                  <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-2xs">
+                    <div className="relative flex-1 min-w-0">
+                      <Search className="w-4 h-4 text-[#6B675C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        aria-label="Search dependencies by name or URL"
+                        value={depSearch}
+                        onChange={(e) => setDepSearch(e.target.value)}
+                        placeholder="Search dependencies by name or endpoint URL..."
+                        className="w-full pl-9 pr-4 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none focus:border-[#0D0D0C]"
+                      />
+                    </div>
+                    <select
+                      aria-label="Filter dependencies by scan status"
+                      value={depStatusFilter}
+                      onChange={(e) => setDepStatusFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] shrink-0"
+                    >
+                      <option value="all">All Scan States</option>
+                      <option value="unchanged">Healthy (Unchanged)</option>
+                      <option value="changed">Drift Detected</option>
+                      <option value="first_snapshot">Baseline Snapshot</option>
+                      <option value="error">Failing / Error</option>
+                    </select>
+                  </div>
 
-            {loadingDeps ? (
-              <div className="py-12 flex justify-center">
-                <Spinner />
-              </div>
-            ) : !dependencies || dependencies.length === 0 ? (
-              <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
-                No dependencies registered across workspaces.
-              </div>
-            ) : (
-              <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-[#F3F1EA] border-b border-[#DCD8CB] text-[11px] font-mono uppercase text-[#6B675C]">
-                        <th className="py-3 px-4">Dependency &amp; URL</th>
-                        <th className="py-3 px-4">Protocol</th>
-                        <th className="py-3 px-4">Workspace / Owner</th>
-                        <th className="py-3 px-4">Scan Status</th>
-                        <th className="py-3 px-4">Last Scanned</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
-                      {dependencies.map((d) => (
-                        <tr key={d._id} className="hover:bg-[#FAF9F5]">
-                          <td className="py-3.5 px-4 max-w-xs">
-                            <div className="font-bold font-sans text-sm text-[#0D0D0C] truncate">
-                              {d.name}
+                  {loadingDeps ? (
+                    <div className="py-12 flex justify-center">
+                      <Spinner />
+                    </div>
+                  ) : depsError ? (
+                    <ErrorBox message={depsError} />
+                  ) : !dependencies || dependencies.length === 0 ? (
+                    <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
+                      No dependencies registered across workspaces.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Desktop Dependencies Table */}
+                      <div className="hidden md:block bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="bg-[#F3F1EA] border-b border-[#DCD8CB] text-[11px] font-mono uppercase text-[#6B675C]">
+                                <th className="py-3 px-4">Dependency &amp; URL</th>
+                                <th className="py-3 px-4">Protocol</th>
+                                <th className="py-3 px-4">Workspace / Owner</th>
+                                <th className="py-3 px-4">Scan Status</th>
+                                <th className="py-3 px-4">Last Scanned</th>
+                                <th className="py-3 px-4 text-right">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
+                              {dependencies.map((d) => (
+                                <tr key={d._id} className="hover:bg-[#FAF9F5]">
+                                  <td className="py-3.5 px-4 max-w-xs">
+                                    <div className="font-bold font-sans text-sm text-[#0D0D0C] truncate">
+                                      {d.name}
+                                    </div>
+                                    <div className="text-[11px] text-[#6B675C] truncate" title={d.url}>
+                                      {d.url}
+                                    </div>
+                                    {d.lastError && (
+                                      <div className="text-[10px] text-[#D8341B] mt-0.5 truncate" title={d.lastError}>
+                                        ⚠ {d.lastError}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-3.5 px-4 whitespace-nowrap">
+                                    <span className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] text-[10px] font-bold uppercase">
+                                      {d.type || 'mcp'}
+                                    </span>
+                                  </td>
+                                  <td className="py-3.5 px-4 max-w-[200px]">
+                                    <div className="font-bold text-[#0D0D0C] truncate">{d.projectName}</div>
+                                    <div className="text-[11px] text-[#6B675C] truncate">
+                                      {d.userEmail} ({d.userPlan})
+                                    </div>
+                                  </td>
+                                  <td className="py-3.5 px-4 whitespace-nowrap">
+                                    <span
+                                      className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                        d.lastScanStatus === 'error'
+                                          ? 'bg-red-100 text-red-700'
+                                          : d.lastScanStatus === 'changed'
+                                          ? 'bg-amber-100 text-amber-800'
+                                          : 'bg-emerald-100 text-emerald-800'
+                                      }`}
+                                    >
+                                      {d.lastScanStatus || 'pending'}
+                                    </span>
+                                  </td>
+                                  <td className="py-3.5 px-4 text-[#6B675C] whitespace-nowrap">
+                                    {d.lastScannedAt ? <TimeAgo date={d.lastScannedAt} /> : 'Never'}
+                                  </td>
+                                  <td className="py-3.5 px-4 text-right">
+                                    <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                                      <button
+                                        type="button"
+                                        disabled={scanningDepId === d._id}
+                                        onClick={() => handleAdminScanDependency(d._id, d.name)}
+                                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer disabled:opacity-50"
+                                      >
+                                        <Play className="w-3 h-3" />
+                                        <span>{scanningDepId === d._id ? 'Scanning...' : 'Scan Now'}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeletingDep({ id: d._id, name: d.name })}
+                                        className="h-7 w-7 inline-flex items-center justify-center rounded border border-[#DCD8CB] bg-white hover:bg-red-50 text-red-600 cursor-pointer"
+                                        title="Delete Dependency"
+                                        aria-label="Delete Dependency"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      {/* Mobile Dependencies Cards */}
+                      <div className="md:hidden space-y-3">
+                        {dependencies.map((d) => (
+                          <div
+                            key={d._id}
+                            className="bg-white rounded-xl border border-[#DCD8CB] p-4 space-y-3 shadow-2xs font-mono text-xs"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <h3 className="font-sans font-bold text-sm text-[#0D0D0C] truncate">
+                                  {d.name}
+                                </h3>
+                                <p className="text-[11px] text-[#6B675C] break-all">{d.url}</p>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
+                                  d.lastScanStatus === 'error'
+                                    ? 'bg-red-100 text-red-700'
+                                    : d.lastScanStatus === 'changed'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                {d.lastScanStatus || 'pending'}
+                              </span>
                             </div>
-                            <div className="text-[11px] text-[#6B675C] truncate" title={d.url}>
-                              {d.url}
-                            </div>
+
                             {d.lastError && (
-                              <div className="text-[10px] text-[#D8341B] mt-0.5 truncate">
+                              <div className="p-2 rounded bg-red-50 border border-red-200 text-[11px] text-[#D8341B] break-words">
                                 ⚠ {d.lastError}
                               </div>
                             )}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] text-[10px] font-bold uppercase">
-                              {d.type || 'mcp'}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <div className="font-bold text-[#0D0D0C]">{d.projectName}</div>
-                            <div className="text-[11px] text-[#6B675C]">
-                              {d.userEmail} ({d.userPlan})
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DCD8CB]/70">
+                              <div className="min-w-0">
+                                <div className="font-bold text-[#0D0D0C] truncate">{d.projectName}</div>
+                                <div className="text-[11px] text-[#6B675C] truncate">
+                                  {d.userEmail} ({d.userPlan})
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] text-[10px] font-bold uppercase">
+                                  {d.type || 'mcp'}
+                                </span>
+                                <span className="text-[11px] text-[#6B675C]">
+                                  {d.lastScannedAt ? <TimeAgo date={d.lastScannedAt} /> : 'Never'}
+                                </span>
+                              </div>
                             </div>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                d.lastScanStatus === 'error'
-                                  ? 'bg-red-100 text-red-700'
-                                  : d.lastScanStatus === 'changed'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-emerald-100 text-emerald-800'
-                              }`}
-                            >
-                              {d.lastScanStatus || 'pending'}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-[#6B675C]">
-                            {d.lastScannedAt ? <TimeAgo date={d.lastScannedAt} /> : 'Never'}
-                          </td>
-                          <td className="py-3.5 px-4 text-right">
-                            <div className="inline-flex items-center gap-1.5">
+
+                            <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 disabled={scanningDepId === d._id}
                                 onClick={() => handleAdminScanDependency(d._id, d.name)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer disabled:opacity-50"
+                                className="h-8 inline-flex items-center gap-1 px-3 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[11px] uppercase transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >
                                 <Play className="w-3 h-3" />
                                 <span>{scanningDepId === d._id ? 'Scanning...' : 'Scan Now'}</span>
@@ -1785,318 +2089,398 @@ export default function AdminPage() {
                               <button
                                 type="button"
                                 onClick={() => setDeletingDep({ id: d._id, name: d.name })}
-                                className="p-1.5 rounded border border-[#DCD8CB] bg-white hover:bg-red-50 text-red-600 cursor-pointer"
-                                title="Delete Dependency"
+                                className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#DCD8CB] bg-white hover:bg-red-50 text-red-600 cursor-pointer"
+                                aria-label="Delete Dependency"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
-              </div>
-            )}
-          </div>
-        )}
+              )}
 
-        {/* TAB 5: GLOBAL DRIFTS & ALERT DISPATCH LOGS */}
-        {activeTab === 'logs' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Global Schema Drifts */}
-            <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
-              <div className="p-4 border-b border-[#DCD8CB] bg-[#F3F1EA]/60">
-                <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
-                  Recent Global Schema Drifts ({logsData?.drifts?.length ?? 0})
-                </h3>
-              </div>
-              <div className="divide-y divide-[#DCD8CB] max-h-[520px] overflow-y-auto">
-                {logsData?.drifts?.map((dr: any) => (
-                  <div key={dr._id} className="p-4 space-y-1 font-mono text-xs">
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                          dr.risk === 'critical'
-                            ? 'bg-red-100 text-red-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {dr.risk} risk
-                      </span>
-                      <span className="text-[11px] text-[#6B675C]">
-                        <TimeAgo date={dr.createdAt} />
-                      </span>
-                    </div>
-                    <div className="font-bold text-[#0D0D0C]">
-                      {dr.dependencyId?.name || 'Dependency'} · {dr.projectId?.name || 'Project'}
-                    </div>
-                    <div className="text-[11px] text-[#6B675C]">
-                      {dr.changes?.length || 0} breaking change(s) · Status: {dr.status}
-                    </div>
+              {/* SECTION 6: GLOBAL DRIFTS & ALERT DISPATCH LOGS */}
+              {activeTab === 'logs' && (
+                loadingLogs && !logsData ? (
+                  <div className="py-12 flex justify-center">
+                    <Spinner />
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Global Alert Dispatch History */}
-            <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
-              <div className="p-4 border-b border-[#DCD8CB] bg-[#F3F1EA]/60">
-                <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
-                  Global Alert Dispatch Logs ({logsData?.alerts?.length ?? 0})
-                </h3>
-              </div>
-              <div className="divide-y divide-[#DCD8CB] max-h-[520px] overflow-y-auto">
-                {logsData?.alerts?.map((al: any) => (
-                  <div key={al._id} className="p-4 space-y-1 font-mono text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="uppercase font-bold text-[10px] px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB]">
-                        {al.channel}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold uppercase ${
-                          al.status === 'sent' ? 'text-emerald-700' : 'text-red-600'
-                        }`}
-                      >
-                        {al.status === 'sent' ? '✔ Delivered' : '✖ Failed'}
-                      </span>
+                ) : logsError && !logsData ? (
+                  <ErrorBox message={logsError} />
+                ) : (
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                  {/* Global Schema Drifts */}
+                  <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
+                    <div className="p-4 border-b border-[#DCD8CB] bg-[#F3F1EA]/60">
+                      <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
+                        Recent Global Schema Drifts ({logsData?.drifts?.length ?? 0})
+                      </h3>
                     </div>
-                    <div className="font-bold text-[#0D0D0C] truncate">{al.subject}</div>
-                    <div className="text-[11px] text-[#6B675C] truncate">
-                      To: {al.recipient} · <TimeAgo date={al.createdAt} />
-                    </div>
-                    {al.error && <div className="text-[10px] text-red-600">Error: {al.error}</div>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 6: CONTACT INQUIRIES */}
-        {activeTab === 'inquiries' && (
-          <div className="space-y-4">
-            {!inquiries || inquiries.length === 0 ? (
-              <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
-                No contact inquiries received yet.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4">
-                {inquiries.map((inq) => (
-                  <div
-                    key={inq._id}
-                    className="bg-white rounded-xl border border-[#DCD8CB] p-5 space-y-3 shadow-2xs"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#DCD8CB]">
-                      <div>
-                        <h4 className="font-sans font-bold text-base text-[#0D0D0C]">
-                          {inq.name}
-                        </h4>
-                        <a
-                          href={`mailto:${inq.email}`}
-                          className="text-xs font-mono text-[#1F5A3A] hover:underline"
-                        >
-                          {inq.email}
-                        </a>
+                    {!logsData?.drifts || logsData.drifts.length === 0 ? (
+                      <div className="p-10 text-center font-mono text-xs text-[#6B675C]">
+                        No schema drifts logged across monitored endpoints yet.
                       </div>
-
-                      <div className="flex items-center gap-2 font-mono text-xs">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            inq.status === 'new'
-                              ? 'bg-[#C8F031] text-[#0D0D0C]'
-                              : inq.status === 'reviewed'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-emerald-100 text-emerald-800'
-                          }`}
-                        >
-                          {inq.status}
-                        </span>
-                        <span className="text-[#6B675C]">
-                          <TimeAgo date={inq.createdAt} />
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="text-sm text-[#3A3832] whitespace-pre-wrap leading-relaxed">
-                      {inq.message}
-                    </p>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateInquiryStatus(inq._id, 'reviewed')}
-                          className="px-3 py-1 rounded border border-[#DCD8CB] bg-[#F3F1EA] hover:bg-[#E6E2D6] text-xs font-mono font-bold uppercase cursor-pointer"
-                        >
-                          Mark Reviewed
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateInquiryStatus(inq._id, 'resolved')}
-                          className="px-3 py-1 rounded bg-[#0D0D0C] text-[#C8F031] text-xs font-mono font-bold uppercase cursor-pointer"
-                        >
-                          Mark Resolved
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteInquiry(inq._id)}
-                          className="p-1.5 rounded border border-[#DCD8CB] text-red-600 hover:bg-red-50 cursor-pointer"
-                          title="Delete Inquiry"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      <a
-                        href={`mailto:${inq.email}?subject=Regarding%20your%20${siteConfig.name}%20inquiry`}
-                        className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#1F5A3A] hover:underline"
-                      >
-                        <Mail className="w-3.5 h-3.5" />
-                        <span>Reply via Email →</span>
-                      </a>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* TAB 8: SUPER-ADMIN AUDIT LOGS */}
-        {activeTab === 'audit' && (
-          <div className="space-y-4">
-            <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
-                  Super-Admin Security &amp; Governance Audit Trail
-                </h3>
-                <p className="text-[11px] font-mono text-[#6B675C] mt-0.5">
-                  Tamper-evident record of configuration edits, billing overrides, user suspensions, and inquiry actions.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={auditActionFilter}
-                  onChange={(e) => setAuditActionFilter(e.target.value)}
-                  className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none"
-                >
-                  <option value="all">All Actions</option>
-                  <option value="system_config">System Config Updates</option>
-                  <option value="transaction">Payment &amp; UTR Actions</option>
-                  <option value="user">User Role / Status / Plan</option>
-                  <option value="dependency">Dependency Deletions</option>
-                  <option value="inquiry">Inquiry Actions</option>
-                  <option value="email">Test Email Dispatches</option>
-                </select>
-                {(['csv', 'json'] as const).map((fmt) => (
-                  <button
-                    key={fmt}
-                    type="button"
-                    onClick={() => {
-                      const params = new URLSearchParams({ format: fmt });
-                      if (auditActionFilter !== 'all') params.set('action', auditActionFilter);
-                      downloadApiFile(`/admin/audit-logs/export?${params.toString()}`, `unbrekt-admin-audit.${fmt}`).catch(
-                        (err: any) => setActionError(err?.message || 'Audit export failed')
-                      );
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-xs font-mono font-bold uppercase cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{fmt}</span>
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => reloadAuditLogs()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-xs font-mono font-bold cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Reload</span>
-                </button>
-              </div>
-            </div>
-
-            {loadingAuditLogs ? (
-              <div className="py-12 flex justify-center">
-                <Spinner />
-              </div>
-            ) : !auditLogs || auditLogs.length === 0 ? (
-              <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
-                No administrative audit entries found for the selected filter.
-              </div>
-            ) : (
-              <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-[#F3F1EA] border-b border-[#DCD8CB] text-[11px] font-mono uppercase text-[#6B675C]">
-                        <th className="py-3 px-4">When</th>
-                        <th className="py-3 px-4">Admin</th>
-                        <th className="py-3 px-4">Action</th>
-                        <th className="py-3 px-4">Target</th>
-                        <th className="py-3 px-4">Details</th>
-                        <th className="py-3 px-4">Source IP</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
-                      {auditLogs.map((entry) => (
-                        <tr key={entry._id} className="hover:bg-[#FAF9F5] align-top">
-                          <td className="py-3 px-4 text-[#6B675C] whitespace-nowrap">
-                            <TimeAgo date={entry.createdAt} />
-                          </td>
-                          <td className="py-3 px-4 font-bold text-[#0D0D0C] whitespace-nowrap">
-                            {entry.adminEmail}
-                          </td>
-                          <td className="py-3 px-4 whitespace-nowrap">
-                            <span className="inline-block px-2 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] text-[10px] font-bold uppercase">
-                              {entry.action}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-[#3A3832] whitespace-nowrap">
-                            {entry.targetType || '—'}
-                            {entry.targetId ? (
-                              <span className="block text-[10px] text-[#6B675C] truncate max-w-[160px]" title={entry.targetId}>
-                                {entry.targetId}
+                    ) : (
+                      <div className="divide-y divide-[#DCD8CB] max-h-[520px] overflow-y-auto">
+                        {logsData.drifts.map((dr: any) => (
+                          <div key={dr._id} className="p-4 space-y-1 font-mono text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase whitespace-nowrap ${
+                                  dr.risk === 'critical'
+                                    ? 'bg-red-100 text-red-700'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {dr.risk} risk
                               </span>
-                            ) : null}
-                          </td>
-                          <td className="py-3 px-4 text-[11px] text-[#5C594F] max-w-md break-all">
-                            {entry.detailsParsed
-                              ? JSON.stringify(entry.detailsParsed)
-                              : entry.details || '—'}
-                          </td>
-                          <td className="py-3 px-4 text-[#6B675C] whitespace-nowrap">
-                            {entry.ip || '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                              <span className="text-[11px] text-[#6B675C] whitespace-nowrap">
+                                <TimeAgo date={dr.createdAt} />
+                              </span>
+                            </div>
+                            <div className="font-bold text-[#0D0D0C] truncate">
+                              {dr.dependencyId?.name || 'Dependency'} · {dr.projectId?.name || 'Project'}
+                            </div>
+                            <div className="text-[11px] text-[#6B675C]">
+                              {dr.changes?.length || 0} breaking change(s) · Status: {dr.status}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Global Alert Dispatch History */}
+                  <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
+                    <div className="p-4 border-b border-[#DCD8CB] bg-[#F3F1EA]/60">
+                      <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
+                        Global Alert Dispatch Logs ({logsData?.alerts?.length ?? 0})
+                      </h3>
+                    </div>
+                    {!logsData?.alerts || logsData.alerts.length === 0 ? (
+                      <div className="p-10 text-center font-mono text-xs text-[#6B675C]">
+                        No alert dispatches recorded yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-[#DCD8CB] max-h-[520px] overflow-y-auto">
+                        {logsData.alerts.map((al: any) => (
+                          <div key={al._id} className="p-4 space-y-1 font-mono text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="uppercase font-bold text-[10px] px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] whitespace-nowrap">
+                                {al.channel}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold uppercase whitespace-nowrap ${
+                                  al.status === 'sent' ? 'text-emerald-700' : 'text-red-600'
+                                }`}
+                              >
+                                {al.status === 'sent' ? '✔ Delivered' : '✖ Failed'}
+                              </span>
+                            </div>
+                            <div className="font-bold text-[#0D0D0C] truncate">{al.subject}</div>
+                            <div className="text-[11px] text-[#6B675C] truncate">
+                              To: {al.recipient} · <TimeAgo date={al.createdAt} />
+                            </div>
+                            {al.error && (
+                              <div className="text-[10px] text-red-600 break-words">
+                                Error: {al.error}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
-        )}
-      </main>
+                )
+              )}
+
+              {/* SECTION 7: CONTACT INQUIRIES */}
+              {activeTab === 'inquiries' && (
+                <div className="space-y-4">
+                  {loadingInquiries && !inquiries ? (
+                    <div className="py-12 flex justify-center">
+                      <Spinner />
+                    </div>
+                  ) : inquiriesError && !inquiries ? (
+                    <ErrorBox message={inquiriesError} />
+                  ) : !inquiries || inquiries.length === 0 ? (
+                    <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
+                      No contact inquiries received yet.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-4">
+                      {inquiries.map((inq) => (
+                        <div
+                          key={inq._id}
+                          className="bg-white rounded-xl border border-[#DCD8CB] p-5 space-y-3 shadow-2xs"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#DCD8CB]">
+                            <div className="min-w-0 flex-1">
+                              <h3 className="font-sans font-bold text-base text-[#0D0D0C] truncate">
+                                {inq.name}
+                              </h3>
+                              <a
+                                href={`mailto:${inq.email}`}
+                                className="text-xs font-mono text-[#1F5A3A] hover:underline break-all"
+                              >
+                                {inq.email}
+                              </a>
+                            </div>
+
+                            <div className="flex items-center gap-2 font-mono text-xs shrink-0 whitespace-nowrap">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  inq.status === 'new'
+                                    ? 'bg-[#C8F031] text-[#0D0D0C]'
+                                    : inq.status === 'reviewed'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                {inq.status}
+                              </span>
+                              <span className="text-[#6B675C]">
+                                <TimeAgo date={inq.createdAt} />
+                              </span>
+                            </div>
+                          </div>
+
+                          <p className="text-sm text-[#3A3832] whitespace-pre-wrap break-words leading-relaxed">
+                            {inq.message}
+                          </p>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateInquiryStatus(inq._id, 'reviewed')}
+                                className="h-8 inline-flex items-center px-3 rounded border border-[#DCD8CB] bg-[#F3F1EA] hover:bg-[#E6E2D6] text-xs font-mono font-bold uppercase cursor-pointer whitespace-nowrap"
+                              >
+                                Mark Reviewed
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateInquiryStatus(inq._id, 'resolved')}
+                                className="h-8 inline-flex items-center px-3 rounded bg-[#0D0D0C] text-[#C8F031] text-xs font-mono font-bold uppercase cursor-pointer whitespace-nowrap"
+                              >
+                                Mark Resolved
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteInquiry(inq._id)}
+                                className="h-8 w-8 inline-flex items-center justify-center rounded border border-[#DCD8CB] text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                                title="Delete Inquiry"
+                                aria-label="Delete Inquiry"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <a
+                              href={`mailto:${inq.email}?subject=Regarding%20your%20${siteConfig.name}%20inquiry`}
+                              className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#1F5A3A] hover:underline whitespace-nowrap shrink-0"
+                            >
+                              <Mail className="w-3.5 h-3.5" />
+                              <span>Reply via Email →</span>
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SECTION 8: SUPER-ADMIN AUDIT LOGS */}
+              {activeTab === 'audit' && (
+                <div className="space-y-4">
+                  <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
+                        Super-Admin Security &amp; Governance Audit Trail
+                      </h3>
+                      <p className="text-[11px] font-mono text-[#6B675C] mt-0.5">
+                        Tamper-evident record of configuration edits, billing overrides, user suspensions, and inquiry actions.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <select
+                        aria-label="Filter audit logs by action"
+                        value={auditActionFilter}
+                        onChange={(e) => setAuditActionFilter(e.target.value)}
+                        className="h-9 px-3 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none"
+                      >
+                        <option value="all">All Actions</option>
+                        <option value="system_config">System Config Updates</option>
+                        <option value="transaction">Payment &amp; UTR Actions</option>
+                        <option value="user">User Role / Status / Plan</option>
+                        <option value="dependency">Dependency Deletions</option>
+                        <option value="inquiry">Inquiry Actions</option>
+                        <option value="email">Test Email Dispatches</option>
+                      </select>
+                      {(['csv', 'json'] as const).map((fmt) => (
+                        <button
+                          key={fmt}
+                          type="button"
+                          onClick={() => {
+                            const params = new URLSearchParams({ format: fmt });
+                            if (auditActionFilter !== 'all') params.set('action', auditActionFilter);
+                            downloadApiFile(
+                              `/admin/audit-logs/export?${params.toString()}`,
+                              `unbrekt-admin-audit.${fmt}`
+                            ).catch((err: any) => toast.error(err?.message || 'Audit export failed'));
+                          }}
+                          className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-xs font-mono font-bold uppercase cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{fmt}</span>
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => reloadAuditLogs()}
+                        className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-xs font-mono font-bold cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Reload</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {loadingAuditLogs ? (
+                    <div className="py-12 flex justify-center">
+                      <Spinner />
+                    </div>
+                  ) : auditLogsError ? (
+                    <ErrorBox message={auditLogsError} />
+                  ) : !auditLogs || auditLogs.length === 0 ? (
+                    <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
+                      No administrative audit entries found for the selected filter.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Desktop Audit Table */}
+                      <div className="hidden md:block bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="bg-[#F3F1EA] border-b border-[#DCD8CB] text-[11px] font-mono uppercase text-[#6B675C]">
+                                <th className="py-3 px-4">When</th>
+                                <th className="py-3 px-4">Admin</th>
+                                <th className="py-3 px-4">Action</th>
+                                <th className="py-3 px-4">Target</th>
+                                <th className="py-3 px-4">Details</th>
+                                <th className="py-3 px-4">Source IP</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
+                              {auditLogs.map((entry) => (
+                                <tr key={entry._id} className="hover:bg-[#FAF9F5] align-top">
+                                  <td className="py-3 px-4 text-[#6B675C] whitespace-nowrap">
+                                    <TimeAgo date={entry.createdAt} />
+                                  </td>
+                                  <td className="py-3 px-4 font-bold text-[#0D0D0C] whitespace-nowrap">
+                                    {entry.adminEmail}
+                                  </td>
+                                  <td className="py-3 px-4 whitespace-nowrap">
+                                    <span className="inline-block px-2 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] text-[10px] font-bold uppercase">
+                                      {entry.action}
+                                    </span>
+                                  </td>
+                                  <td className="py-3 px-4 text-[#3A3832] whitespace-nowrap">
+                                    {entry.targetType || '—'}
+                                    {entry.targetId ? (
+                                      <span
+                                        className="block text-[10px] text-[#6B675C] truncate max-w-[160px]"
+                                        title={entry.targetId}
+                                      >
+                                        {entry.targetId}
+                                      </span>
+                                    ) : null}
+                                  </td>
+                                  <td className="py-3 px-4 text-[11px] text-[#5C594F] max-w-md break-all">
+                                    {entry.detailsParsed
+                                      ? JSON.stringify(entry.detailsParsed)
+                                      : entry.details || '—'}
+                                  </td>
+                                  <td className="py-3 px-4 text-[#6B675C] whitespace-nowrap">
+                                    {entry.ip || '—'}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      {/* Mobile Audit Cards */}
+                      <div className="md:hidden space-y-3">
+                        {auditLogs.map((entry) => (
+                          <div
+                            key={entry._id}
+                            className="bg-white rounded-xl border border-[#DCD8CB] p-4 space-y-2.5 shadow-2xs font-mono text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-block px-2 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] text-[10px] font-bold uppercase">
+                                {entry.action}
+                              </span>
+                              <span className="text-[11px] text-[#6B675C] whitespace-nowrap">
+                                <TimeAgo date={entry.createdAt} />
+                              </span>
+                            </div>
+
+                            <div className="font-bold text-[#0D0D0C] break-all">
+                              {entry.adminEmail}
+                            </div>
+
+                            {(entry.targetType || entry.targetId || entry.ip) && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B675C] pt-1 border-t border-[#DCD8CB]/70">
+                                <span className="truncate">
+                                  Target: {entry.targetType || '—'} {entry.targetId ? `(${entry.targetId})` : ''}
+                                </span>
+                                {entry.ip && <span className="whitespace-nowrap">IP: {entry.ip}</span>}
+                              </div>
+                            )}
+
+                            <div className="p-2.5 rounded-lg bg-[#F3F1EA]/70 text-[11px] text-[#5C594F] break-all">
+                              {entry.detailsParsed
+                                ? JSON.stringify(entry.detailsParsed)
+                                : entry.details || '—'}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
 
       {/* Change Plan Modal */}
       {editingPlanUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D0D0C]/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D0D0C]/60 backdrop-blur-xs p-4 overflow-y-auto">
           <form
             onSubmit={handleChangePlan}
-            className="bg-white rounded-xl border border-[#DCD8CB] max-w-md w-full p-6 space-y-5 shadow-2xl"
+            className="bg-white rounded-xl border border-[#DCD8CB] max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl my-auto"
           >
-            <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#1F5A3A]" />
-                <h3 className="font-sans font-extrabold text-base">Override Subscription Plan</h3>
+            <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <Sparkles className="w-4 h-4 text-[#1F5A3A] shrink-0" />
+                <h2 className="font-sans font-extrabold text-base truncate">Override Subscription Plan</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingPlanUser(null)}
-                className="text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C]"
+                aria-label="Close modal"
+                className="text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C] shrink-0 cursor-pointer"
               >
                 ✕
               </button>
@@ -2104,14 +2488,15 @@ export default function AdminPage() {
 
             <div className="text-xs font-mono space-y-1">
               <div className="text-[#6B675C]">Target Account:</div>
-              <div className="font-bold text-[#0D0D0C]">{editingPlanUser.email}</div>
+              <div className="font-bold text-[#0D0D0C] break-all">{editingPlanUser.email}</div>
             </div>
 
             <div>
-              <label className="block text-xs font-mono font-bold uppercase mb-2">
+              <label htmlFor="admin-plan-select" className="block text-xs font-mono font-bold uppercase mb-2">
                 Select New Tier
               </label>
               <select
+                id="admin-plan-select"
                 value={targetPlan}
                 onChange={(e) => setTargetPlan(e.target.value as any)}
                 className="w-full px-3.5 py-2.5 rounded-md border border-[#DCD8CB] bg-[#F3F1EA] font-mono text-xs font-semibold uppercase focus:outline-none focus:border-[#0D0D0C]"
@@ -2128,14 +2513,14 @@ export default function AdminPage() {
               <button
                 type="button"
                 onClick={() => setEditingPlanUser(null)}
-                className="px-4 py-2 rounded-lg border border-[#DCD8CB] font-mono text-xs font-bold uppercase cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-[#DCD8CB] font-mono text-xs font-bold uppercase cursor-pointer whitespace-nowrap"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingPlan}
-                className="px-5 py-2 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase transition-colors cursor-pointer"
+                className="px-5 py-2 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase transition-colors cursor-pointer whitespace-nowrap"
               >
                 {savingPlan ? 'Updating...' : 'Apply Plan'}
               </button>

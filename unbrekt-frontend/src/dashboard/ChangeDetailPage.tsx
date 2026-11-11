@@ -6,6 +6,7 @@ import { TimeAgo } from './components/TimeAgo';
 import { Spinner } from './components/Spinner';
 import { ErrorBox } from './components/ErrorBox';
 import { api } from '../shared/lib/api';
+import { useToast } from '../shared/ui/useToast';
 import {
   ArrowLeft,
   Bot,
@@ -76,6 +77,7 @@ function serializeToolForDiff(tool: ToolSchema) {
 
 export default function ChangeDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const toast = useToast();
 
   const { data: change, error, errorStatus, loading, reload } = useApi<ChangeDetailData>(
     id ? `/changes/${id}` : null
@@ -83,7 +85,6 @@ export default function ChangeDetailPage() {
 
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [prLoading, setPrLoading] = useState(false);
-  const [prError, setPrError] = useState<string | null>(null);
   const [copiedPatch, setCopiedPatch] = useState(false);
   const [prResult, setPrResult] = useState<{
     prUrl?: string;
@@ -94,23 +95,19 @@ export default function ChangeDetailPage() {
     simulated?: boolean;
     message?: string;
   } | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [statusError, setStatusError] = useState<string | null>(null);
 
   const handleStatusChange = async (newStatus: 'open' | 'acknowledged' | 'resolved' | 'muted') => {
     if (!id || updatingStatus) return;
     try {
       setUpdatingStatus(true);
-      setStatusError(null);
       await api<ChangeDetailData>(`/changes/${id}`, {
         method: 'PATCH',
         body: { status: newStatus }
       });
-      setStatusMessage(`Change marked as ${newStatus}`);
+      toast.success(`Change marked as ${newStatus}.`);
       await reload();
-      setTimeout(() => setStatusMessage(null), 3000);
     } catch (err: any) {
-      setStatusError(err.message || 'Failed to update change status.');
+      toast.error(err?.message || 'Failed to update change status.');
     } finally {
       setUpdatingStatus(false);
     }
@@ -120,7 +117,6 @@ export default function ChangeDetailPage() {
     if (!change || !change.projectId?._id || !change._id || prLoading) return;
     try {
       setPrLoading(true);
-      setPrError(null);
       const res = await api<{
         success: boolean;
         prUrl?: string;
@@ -135,8 +131,9 @@ export default function ChangeDetailPage() {
         { method: 'POST' }
       );
       setPrResult(res);
+      toast.success(res.simulated ? 'Remediation patch preview ready.' : `GitHub PR #${res.prNumber} created.`);
     } catch (err: any) {
-      setPrError(err.message || 'Failed to generate remediation patch.');
+      toast.error(err?.message || 'Failed to generate remediation patch.');
     } finally {
       setPrLoading(false);
     }
@@ -146,6 +143,7 @@ export default function ChangeDetailPage() {
     if (!prResult?.patchDiff) return;
     navigator.clipboard.writeText(prResult.patchDiff);
     setCopiedPatch(true);
+    toast.success('Remediation diff copied.');
     setTimeout(() => setCopiedPatch(false), 2000);
   };
 
@@ -300,17 +298,17 @@ export default function ChangeDetailPage() {
         {/* Masterpiece Header Banner */}
         <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-2">
+            <div className="space-y-2 min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <RiskBadge risk={change.risk} />
 
                 {(change.category === 'security' || change.category === 'mixed') && (
-                  <span className="font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#D8341B] text-white">
+                  <span className="font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#D8341B] text-white whitespace-nowrap shrink-0">
                     {change.category === 'mixed' ? 'Security + Schema' : 'Security Poisoning'}
                   </span>
                 )}
 
-                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-full bg-[#0D0D0C] text-[#C8F031]">
+                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-full bg-[#0D0D0C] text-[#C8F031] whitespace-nowrap shrink-0">
                   {typeof change.confidence === 'number'
                     ? change.confidence <= 1
                       ? Math.round(change.confidence * 100)
@@ -318,18 +316,12 @@ export default function ChangeDetailPage() {
                     : 94}% Confidence
                 </span>
 
-                <span className="text-xs font-mono text-[#6B675C] font-semibold">
+                <span className="text-xs font-mono text-[#6B675C] font-semibold whitespace-nowrap">
                   {change.dependencyId?.type?.toUpperCase() || 'MCP'} Protocol
                 </span>
-
-                {statusMessage && (
-                  <span className="text-xs font-mono text-[#1F5A3A] font-bold">
-                    ({statusMessage})
-                  </span>
-                )}
               </div>
 
-              <h1 className="text-2xl sm:text-3xl font-extrabold uppercase font-sans tracking-tight text-[#0D0D0C]">
+              <h1 className="text-2xl sm:text-3xl font-extrabold uppercase font-sans tracking-tight text-[#0D0D0C] truncate">
                 {change.dependencyId?.name || 'MCP Dependency'}
               </h1>
 
@@ -346,16 +338,16 @@ export default function ChangeDetailPage() {
               </div>
             </div>
 
-            {/* Action Triage Buttons */}
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Action Triage Buttons (1 aligned row) */}
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
               {change.status !== 'acknowledged' && (
                 <button
                   type="button"
                   disabled={updatingStatus}
                   onClick={() => handleStatusChange('acknowledged')}
-                  className="px-3.5 py-2 rounded-lg border border-[#DCD8CB] bg-white text-xs font-mono font-bold text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+                  className="h-9 px-3.5 rounded-lg border border-[#DCD8CB] bg-white text-xs font-mono font-bold text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
-                  <Clock className="w-3.5 h-3.5 text-[#E56D00]" />
+                  <Clock className="w-3.5 h-3.5 text-[#E56D00] shrink-0" />
                   <span>Acknowledge</span>
                 </button>
               )}
@@ -365,9 +357,9 @@ export default function ChangeDetailPage() {
                   type="button"
                   disabled={updatingStatus}
                   onClick={() => handleStatusChange('resolved')}
-                  className="px-3.5 py-2 rounded-lg bg-[#0D0D0C] text-xs font-mono font-bold text-[#C8F031] hover:bg-[#2A2B31] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-xs"
+                  className="h-9 px-3.5 rounded-lg bg-[#0D0D0C] text-xs font-mono font-bold text-[#C8F031] hover:bg-[#2A2B31] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0"
                 >
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="w-3.5 h-3.5 shrink-0" />
                   <span>Mark Resolved</span>
                 </button>
               )}
@@ -377,19 +369,14 @@ export default function ChangeDetailPage() {
                   type="button"
                   disabled={updatingStatus}
                   onClick={() => handleStatusChange('muted')}
-                  className="px-3 py-2 rounded-lg border border-transparent text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+                  className="h-9 px-3 rounded-lg border border-transparent text-xs font-mono font-bold text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
-                  <VolumeX className="w-3.5 h-3.5" />
+                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
                   <span>Mute</span>
                 </button>
               )}
             </div>
           </div>
-          {statusError && (
-            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 text-xs font-mono text-[#D8341B]">
-              {statusError}
-            </div>
-          )}
         </div>
       </div>
 
@@ -558,10 +545,6 @@ export default function ChangeDetailPage() {
               </div>
             )}
 
-            {prError && (
-              <p className="text-xs font-mono text-[#FF9A8A]">{prError}</p>
-            )}
-
             {!prResult?.simulated && prResult?.prUrl && /^https?:\/\//i.test(prResult.prUrl) && (
               <a
                 href={prResult.prUrl}
@@ -626,11 +609,6 @@ export default function ChangeDetailPage() {
               </div>
             )}
           </div>
-          {statusError && (
-            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 text-xs font-mono text-[#D8341B]">
-              {statusError}
-            </div>
-          )}
         </div>
       </div>
 
@@ -723,11 +701,6 @@ export default function ChangeDetailPage() {
               </pre>
             </div>
           </div>
-          {statusError && (
-            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 text-xs font-mono text-[#D8341B]">
-              {statusError}
-            </div>
-          )}
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { RiskBadge } from './RiskBadge';
 import { api } from '../../shared/lib/api';
+import { useToast } from '../../shared/ui/useToast';
 import { TimeAgo } from './TimeAgo';
 import { ChevronDown, AlertTriangle, ShieldAlert, ShieldCheck, Bot, GitPullRequest, Sparkles, CheckCircle2, Copy, Check } from 'lucide-react';
 
@@ -34,9 +35,9 @@ interface ChangeCardProps {
 }
 
 export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgents }) => {
+  const toast = useToast();
   const [expanded, setExpanded] = useState(false);
   const [prLoading, setPrLoading] = useState(false);
-  const [prError, setPrError] = useState<string | null>(null);
   const [copiedPatch, setCopiedPatch] = useState(false);
   const [prResult, setPrResult] = useState<{
     prUrl: string;
@@ -52,7 +53,6 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
     const pid = typeof change.projectId === 'object' ? change.projectId._id : change.projectId;
     if (!pid) return;
     setPrLoading(true);
-    setPrError(null);
     try {
       const data = await api<{
         prUrl: string;
@@ -64,8 +64,9 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
         method: 'POST'
       });
       setPrResult(data);
+      toast.success(data.simulated ? 'Remediation patch preview generated.' : `Pull Request #${data.prNumber} created.`);
     } catch (err: any) {
-      setPrError(err.message || 'Failed to generate remediation patch.');
+      toast.error(err?.message || 'Failed to generate remediation patch.');
     } finally {
       setPrLoading(false);
     }
@@ -76,6 +77,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
     if (!prResult?.patchDiff) return;
     navigator.clipboard.writeText(prResult.patchDiff);
     setCopiedPatch(true);
+    toast.success('Remediation patch copied.');
     setTimeout(() => setCopiedPatch(false), 2000);
   };
 
@@ -109,27 +111,27 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
         className="p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 cursor-pointer select-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#0D0D0C]"
       >
         {/* Left: Risk badge, confidence, dependency and timestamp */}
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="space-y-2 min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
             <RiskBadge risk={change.risk} />
             {(change.category === 'security' || change.category === 'mixed') && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#D8341B] text-white font-mono text-[10px] font-bold uppercase tracking-wider">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#D8341B] text-white font-mono text-[10px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0">
                 <ShieldAlert className="w-3 h-3" />
                 <span>{change.category === 'mixed' ? 'Security + Schema' : 'Security Poisoning'}</span>
               </span>
             )}
-            <span className="font-mono text-xs text-[#6B675C]">
+            <span className="font-mono text-xs text-[#6B675C] whitespace-nowrap">
               Confidence: {confidencePercent}%
             </span>
             <span className="text-[#DCD8CB]">·</span>
-            <span className="font-mono text-xs font-bold text-[#0D0D0C]">
+            <span className="font-mono text-xs font-bold text-[#0D0D0C] truncate max-w-[200px]" title={dependencyName}>
               {dependencyName}
             </span>
             <span className="text-[#DCD8CB]">·</span>
             <TimeAgo date={change.createdAt} />
           </div>
 
-          <div className="text-sm font-semibold text-[#0D0D0C] font-mono">
+          <div className="text-sm font-semibold text-[#0D0D0C] font-mono truncate">
             {change.changes?.length || 0}{' '}
             {change.category === 'security'
               ? `tool security alert${change.changes?.length === 1 ? '' : 's'} detected`
@@ -299,7 +301,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
                     href={prResult.prUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0D0D0C] text-[#F3F1EA] hover:bg-[#C8F031] hover:text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors self-start sm:self-auto"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0D0D0C] text-[#F3F1EA] hover:bg-[#C8F031] hover:text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors self-start sm:self-auto whitespace-nowrap shrink-0"
                   >
                     <GitPullRequest className="w-3.5 h-3.5" />
                     <span>View PR #{prResult.prNumber} ↗</span>
@@ -308,7 +310,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
                   <button
                     type="button"
                     onClick={handleCopyPatch}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0D0D0C] text-[#C8F031] hover:bg-[#2A2B31] font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer self-start sm:self-auto"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0D0D0C] text-[#C8F031] hover:bg-[#2A2B31] font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
                   >
                     {copiedPatch ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copiedPatch ? 'Copied Patch' : 'Copy Patch Diff'}</span>
@@ -319,17 +321,13 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
                   type="button"
                   disabled={prLoading}
                   onClick={handleCreatePr}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shadow-2xs self-start sm:self-auto"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shadow-2xs self-start sm:self-auto whitespace-nowrap shrink-0"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#0D0D0C]" />
                   <span>{prLoading ? 'Generating Patch...' : 'Generate PR Patch'}</span>
                 </button>
               )}
             </div>
-
-            {prError && (
-              <p className="text-xs font-mono text-[#D8341B]">{prError}</p>
-            )}
 
             {prResult?.patchDiff && (
               <div className="space-y-1.5">

@@ -4,13 +4,14 @@ import { useAuth } from './AuthContext';
 import { Input } from '../shared/ui/Input';
 import { Button } from '../shared/ui/Button';
 import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
-import { AlertCircle, Eye, EyeOff, Mail, ArrowLeft, RotateCw, CheckCircle2 } from 'lucide-react';
+import { Eye, EyeOff, Mail, ArrowLeft, RotateCw } from 'lucide-react';
 import { SocialAuthButtons } from './components/SocialAuthButtons';
 import { siteConfig } from '../config/site';
 import { BrandLogo } from '../shared/ui/BrandLogo';
 import { TurnstileWidget } from '../shared/ui/TurnstileWidget';
 import { usePublicConfig } from '../shared/hooks/usePublicConfig';
 import { peekPostLoginRedirect } from './redirectTarget';
+import { useToast } from '../shared/ui/useToast';
 
 /** Multi-step signup page with 6-digit email OTP verification. */
 export default function SignupPage() {
@@ -33,11 +34,9 @@ export default function SignupPage() {
   const [resendTurnstileToken, setResendTurnstileToken] = useState<string | null>(null);
   const [resendTurnstileResetKey, setResendTurnstileResetKey] = useState(0);
 
-  // Status State
-  const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const toast = useToast();
   const { sendSignupOtp, verifySignupOtp } = useAuth();
   const { publicConfig, loadingPublicConfig } = usePublicConfig();
   const navigate = useNavigate();
@@ -60,36 +59,34 @@ export default function SignupPage() {
   // Handle Form Submit: Validate and Dispatch OTP
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setSuccessMsg(null);
 
     if (!name.trim()) {
-      setError('Please provide your full name.');
+      toast.error('Please provide your full name.');
       return;
     }
 
     if (!email.trim() || !password) {
-      setError('Please provide email and password.');
+      toast.error('Please provide email and password.');
       return;
     }
 
     if (password.length < 8) {
-      setError('Password must be at least 8 characters long.');
+      toast.error('Password must be at least 8 characters long.');
       return;
     }
 
     if (password !== confirmPassword) {
-      setError('Passwords do not match. Please verify your confirm password.');
+      toast.error('Passwords do not match. Please verify your confirm password.');
       return;
     }
 
     if (!agreeTerms) {
-      setError('You must accept the Terms of Service to create an account.');
+      toast.error('You must accept the Terms of Service to create an account.');
       return;
     }
 
     if (turnstileRequired && !turnstileToken) {
-      setError('Please complete the Cloudflare security check before continuing.');
+      toast.error('Please complete the Cloudflare security check before continuing.');
       return;
     }
 
@@ -99,10 +96,10 @@ export default function SignupPage() {
       setStep('otp');
       setResendCooldown(60);
       setResendTurnstileToken(null);
-      setSuccessMsg('Verification code sent to your email.');
+      toast.success('Verification code sent to your email.');
       setTimeout(() => inputRefs.current[0]?.focus(), 100);
     } catch (err: any) {
-      setError(err.message || 'Failed to send verification code. Please try again.');
+      toast.error(err.message || 'Failed to send verification code. Please try again.');
       if (turnstileRequired) {
         setTurnstileToken(null);
         setTurnstileResetKey((k) => k + 1);
@@ -161,11 +158,10 @@ export default function SignupPage() {
   // Handle OTP Verification
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
 
     const fullOtp = otpDigits.join('');
     if (fullOtp.length !== 6) {
-      setError('Please enter all 6 digits of the verification code.');
+      toast.error('Please enter all 6 digits of the verification code.');
       return;
     }
 
@@ -174,7 +170,7 @@ export default function SignupPage() {
       await verifySignupOtp(email.trim(), fullOtp);
       navigate(peekPostLoginRedirect(location.state, '/app'), { replace: true });
     } catch (err: any) {
-      setError(err.message || 'Verification failed. Please check your code.');
+      toast.error(err.message || 'Verification failed. Please check your code.');
     } finally {
       setLoading(false);
     }
@@ -183,11 +179,9 @@ export default function SignupPage() {
   // Handle Resend OTP
   const handleResend = async () => {
     if (resendCooldown > 0 || loading) return;
-    setError(null);
-    setSuccessMsg(null);
 
     if (turnstileRequired && !resendTurnstileToken) {
-      setError('Please complete the Cloudflare security check below before resending.');
+      toast.error('Please complete the Cloudflare security check below before resending.');
       return;
     }
 
@@ -197,9 +191,9 @@ export default function SignupPage() {
       setResendCooldown(60);
       setResendTurnstileToken(null);
       setResendTurnstileResetKey((k) => k + 1);
-      setSuccessMsg('A new verification code has been dispatched.');
+      toast.success('A new verification code has been dispatched.');
     } catch (err: any) {
-      setError(err.message || 'Failed to resend verification code.');
+      toast.error(err.message || 'Failed to resend verification code.');
       if (turnstileRequired) {
         setResendTurnstileToken(null);
         setResendTurnstileResetKey((k) => k + 1);
@@ -210,7 +204,7 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-center items-center px-4 py-12 selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-hidden">
+    <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-center items-center px-4 py-12 selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-x-clip">
       {/* Background Animated Dependency Graph */}
       <DependencyGraphBg variant="auth" className="hidden lg:block opacity-40" />
 
@@ -298,6 +292,7 @@ export default function SignupPage() {
                       onClick={() => setShowPassword(!showPassword)}
                       className="p-1 text-[#6B675C] hover:text-[#0D0D0C] transition-colors cursor-pointer"
                       title={showPassword ? 'Hide password' : 'Show password'}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -317,6 +312,7 @@ export default function SignupPage() {
                       onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                       className="p-1 text-[#6B675C] hover:text-[#0D0D0C] transition-colors cursor-pointer"
                       title={showConfirmPassword ? 'Hide password' : 'Show password'}
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
                     >
                       {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -365,19 +361,11 @@ export default function SignupPage() {
                   resetKey={turnstileResetKey}
                 />
 
-                {/* Error Alert placed at bottom */}
-                {error && (
-                  <div className="p-3 rounded-md bg-[#FDE7E2] border border-[#D8341B]/30 flex items-start gap-2.5 text-xs text-[#D8341B] animate-in fade-in duration-150">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
                 <Button
                   type="submit"
                   variant="primary"
                   loading={loading}
-                  className="w-full mt-2 font-mono uppercase tracking-wider text-xs py-3"
+                  className="w-full mt-2 font-mono uppercase tracking-wider text-xs py-3 whitespace-nowrap"
                 >
                   Continue & Verify Email
                 </Button>
@@ -401,8 +389,6 @@ export default function SignupPage() {
                 type="button"
                 onClick={() => {
                   setStep('form');
-                  setError(null);
-                  setSuccessMsg(null);
                   if (turnstileRequired) {
                     setTurnstileToken(null);
                     setTurnstileResetKey((k) => k + 1);
@@ -418,38 +404,31 @@ export default function SignupPage() {
                 <div className="w-10 h-10 rounded-xl bg-[#C8F031] text-[#0D0D0C] flex items-center justify-center shrink-0">
                   <Mail className="w-5 h-5" />
                 </div>
-                <div>
-                  <h2 className="text-xl font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
+                <div className="min-w-0">
+                  <h1 className="text-xl font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
                     Verify Your Email
-                  </h2>
-                  <p className="text-xs text-[#6B675C] font-mono mt-0.5">
+                  </h1>
+                  <p className="text-xs text-[#6B675C] font-mono mt-0.5 break-all">
                     We sent a 6-digit code to <span className="font-bold text-[#0D0D0C]">{email}</span>
                   </p>
                 </div>
               </div>
 
-              {/* Success Notification */}
-              {successMsg && (
-                <div className="p-3 rounded-md bg-[#EDF7ED] border border-[#1F5A3A]/30 flex items-center gap-2 text-xs text-[#1F5A3A] animate-in fade-in duration-150">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{successMsg}</span>
-                </div>
-              )}
-
               {/* 6-Digit OTP Input Boxes */}
               <form onSubmit={handleVerifyOtp} className="space-y-5">
-                <div className="flex justify-between gap-2 on-paste" onPaste={handlePaste}>
+                <div className="flex justify-center sm:justify-between gap-1.5 sm:gap-2" onPaste={handlePaste}>
                   {otpDigits.map((digit, idx) => (
                     <input
                       key={idx}
                       ref={(el) => { inputRefs.current[idx] = el; }}
                       type="text"
                       inputMode="numeric"
+                      aria-label={`Verification code digit ${idx + 1}`}
                       maxLength={1}
                       value={digit}
                       onChange={(e) => handleDigitChange(idx, e.target.value)}
                       onKeyDown={(e) => handleKeyDown(idx, e)}
-                      className={`w-12 h-13 text-center text-xl font-mono font-bold rounded-xl border transition-all focus:outline-none ${
+                      className={`w-10 sm:w-12 h-11 sm:h-13 text-center text-lg sm:text-xl font-mono font-bold rounded-xl border transition-all focus:outline-none ${
                         digit
                           ? 'border-[#0D0D0C] bg-white text-[#0D0D0C] shadow-2xs'
                           : 'border-[#DCD8CB] bg-[#F3F1EA]/60 focus:border-[#0D0D0C] focus:bg-white text-[#0D0D0C]'
@@ -458,19 +437,11 @@ export default function SignupPage() {
                   ))}
                 </div>
 
-                {/* Error Box */}
-                {error && (
-                  <div className="p-3 rounded-md bg-[#FDE7E2] border border-[#D8341B]/30 flex items-start gap-2.5 text-xs text-[#D8341B] animate-in fade-in duration-150">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{error}</span>
-                  </div>
-                )}
-
                 <Button
                   type="submit"
                   variant="primary"
                   loading={loading}
-                  className="w-full font-mono uppercase tracking-wider text-xs py-3"
+                  className="w-full font-mono uppercase tracking-wider text-xs py-3 whitespace-nowrap"
                 >
                   Verify & Launch Console
                 </Button>
