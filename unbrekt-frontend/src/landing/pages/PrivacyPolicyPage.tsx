@@ -20,7 +20,7 @@ export default function PrivacyPolicyPage() {
             className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Return to App</span>
+            <span>Back</span>
           </Link>
         </div>
       </header>

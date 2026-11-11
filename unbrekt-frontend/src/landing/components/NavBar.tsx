@@ -10,6 +10,10 @@ export default function NavBar() {
   const { isLoggedIn, user, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const handleHowItWorksClick = () => {
+    window.dispatchEvent(new CustomEvent('unbrekt:topology-tab', { detail: 'overview' }));
+  };
+
   return (
     <nav className={`sticky top-0 z-50 ${mobileMenuOpen ? 'bg-[#F3F1EA]' : 'bg-[#F3F1EA]/85 backdrop-blur-md'} border-b border-[#DCD8CB] transition-colors`}>
       <div className="max-w-7xl mx-auto px-6 h-[62px] flex items-center justify-between">
@@ -20,11 +24,15 @@ export default function NavBar() {
 
         {/* Center Desktop Navigation - Visible on >= 1024px */}
         <div className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#6B675C]">
+          <a
+            href="#how"
+            onClick={handleHowItWorksClick}
+            className="hover:text-[#0D0D0C] transition-colors"
+          >
+            How it works
+          </a>
           <a href="#features" className="hover:text-[#0D0D0C] transition-colors">
             Features
-          </a>
-          <a href="#how" className="hover:text-[#0D0D0C] transition-colors">
-            How it works
           </a>
           <a href="#security" className="hover:text-[#0D0D0C] transition-colors">
             Security
@@ -109,18 +117,21 @@ export default function NavBar() {
             >
             <div className="flex flex-col gap-3 text-sm">
               <a
+                href="#how"
+                onClick={() => {
+                  handleHowItWorksClick();
+                  setMobileMenuOpen(false);
+                }}
+                className="py-1 text-[#0D0D0C] font-medium"
+              >
+                How it works
+              </a>
+              <a
                 href="#features"
                 onClick={() => setMobileMenuOpen(false)}
                 className="py-1 text-[#0D0D0C] font-medium"
               >
                 Features
-              </a>
-              <a
-                href="#how"
-                onClick={() => setMobileMenuOpen(false)}
-                className="py-1 text-[#0D0D0C] font-medium"
-              >
-                How it works
               </a>
               <a
                 href="#security"

@@ -406,7 +406,7 @@ export default function AdminPage() {
             <Link
               to="/app"
               className="p-1.5 rounded-lg border border-[#DCD8CB] hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors shrink-0"
-              title="Return to App Dashboard"
+              title="Return to Dashboard"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
