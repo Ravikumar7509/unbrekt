@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../auth/AuthContext';
+import { useApi } from './hooks/useApi';
 import { api } from '../shared/lib/api';
 import { Button } from '../shared/ui/Button';
 import { siteConfig } from '../config/site';
@@ -11,12 +13,25 @@ import {
   Check,
   AlertCircle,
   Mail,
-  Terminal,
-  Bell,
-  CreditCard,
-  ShieldCheck,
-  BookOpen
+  BookOpen,
+  ArrowRight,
+  ChevronDown,
+  HelpCircle,
+  Layers
 } from 'lucide-react';
+
+interface PlanResponse {
+  plan: string;
+  limits: {
+    maxProjects: number;
+    maxDependencies: number;
+    scanIntervalMinutes: number;
+  };
+  usage: {
+    projects: number;
+    dependencies: number;
+  };
+}
 
 const SUPPORT_TOPICS = [
   'General Support',
@@ -27,9 +42,37 @@ const SUPPORT_TOPICS = [
   'Feature Request'
 ] as const;
 
-/** Authenticated Dashboard Help, Documentation & Direct Support Inquiry page. */
+const FAQ_ITEMS = [
+  {
+    question: 'Why did my MCP endpoint scan fail or time out?',
+    answer:
+      'Ensure your endpoint uses public HTTPS and responds to JSON-RPC 2.0 `tools/list` POST requests or exposes a valid OpenAPI JSON/YAML spec. If your server requires authentication, add the bearer token in your dependency settings.',
+    link: { label: 'View Supported Protocols', to: '/docs#protocols' }
+  },
+  {
+    question: 'Does Unbrekt execute tools on my MCP server?',
+    answer:
+      'No. Unbrekt operates strictly in read-only schema inspection mode. We only fetch tool manifests and parameter definitions—never invoking mutating actions or accessing runtime payloads.',
+    link: { label: 'Read Security Boundaries', to: '/docs#security-scope' }
+  },
+  {
+    question: 'How often does automatic drift scanning run?',
+    answer:
+      'Automated scan cadence scales with your plan: Free scans every 24 hours, Developer every 60 minutes, Team every 15 minutes, and Pro/Enterprise every 5 minutes. You can also trigger manual scans anytime.',
+    link: { label: 'See Cadence & Alerts', to: '/docs#alerts' }
+  },
+  {
+    question: 'How do upgrades, cancellations, or refunds work?',
+    answer:
+      'You can upgrade or check billing status inside Account & Plan Settings. Initial subscription upgrades include a transparent 7-day refund window, and you can cancel anytime.',
+    link: { label: 'Read Refund Policy', to: '/refund-policy' }
+  }
+];
+
+/** Authenticated Dashboard Help, Documentation, FAQ & Direct Support Inquiry page. */
 export default function SupportPage() {
   const { user } = useAuth();
+  const { data: planData } = useApi<PlanResponse>('/plan');
 
   const defaultName =
     user?.name?.trim() || user?.email?.split('@')[0] || 'Developer';
@@ -38,10 +81,19 @@ export default function SupportPage() {
   const [email, setEmail] = useState(user?.email || '');
   const [topic, setTopic] = useState<(typeof SUPPORT_TOPICS)[number]>('General Support');
   const [message, setMessage] = useState('');
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const activePlan = (planData?.plan || user?.plan || 'free').toUpperCase();
+  const scanMinutes = planData?.limits.scanIntervalMinutes;
+  const formattedCadence = !scanMinutes
+    ? '—'
+    : scanMinutes >= 60 && scanMinutes % 60 === 0
+      ? `Every ${scanMinutes / 60}h`
+      : `Every ${scanMinutes}m`;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -65,7 +117,7 @@ export default function SupportPage() {
       return;
     }
 
-    const formattedMessage = `[${topic}] ${trimmedMessage}`.slice(0, 2000);
+    const formattedMessage = `[${topic} · ${activePlan} Plan] ${trimmedMessage}`.slice(0, 2000);
 
     try {
       setSubmitting(true);
@@ -87,18 +139,25 @@ export default function SupportPage() {
   };
 
   return (
-    <div className="space-y-8 max-w-4xl animate-in fade-in duration-200">
+    <div className="space-y-8 max-w-5xl animate-in fade-in duration-200">
       {/* Title Bar */}
-      <div className="pb-2 border-b border-[#DCD8CB]/70">
-        <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans">
-          Help &amp; Support
-        </h1>
-        <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
-          Need assistance with MCP monitoring, billing, or alerts? Contact our engineering team directly.
-        </p>
+      <div className="pb-3 border-b border-[#DCD8CB]/70 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans">
+            Help &amp; Support
+          </h1>
+          <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
+            Contact our engineering team directly, explore docs, or review common setup questions.
+          </p>
+        </div>
+
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-[#DCD8CB] font-mono text-[11px] text-[#0D0D0C] self-start sm:self-auto shrink-0">
+          <span className="w-2 h-2 rounded-full bg-[#1F5A3A]" />
+          <span>{siteConfig.links.status}</span>
+        </div>
       </div>
 
-      {/* Main Support Grid: Contact Form + Quick Guides */}
+      {/* Main Support Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: In-App Support Inquiry Form */}
         <div className="lg:col-span-7 bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-5">
@@ -172,16 +231,16 @@ export default function SupportPage() {
                   Message
                 </label>
                 <span className="text-[10px] font-mono text-[#9A978B]">
-                  {message.length} / 1900
+                  {message.length} / 1850
                 </span>
               </div>
               <textarea
                 required
                 rows={5}
-                maxLength={1900}
+                maxLength={1850}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="Describe your question, MCP server URL issue, or billing reference..."
+                placeholder="Describe your question, MCP server URL issue, or billing order ID..."
                 className="w-full px-3 py-2.5 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/50 text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C] resize-y"
               />
             </div>
@@ -222,105 +281,167 @@ export default function SupportPage() {
           </form>
         </div>
 
-        {/* Right: Quick Help & Self-Service Guides */}
-        <div className="lg:col-span-5 space-y-4">
+        {/* Right Column: Docs + Workspace Context + Collapsible FAQ */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Card 1: Documentation & Workspace Diagnostics */}
           <div className="bg-white border border-[#DCD8CB] rounded-xl p-5 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-3">
-              <BookOpen className="w-4 h-4 text-[#0D0D0C]" />
-              <h2 className="font-mono font-bold text-xs uppercase tracking-wider text-[#0D0D0C]">
-                Quick Troubleshooting
-              </h2>
+            <div className="flex items-center justify-between border-b border-[#DCD8CB] pb-2.5">
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#1F5A3A]" />
+                <h2 className="font-mono font-bold text-xs uppercase tracking-wider text-[#0D0D0C]">
+                  Documentation &amp; Account
+                </h2>
+              </div>
+              <span className="font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C]">
+                {activePlan} TIER
+              </span>
             </div>
 
-            <div className="space-y-3 text-xs font-mono">
-              <div className="p-3 rounded-lg bg-[#F3F1EA]/60 border border-[#DCD8CB] space-y-1">
-                <div className="font-bold text-[#0D0D0C] flex items-center gap-1.5">
-                  <Terminal className="w-3.5 h-3.5 text-[#1F5A3A]" />
-                  <span>1. Connect an MCP Server</span>
+            {/* Featured Documentation Link */}
+            <Link
+              to={siteConfig.links.docs}
+              className="group flex items-center justify-between gap-3 p-3.5 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/70 hover:bg-[#ECE9DF] hover:border-[#0D0D0C]/40 transition-colors"
+            >
+              <div className="space-y-0.5 min-w-0">
+                <div className="text-xs font-mono font-bold text-[#0D0D0C] uppercase tracking-wide">
+                  Open Developer Docs
                 </div>
-                <p className="text-[11px] text-[#6B675C] leading-relaxed font-sans">
-                  Open <Link to="/app/projects" className="text-[#1F5A3A] font-semibold underline underline-offset-2">Projects</Link>, create or pick a workspace, and add your MCP or OpenAPI URL to lock a baseline snapshot.
+                <p className="text-[11px] text-[#6B675C] font-sans">
+                  Quickstart, CLI scanner commands, and schema drift rules.
                 </p>
               </div>
+              <ArrowRight className="w-4 h-4 text-[#1F5A3A] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+            </Link>
 
-              <div className="p-3 rounded-lg bg-[#F3F1EA]/60 border border-[#DCD8CB] space-y-1">
-                <div className="font-bold text-[#0D0D0C] flex items-center gap-1.5">
-                  <Bell className="w-3.5 h-3.5 text-[#1F5A3A]" />
-                  <span>2. Configure Drift Alerts</span>
-                </div>
-                <p className="text-[11px] text-[#6B675C] leading-relaxed font-sans">
-                  Visit <Link to="/app/alerts" className="text-[#1F5A3A] font-semibold underline underline-offset-2">Alert Channels</Link> to route high-severity schema breaks to Email or your Slack webhook.
-                </p>
-              </div>
+            {/* Quick Section Jump Links */}
+            <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
+              <Link
+                to={`${siteConfig.links.docs}#quickstart`}
+                className="px-2.5 py-1 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
+              >
+                Quickstart
+              </Link>
+              <Link
+                to={`${siteConfig.links.docs}#cli`}
+                className="px-2.5 py-1 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
+              >
+                CLI Scanner
+              </Link>
+              <Link
+                to={`${siteConfig.links.docs}#protocols`}
+                className="px-2.5 py-1 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
+              >
+                Protocols
+              </Link>
+              <Link
+                to={`${siteConfig.links.docs}#risk-engine`}
+                className="px-2.5 py-1 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
+              >
+                Drift Rules
+              </Link>
+            </div>
 
-              <div className="p-3 rounded-lg bg-[#F3F1EA]/60 border border-[#DCD8CB] space-y-1">
-                <div className="font-bold text-[#0D0D0C] flex items-center gap-1.5">
-                  <CreditCard className="w-3.5 h-3.5 text-[#1F5A3A]" />
-                  <span>3. Plan &amp; UPI Verification</span>
-                </div>
-                <p className="text-[11px] text-[#6B675C] leading-relaxed font-sans">
-                  Check your quota or submit a UPI UTR upgrade inside <Link to="/app/settings" className="text-[#1F5A3A] font-semibold underline underline-offset-2">Settings</Link>. Include your UTR number here if you need expedited review.
-                </p>
+            {/* Live Workspace Quota Summary */}
+            <div className="p-3 rounded-lg bg-[#F3F1EA]/50 border border-[#DCD8CB] flex items-center justify-between gap-3 text-[11px] font-mono">
+              <div className="flex items-center gap-1.5 text-[#6B675C]">
+                <Layers className="w-3.5 h-3.5 text-[#1F5A3A] shrink-0" />
+                <span>
+                  {planData
+                    ? `${planData.usage.dependencies} / ${planData.limits.maxDependencies} Endpoints`
+                    : 'Loading workspace quota...'}
+                </span>
               </div>
+              <span className="font-semibold text-[#0D0D0C] shrink-0">
+                {formattedCadence}
+              </span>
             </div>
           </div>
 
-          {/* Policies & Documentation Links */}
+          {/* Card 2: Collapsible FAQ Accordion */}
           <div className="bg-white border border-[#DCD8CB] rounded-xl p-5 shadow-xs space-y-3">
             <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-2.5">
-              <ShieldCheck className="w-4 h-4 text-[#1F5A3A]" />
+              <HelpCircle className="w-4 h-4 text-[#1F5A3A]" />
               <h2 className="font-mono font-bold text-xs uppercase tracking-wider text-[#0D0D0C]">
-                Docs &amp; Governance
+                Common Questions
               </h2>
             </div>
 
-            <div className="flex flex-wrap gap-2 text-[11px] font-mono">
-              <Link
-                to={siteConfig.links.docs}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#DCD8CB] bg-[#F3F1EA]/60 hover:bg-[#ECE9DF] text-[#0D0D0C] transition-colors"
-              >
-                <BookOpen className="w-3 h-3" />
-                <span>Documentation</span>
-              </Link>
-              <Link
-                to="/privacy"
-                className="px-2.5 py-1.5 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-              >
-                Privacy
-              </Link>
-              <Link
-                to="/terms"
-                className="px-2.5 py-1.5 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-              >
-                Terms
-              </Link>
-              <Link
-                to="/refund-policy"
-                className="px-2.5 py-1.5 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-              >
-                Refunds
-              </Link>
-              <Link
-                to="/cookie-policy"
-                className="px-2.5 py-1.5 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-              >
-                Cookies
-              </Link>
-              <Link
-                to="/docs#security-scope"
-                className="px-2.5 py-1.5 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-              >
-                Security
-              </Link>
-              <button
-                type="button"
-                onClick={openCookieSettingsModal}
-                className="px-2.5 py-1.5 rounded-md border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#6B675C] hover:text-[#0D0D0C] transition-colors cursor-pointer"
-              >
-                Cookie Settings
-              </button>
+            <div className="divide-y divide-[#DCD8CB]/70">
+              {FAQ_ITEMS.map((item, idx) => {
+                const isOpen = openFaq === idx;
+                return (
+                  <div key={item.question} className="py-2.5 first:pt-1 last:pb-0">
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaq(isOpen ? null : idx)}
+                      aria-expanded={isOpen}
+                      className="w-full flex items-start justify-between gap-2 text-left cursor-pointer group"
+                    >
+                      <span className="text-xs font-sans font-bold text-[#0D0D0C] group-hover:text-[#1F5A3A] transition-colors leading-snug">
+                        {item.question}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-[#6B675C] shrink-0 mt-0.5 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180 text-[#0D0D0C]' : ''
+                        }`}
+                      />
+                    </button>
+
+                    <AnimatePresence initial={false}>
+                      {isOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{ duration: 0.18, ease: 'easeOut' }}
+                          className="overflow-hidden"
+                        >
+                          <div className="pt-2 space-y-1.5">
+                            <p className="text-xs text-[#6B675C] leading-relaxed font-sans">
+                              {item.answer}
+                            </p>
+                            <Link
+                              to={item.link.to}
+                              className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-[#1F5A3A] hover:text-[#0D0D0C] underline underline-offset-2 transition-colors"
+                            >
+                              <span>{item.link.label}</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </Link>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Minimal 1-Line Legal & Privacy Footer Strip */}
+      <div className="pt-4 border-t border-[#DCD8CB]/70 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-[#6B675C]">
+        <span>{siteConfig.company}</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Link to="/privacy" className="hover:text-[#0D0D0C] transition-colors">
+            Privacy Policy
+          </Link>
+          <Link to="/terms" className="hover:text-[#0D0D0C] transition-colors">
+            Terms of Service
+          </Link>
+          <Link to="/refund-policy" className="hover:text-[#0D0D0C] transition-colors">
+            Refund Policy
+          </Link>
+          <Link to="/cookie-policy" className="hover:text-[#0D0D0C] transition-colors">
+            Cookie Policy
+          </Link>
+          <button
+            type="button"
+            onClick={openCookieSettingsModal}
+            className="hover:text-[#0D0D0C] underline underline-offset-2 transition-colors cursor-pointer"
+          >
+            Cookie Settings
+          </button>
         </div>
       </div>
     </div>

@@ -18,7 +18,7 @@ const questions = [
 /** Impact analysis chain and 4 core questions with animated left-to-right lime hover effect. */
 export default function ImpactSection() {
   return (
-    <section id="how" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB]">
+    <section id="blast-radius" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB] scroll-mt-12">
       <div className="max-w-7xl mx-auto px-6">
         {/* Header */}
         <motion.div

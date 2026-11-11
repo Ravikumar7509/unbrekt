@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { RiskBadge } from './RiskBadge';
-import { tokenStore } from '../../shared/lib/api';
+import { api } from '../../shared/lib/api';
 import { TimeAgo } from './TimeAgo';
-import { ChevronDown, AlertTriangle, ShieldCheck, Bot, GitPullRequest, Sparkles, CheckCircle2 } from 'lucide-react';
+import { ChevronDown, AlertTriangle, ShieldCheck, Bot, GitPullRequest, Sparkles, CheckCircle2, Copy, Check } from 'lucide-react';
 
 export interface ChangeEventData {
   _id: string;
@@ -31,33 +31,45 @@ interface ChangeCardProps {
 export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgents }) => {
   const [expanded, setExpanded] = useState(false);
   const [prLoading, setPrLoading] = useState(false);
+  const [prError, setPrError] = useState<string | null>(null);
+  const [copiedPatch, setCopiedPatch] = useState(false);
   const [prResult, setPrResult] = useState<{
     prUrl: string;
     prNumber: number;
     branchName: string;
     patchDiff: string;
+    simulated?: boolean;
   } | null>(null);
 
   const handleCreatePr = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (prLoading) return;
     setPrLoading(true);
+    setPrError(null);
     try {
-      const res = await fetch(`/api/projects/${change.projectId}/changes/${change._id}/create-pr`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${tokenStore.get() || ''}`,
-          'Content-Type': 'application/json'
-        }
+      const data = await api<{
+        prUrl: string;
+        prNumber: number;
+        branchName: string;
+        patchDiff: string;
+        simulated?: boolean;
+      }>(`/projects/${change.projectId}/changes/${change._id}/create-pr`, {
+        method: 'POST'
       });
-      if (res.ok) {
-        const data = await res.json();
-        setPrResult(data);
-      }
-    } catch (err) {
-      console.error(err);
+      setPrResult(data);
+    } catch (err: any) {
+      setPrError(err.message || 'Failed to generate remediation patch.');
     } finally {
       setPrLoading(false);
     }
+  };
+
+  const handleCopyPatch = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!prResult?.patchDiff) return;
+    navigator.clipboard.writeText(prResult.patchDiff);
+    setCopiedPatch(true);
+    setTimeout(() => setCopiedPatch(false), 2000);
   };
 
   // Extract dependency name (populated object or fallback)
@@ -196,42 +208,78 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
             })}
           </div>
 
-          {/* Automated Remediation PR Action */}
-          <div className="mt-4 pt-4 border-t border-[#DCD8CB] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FAF9F5] p-3.5 rounded-lg">
-            <div className="text-xs font-mono text-[#6B675C]">
+          {/* Automated Remediation PR / Patch Action */}
+          <div className="mt-4 pt-4 border-t border-[#DCD8CB] space-y-3 bg-[#FAF9F5] p-3.5 rounded-lg">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs font-mono text-[#6B675C]">
+                {prResult ? (
+                  prResult.simulated ? (
+                    <span className="text-[#1F5A3A] font-bold flex flex-wrap items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Patch ready for branch</span>
+                      <code className="text-[#0D0D0C] bg-white px-1.5 py-0.5 rounded border border-[#DCD8CB]">{prResult.branchName}</code>
+                    </span>
+                  ) : (
+                    <span className="text-[#1F5A3A] font-bold flex flex-wrap items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>Pull Request created:</span>
+                      <code className="text-[#0D0D0C]">{prResult.branchName}</code>
+                    </span>
+                  )
+                ) : (
+                  <span>Remediate breaking change by generating a unified GitHub PR patch</span>
+                )}
+              </div>
+
               {prResult ? (
-                <span className="text-[#1F5A3A] font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4" /> Pull Request created: <code className="text-[#0D0D0C]">{prResult.branchName}</code>
-                </span>
+                !prResult.simulated && prResult.prUrl && /^https?:\/\//i.test(prResult.prUrl) ? (
+                  <a
+                    href={prResult.prUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0D0D0C] text-[#F3F1EA] hover:bg-[#C8F031] hover:text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors self-start sm:self-auto"
+                  >
+                    <GitPullRequest className="w-3.5 h-3.5" />
+                    <span>View PR #{prResult.prNumber} ↗</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleCopyPatch}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0D0D0C] text-[#C8F031] hover:bg-[#2A2B31] font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer self-start sm:self-auto"
+                  >
+                    {copiedPatch ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedPatch ? 'Copied Patch' : 'Copy Patch Diff'}</span>
+                  </button>
+                )
               ) : (
-                <span>Remediate breaking change by generating an automated GitHub PR patch</span>
+                <button
+                  type="button"
+                  disabled={prLoading}
+                  onClick={handleCreatePr}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shadow-2xs self-start sm:self-auto"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#0D0D0C]" />
+                  <span>{prLoading ? 'Generating Patch...' : 'Generate PR Patch'}</span>
+                </button>
               )}
             </div>
 
-            {prResult ? (
-              <a
-                href={
-                  prResult.prUrl && /^https?:\/\//i.test(prResult.prUrl)
-                    ? prResult.prUrl
-                    : 'https://github.com'
-                }
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0D0D0C] text-[#F3F1EA] hover:bg-[#C8F031] hover:text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors"
-              >
-                <GitPullRequest className="w-3.5 h-3.5" />
-                <span>View PR #{prResult.prNumber} ↗</span>
-              </a>
-            ) : (
-              <button
-                type="button"
-                disabled={prLoading}
-                onClick={handleCreatePr}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer shadow-2xs"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#0D0D0C]" />
-                <span>{prLoading ? 'Generating Patch...' : 'Generate PR Patch'}</span>
-              </button>
+            {prError && (
+              <p className="text-xs font-mono text-[#D8341B]">{prError}</p>
+            )}
+
+            {prResult?.patchDiff && (
+              <div className="space-y-1.5">
+                <pre className="rounded-lg bg-[#0D0D0C] text-[#C9C6BA] p-3 font-mono text-[11px] overflow-x-auto leading-relaxed border border-[#2A2B31]">
+                  <code>{prResult.patchDiff}</code>
+                </pre>
+                {prResult.simulated && (
+                  <p className="text-[11px] font-mono text-[#6B675C]">
+                    Preview patch generated. Connect a repository &amp; GitHub token on the server to open PRs automatically.
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </div>

@@ -58,7 +58,7 @@ export default function PricingSection() {
   }, [dynamicPlans]);
 
   return (
-    <section id="pricing" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB]">
+    <section id="pricing" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB] scroll-mt-12">
       <div className="max-w-7xl mx-auto px-6">
         {/* Header & Controls */}
         <motion.div
@@ -72,21 +72,21 @@ export default function PricingSection() {
             <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
               Predictable Plans Built for Scale
             </h2>
-            <p className="text-sm sm:text-base text-[#6B675C] mt-2 font-medium">
+            <p className="text-sm sm:text-base text-muted mt-2 font-medium">
               Start free with your primary MCP server, upgrade as your agent fleet expands.
             </p>
           </div>
 
           {/* Monthly / Annual Billing Toggle */}
-          <div className="flex items-center gap-3 bg-white p-1.5 rounded-lg border border-[#DCD8CB] self-start lg:self-end shadow-xs">
+          <div className="flex items-center gap-3 bg-white p-1.5 rounded-lg border border-line self-start lg:self-end shadow-xs">
             <motion.button
               type="button"
               whileTap={{ scale: 0.96 }}
               onClick={() => setIsAnnual(false)}
               className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
                 !isAnnual
-                  ? 'bg-[#0D0D0C] text-[#F3F1EA] shadow-xs'
-                  : 'text-[#6B675C] hover:text-[#0D0D0C]'
+                  ? 'bg-[#0D0D0C] text-bg shadow-xs'
+                  : 'text-muted hover:text-[#0D0D0C]'
               }`}
             >
               Monthly
@@ -97,8 +97,8 @@ export default function PricingSection() {
               onClick={() => setIsAnnual(true)}
               className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
                 isAnnual
-                  ? 'bg-[#0D0D0C] text-[#F3F1EA] shadow-xs'
-                  : 'text-[#6B675C] hover:text-[#0D0D0C]'
+                  ? 'bg-[#0D0D0C] text-bg shadow-xs'
+                  : 'text-muted hover:text-[#0D0D0C]'
               }`}
             >
               <span>Annual</span>
@@ -115,7 +115,7 @@ export default function PricingSection() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6, delay: 0.1 }}
-          className="rounded-xl border border-[#DCD8CB] overflow-hidden bg-white shadow-sm divide-y divide-[#DCD8CB]"
+          className="rounded-xl border border-line overflow-hidden bg-white shadow-sm divide-y divide-line"
         >
           {plans.map((p, idx) => {
             const planPricing = p.pricing[currency];
@@ -203,7 +203,7 @@ export default function PricingSection() {
                   {p.href.startsWith('#') ? (
                     <a
                       href={p.href}
-                      className="inline-flex items-center justify-center w-full lg:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#0D0D0C] text-[#0D0D0C] border border-[#DCD8CB] text-center"
+                      className="inline-flex items-center justify-center w-full lg:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#C8F031] text-[#0D0D0C] border border-[#DCD8CB] text-center"
                     >
                       {p.cta}
                     </a>
@@ -213,7 +213,7 @@ export default function PricingSection() {
                       className={`inline-flex items-center justify-center w-full lg:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors text-center ${
                         p.isPick
                           ? 'bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C]'
-                          : 'bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#0D0D0C] text-[#0D0D0C] border border-[#DCD8CB]'
+                          : 'bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#C8F031] text-[#0D0D0C] border border-[#DCD8CB]'
                       }`}
                     >
                       {p.cta}
@@ -225,10 +225,6 @@ export default function PricingSection() {
           })}
         </motion.div>
 
-        {/* Note */}
-        <p className="font-mono text-xs text-[#6B675C] mt-5">
-          * Currency automatically detected based on your IP location ({CURRENCIES[currency].label}). All plans include automated schema snapshots.
-        </p>
       </div>
     </section>
   );

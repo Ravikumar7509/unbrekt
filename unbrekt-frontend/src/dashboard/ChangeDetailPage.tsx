@@ -12,6 +12,7 @@ import {
   Clock,
   VolumeX,
   Check,
+  Copy,
   GitPullRequest,
   AlertTriangle,
   Layers,
@@ -59,7 +60,16 @@ export default function ChangeDetailPage() {
 
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [prLoading, setPrLoading] = useState(false);
-  const [prResult, setPrResult] = useState<{ prUrl?: string; message?: string } | null>(null);
+  const [prError, setPrError] = useState<string | null>(null);
+  const [copiedPatch, setCopiedPatch] = useState(false);
+  const [prResult, setPrResult] = useState<{
+    prUrl?: string;
+    prNumber?: number;
+    branchName?: string;
+    patchDiff?: string;
+    simulated?: boolean;
+    message?: string;
+  } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const handleStatusChange = async (newStatus: 'open' | 'acknowledged' | 'resolved' | 'muted') => {
@@ -84,16 +94,32 @@ export default function ChangeDetailPage() {
     if (!change || !change.projectId?._id || !change._id || prLoading) return;
     try {
       setPrLoading(true);
-      const res = await api<{ success: boolean; prUrl?: string; message?: string }>(
+      setPrError(null);
+      const res = await api<{
+        success: boolean;
+        prUrl?: string;
+        prNumber?: number;
+        branchName?: string;
+        patchDiff?: string;
+        simulated?: boolean;
+        message?: string;
+      }>(
         `/projects/${change.projectId._id}/changes/${change._id}/create-pr`,
         { method: 'POST' }
       );
       setPrResult(res);
     } catch (err: any) {
-      alert(err.message || 'Failed to generate pull request');
+      setPrError(err.message || 'Failed to generate remediation patch.');
     } finally {
       setPrLoading(false);
     }
+  };
+
+  const handleCopyPatch = () => {
+    if (!prResult?.patchDiff) return;
+    navigator.clipboard.writeText(prResult.patchDiff);
+    setCopiedPatch(true);
+    setTimeout(() => setCopiedPatch(false), 2000);
   };
 
   // Helper to format schema line diffs for the dual-pane terminal
@@ -367,7 +393,7 @@ export default function ChangeDetailPage() {
 
             {/* GitHub PR Integration Button if repo configured */}
             {change.projectId?.githubRepo && (
-              <div className="pt-2 border-t border-[#2A2B31]">
+              <div className="pt-2 border-t border-[#2A2B31] space-y-2.5">
                 <button
                   type="button"
                   onClick={handleCreatePR}
@@ -375,12 +401,16 @@ export default function ChangeDetailPage() {
                   className="w-full py-2 px-3 rounded-lg bg-[#C8F031] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider hover:bg-[#b5dc26] transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   <GitPullRequest className="w-3.5 h-3.5" />
-                  <span>{prLoading ? 'Generating Pull Request...' : 'Generate Remediation PR'}</span>
+                  <span>{prLoading ? 'Generating Remediation Patch...' : 'Generate Remediation Patch'}</span>
                 </button>
               </div>
             )}
 
-            {prResult?.prUrl && (
+            {prError && (
+              <p className="text-xs font-mono text-[#FF9A8A]">{prError}</p>
+            )}
+
+            {!prResult?.simulated && prResult?.prUrl && (
               <a
                 href={prResult.prUrl}
                 target="_blank"
@@ -390,6 +420,32 @@ export default function ChangeDetailPage() {
                 <span>View Pull Request on GitHub</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
+            )}
+
+            {prResult?.patchDiff && (
+              <div className="pt-2 border-t border-[#2A2B31] space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                  <span className="text-[#C8F031] truncate">
+                    {prResult.branchName ? `branch: ${prResult.branchName}` : 'Remediation Diff'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyPatch}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1C1D24] border border-[#2A2B31] text-[#C9C6BA] hover:text-white cursor-pointer shrink-0"
+                  >
+                    {copiedPatch ? <Check className="w-3 h-3 text-[#C8F031]" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedPatch ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <pre className="rounded-lg bg-[#161618] border border-[#2A2B31] p-2.5 text-[11px] font-mono text-[#C9C6BA] overflow-x-auto leading-relaxed">
+                  <code>{prResult.patchDiff}</code>
+                </pre>
+                {prResult.simulated && (
+                  <p className="text-[11px] font-mono text-[#8E8E86] leading-relaxed">
+                    Preview patch generated. Add a GitHub access token on the server to open PRs automatically.
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </div>

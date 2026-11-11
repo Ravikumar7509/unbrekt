@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -128,13 +128,22 @@ export default function DocumentationPage() {
   const { isLoggedIn } = useAuth();
   const location = useLocation();
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const initialHashId = location.hash.replace(/^#/, '');
+  const [activeSectionId, setActiveSectionId] = useState<string>(
+    tocSections.some((s) => s.id === initialHashId) ? initialHashId : tocSections[0].id
+  );
+  const clickLockUntilRef = useRef<number>(0);
 
   useEffect(() => {
     if (location.hash) {
       const targetId = location.hash.replace(/^#/, '');
       const el = document.getElementById(targetId);
       if (el) {
+        clickLockUntilRef.current = Date.now() + 700;
         setTimeout(() => {
+          if (tocSections.some((s) => s.id === targetId)) {
+            setActiveSectionId(targetId);
+          }
           el.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }, 60);
       }
@@ -142,6 +151,31 @@ export default function DocumentationPage() {
       window.scrollTo({ top: 0 });
     }
   }, [location.hash]);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      if (Date.now() < clickLockUntilRef.current) return;
+
+      const atBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+      if (atBottom) {
+        setActiveSectionId(tocSections[tocSections.length - 1].id);
+        return;
+      }
+
+      let currentId = tocSections[0].id;
+      for (const item of tocSections) {
+        const el = document.getElementById(item.id);
+        if (el && el.getBoundingClientRect().top <= 160) {
+          currentId = item.id;
+        }
+      }
+      setActiveSectionId(currentId);
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   const handleCopy = (id: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -220,19 +254,21 @@ jobs:
 
           <div className="flex items-center gap-4">
             <Link
-              to={isLoggedIn ? '/landing' : '/'}
+              to={isLoggedIn ? '/app' : '/'}
               className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Home</span>
             </Link>
-            <Link
-              to={isLoggedIn ? '/app' : '/signup'}
-              className="inline-flex items-center gap-1.5 rounded-md py-2 px-3.5 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors"
-            >
-              <span>{isLoggedIn ? 'Dashboard' : 'Start free'}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+            {!isLoggedIn && (
+              <Link
+                to="/signup"
+                className="inline-flex items-center gap-1.5 rounded-md py-2 px-3.5 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors"
+              >
+                <span>Start free</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
           </div>
         </div>
       </header>
@@ -247,22 +283,33 @@ jobs:
               <span>Documentation</span>
             </div>
             <nav className="flex flex-wrap lg:flex-col gap-1.5">
-              {tocSections.map((item) => (
-                <a
-                  key={item.id}
-                  href={`#${item.id}`}
-                  className="px-2.5 py-1.5 rounded-md text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors"
-                >
-                  {item.label}
-                </a>
-              ))}
+              {tocSections.map((item) => {
+                const isActive = activeSectionId === item.id;
+                return (
+                  <a
+                    key={item.id}
+                    href={`#${item.id}`}
+                    onClick={() => {
+                      clickLockUntilRef.current = Date.now() + 700;
+                      setActiveSectionId(item.id);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-mono transition-colors ${
+                      isActive
+                        ? 'bg-[#F3F1EA] text-[#0D0D0C] font-medium'
+                        : 'text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
+                    }`}
+                  >
+                    {item.label}
+                  </a>
+                );
+              })}
             </nav>
             <div className="pt-3 border-t border-[#DCD8CB] space-y-2">
               <div className="text-[11px] font-mono text-[#6B675C]">
                 Need endpoint onboarding help?
               </div>
               <Link
-                to={isLoggedIn ? '/landing#contact' : '/#contact'}
+                to={isLoggedIn ? '/app/support' : '/#contact'}
                 className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-[#1F5A3A] hover:underline"
               >
                 <span>Contact Engineering</span>

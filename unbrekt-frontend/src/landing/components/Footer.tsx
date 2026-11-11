@@ -12,10 +12,22 @@ export default function Footer() {
   const location = useLocation();
   const isOnLanding = location.pathname === '/' || location.pathname === '/landing';
 
+  const handleAnchorClick = (id: string) => {
+    if (id === 'diff') {
+      window.dispatchEvent(new CustomEvent('unbrekt:topology-tab', { detail: 'diff' }));
+    } else if (id === 'how') {
+      window.dispatchEvent(new CustomEvent('unbrekt:topology-tab', { detail: 'overview' }));
+    }
+  };
+
   const renderSectionLink = (id: string, label: string) => {
     if (isOnLanding) {
       return (
-        <a href={`#${id}`} className="hover:text-[#0D0D0C] transition-colors">
+        <a
+          href={`#${id}`}
+          onClick={() => handleAnchorClick(id)}
+          className="hover:text-[#0D0D0C] transition-colors"
+        >
           {label}
         </a>
       );
@@ -84,7 +96,7 @@ export default function Footer() {
                 </Link>
               </li>
               <li>{renderSectionLink('security', 'Read-Only Security')}</li>
-              <li>{renderSectionLink('contact', 'Contact Support')}</li>
+              <li>{renderSectionLink('contact', 'Contact Us')}</li>
             </ul>
           </div>
 

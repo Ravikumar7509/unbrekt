@@ -38,7 +38,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     }
 
     if (dbUser.status === 'suspended') {
-      res.status(403).json({ error: 'Your account has been suspended. Please contact support.' });
+      res.status(403).json({ error: 'Your account has been suspended. Please contact Us.' });
       return;
     }
 
