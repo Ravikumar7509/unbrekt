@@ -2,8 +2,6 @@ import React from 'react';
 import logoImg from '../../assets/Neon Lime U Logo Icon.png';
 import { siteConfig } from '../../config/site';
 
-export { logoImg };
-
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
   showText?: boolean;

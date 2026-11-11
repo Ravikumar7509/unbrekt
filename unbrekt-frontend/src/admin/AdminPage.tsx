@@ -1,9 +1,9 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, type Dispatch, type SetStateAction } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../dashboard/hooks/useApi';
-import { api } from '../shared/lib/api';
+import { api, downloadApiFile } from '../shared/lib/api';
 import { siteConfig } from '../config/site';
-import { logoImg } from '../shared/ui/BrandLogo';
+import logoImg from '../assets/Neon Lime U Logo Icon.png';
 import {
   clampDiscountPercent,
   computeDiscountedPrice,
@@ -12,6 +12,14 @@ import {
 import { Spinner } from '../dashboard/components/Spinner';
 import { ErrorBox } from '../dashboard/components/ErrorBox';
 import { TimeAgo } from '../dashboard/components/TimeAgo';
+import { useAuth } from '../auth/AuthContext';
+import { usePublicConfig } from '../shared/hooks/usePublicConfig';
+import {
+  LiveControlsPanel,
+  type AdminDynamicPlanTier,
+  type SecretFieldName,
+  type SystemConfigData
+} from './components/LiveControlsPanel';
 import { ConfirmDialog } from '../dashboard/components/ConfirmDialog';
 import {
   Users,
@@ -21,6 +29,8 @@ import {
   ArrowLeft,
   Search,
   CheckCircle2,
+  AlertCircle,
+  X,
   Mail,
   UserCheck,
   UserX,
@@ -34,7 +44,11 @@ import {
   ShieldCheck,
   Play,
   Save,
-  RotateCcw
+  RotateCcw,
+  KeyRound,
+  History,
+  ShieldAlert,
+  Download
 } from 'lucide-react';
 
 interface AdminMetrics {
@@ -56,6 +70,7 @@ interface AdminUser {
   email: string;
   plan: 'free' | 'developer' | 'team' | 'pro' | 'enterprise';
   role: 'user' | 'admin';
+  isPrimaryAdmin?: boolean;
   status: 'active' | 'suspended';
   providers: string[];
   projectsCount: number;
@@ -108,39 +123,100 @@ interface GlobalDependencyItem {
   createdAt: string;
 }
 
-interface DynamicPlanTier {
-  id: 'free' | 'developer' | 'team' | 'pro' | 'enterprise';
-  name: string;
-  maxProjects: number;
-  maxDependencies: number;
-  scanIntervalMinutes: number;
-  limitsText: string;
-  features: string[];
-  isPick: boolean;
-  monthlyDiscountPercent?: number;
-  annualDiscountPercent?: number;
-  pricing: {
-    inr: { monthly: number; annual: number };
-    usd: { monthly: number; annual: number };
+interface AuditLogEntry {
+  _id: string;
+  adminEmail: string;
+  action: string;
+  targetType?: string;
+  targetId?: string;
+  ip?: string;
+  details?: string;
+  detailsParsed?: Record<string, any> | null;
+  createdAt: string;
+}
+
+type DynamicPlanTier = AdminDynamicPlanTier;
+
+type AdminTab =
+  | 'users'
+  | 'pricing'
+  | 'controls'
+  | 'transactions'
+  | 'dependencies'
+  | 'logs'
+  | 'inquiries'
+  | 'audit';
+
+interface NumericFieldProps {
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  fallback?: number;
+  onCommit: (next: number) => void;
+  className?: string;
+}
+
+function NumericField({
+  value,
+  min = 0,
+  max,
+  step = 1,
+  fallback,
+  onCommit,
+  className
+}: NumericFieldProps) {
+  const [draft, setDraft] = useState<string>(String(value ?? min));
+  const [focused, setFocused] = useState(false);
+
+  const clampValue = (raw: string): number => {
+    const parsed = Number(raw);
+    const base =
+      raw.trim() === '' || !Number.isFinite(parsed) ? (fallback ?? min) : Math.floor(parsed);
+    let next = Math.max(min, base);
+    if (typeof max === 'number') {
+      next = Math.min(max, next);
+    }
+    return next;
   };
-}
 
-interface SystemConfigData {
-  paymentsEnabled: boolean;
-  paymentProvider: 'upi_qr' | 'razorpay' | 'stripe' | 'manual';
-  upiVpa: string;
-  upiPayeeName: string;
-  scanEnabled: boolean;
-  scanTimeoutMs: number;
-  maxConcurrentScans: number;
-  maintenanceMode: boolean;
-  maintenanceMessage: string;
-  plans: DynamicPlanTier[];
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={focused ? draft : String(value ?? min)}
+      onFocus={() => {
+        setFocused(true);
+        setDraft(String(value ?? min));
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        if (raw.trim() !== '') {
+          const parsed = Number(raw);
+          if (Number.isFinite(parsed)) {
+            let next = Math.max(0, Math.floor(parsed));
+            if (typeof max === 'number') next = Math.min(max, next);
+            onCommit(next);
+          }
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const clamped = clampValue(draft);
+        setDraft(String(clamped));
+        onCommit(clamped);
+      }}
+      className={className}
+    />
+  );
 }
-
-type AdminTab = 'users' | 'pricing' | 'transactions' | 'dependencies' | 'logs' | 'inquiries';
 
 export default function AdminPage() {
+  const { user } = useAuth();
+  const { refreshPublicConfig } = usePublicConfig();
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
 
   // Users filters
@@ -156,6 +232,9 @@ export default function AdminPage() {
   const [depStatusFilter, setDepStatusFilter] = useState('all');
   const [scanningDepId, setScanningDepId] = useState<string | null>(null);
 
+  // Audit logs filter
+  const [auditActionFilter, setAuditActionFilter] = useState('all');
+
   // User Modals
   const [editingPlanUser, setEditingPlanUser] = useState<AdminUser | null>(null);
   const [targetPlan, setTargetPlan] = useState<'free' | 'developer' | 'team' | 'pro' | 'enterprise'>('free');
@@ -164,11 +243,17 @@ export default function AdminPage() {
   const [deletingUser, setDeletingUser] = useState<AdminUser | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // System Config state for Pricing & Controls tab
-  const [sysForm, setSysForm] = useState<SystemConfigData | null>(null);
+  const [deletingDep, setDeletingDep] = useState<{ id: string; name: string } | null>(null);
+  const [isDeletingDep, setIsDeletingDep] = useState(false);
+
+  // System Config state for Pricing & Live Controls tabs
+  const [sysDraft, setSysDraft] = useState<SystemConfigData | null>(null);
+  const [secretDrafts, setSecretDrafts] = useState<Partial<Record<SecretFieldName, string>>>({});
+  const [clearSecrets, setClearSecrets] = useState<SecretFieldName[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
 
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // APIs
   const { data: metrics, reload: reloadMetrics } = useApi<AdminMetrics>('/admin/metrics');
@@ -191,11 +276,14 @@ export default function AdminPage() {
   const { data: sysConfigData, reload: reloadSysConfig } =
     useApi<SystemConfigData>('/admin/system-config');
 
-  useEffect(() => {
-    if (sysConfigData) {
-      setSysForm(JSON.parse(JSON.stringify(sysConfigData)));
-    }
-  }, [sysConfigData]);
+  const sysForm = sysDraft ?? sysConfigData ?? null;
+  const setSysForm: Dispatch<SetStateAction<SystemConfigData | null>> = (updater) => {
+    setSysDraft((prev) => {
+      const current = prev ?? sysConfigData ?? null;
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return next ? JSON.parse(JSON.stringify(next)) : null;
+    });
+  };
 
   const txQuery = useMemo(() => {
     return txStatusFilter === 'all'
@@ -226,11 +314,32 @@ export default function AdminPage() {
     '/admin/logs'
   );
 
+  const auditLogsQuery = useMemo(() => {
+    const params = new URLSearchParams({ limit: '150' });
+    if (auditActionFilter !== 'all') {
+      params.set('action', auditActionFilter);
+    }
+    return `/admin/audit-logs?${params.toString()}`;
+  }, [auditActionFilter]);
+
+  const {
+    data: auditLogs,
+    loading: loadingAuditLogs,
+    reload: reloadAuditLogs
+  } = useApi<AuditLogEntry[]>(auditLogsQuery);
+
   const { data: inquiries, reload: reloadInquiries } = useApi<InquiryItem[]>('/admin/inquiries');
 
   const showNotification = (msg: string) => {
+    setActionError(null);
     setActionSuccess(msg);
     setTimeout(() => setActionSuccess(null), 4000);
+  };
+
+  const showError = (msg: string) => {
+    setActionSuccess(null);
+    setActionError(msg);
+    setTimeout(() => setActionError(null), 6000);
   };
 
   const reloadAll = () => {
@@ -240,6 +349,7 @@ export default function AdminPage() {
     reloadTransactions();
     reloadDependencies();
     reloadLogs();
+    reloadAuditLogs();
     reloadInquiries();
   };
 
@@ -256,37 +366,37 @@ export default function AdminPage() {
       setEditingPlanUser(null);
       await Promise.all([reloadUsers(), reloadMetrics()]);
     } catch (err: any) {
-      alert(err.message || 'Failed to update plan');
+      showError(err.message || 'Failed to update plan');
     } finally {
       setSavingPlan(false);
     }
   };
 
-  const handleToggleRole = async (user: AdminUser) => {
-    const nextRole = user.role === 'admin' ? 'user' : 'admin';
+  const handleToggleRole = async (targetUser: AdminUser) => {
+    const nextRole = targetUser.role === 'admin' ? 'user' : 'admin';
     try {
-      await api(`/admin/users/${user._id}/role`, {
+      await api(`/admin/users/${targetUser._id}/role`, {
         method: 'PATCH',
         body: { role: nextRole }
       });
-      showNotification(`Role for ${user.email} updated to ${nextRole.toUpperCase()}`);
+      showNotification(`Role for ${targetUser.email} updated to ${nextRole.toUpperCase()}`);
       await reloadUsers();
     } catch (err: any) {
-      alert(err.message || 'Failed to change user role');
+      showError(err.message || 'Failed to change user role');
     }
   };
 
-  const handleToggleStatus = async (user: AdminUser) => {
-    const nextStatus = user.status === 'suspended' ? 'active' : 'suspended';
+  const handleToggleStatus = async (targetUser: AdminUser) => {
+    const nextStatus = targetUser.status === 'suspended' ? 'active' : 'suspended';
     try {
-      await api(`/admin/users/${user._id}/status`, {
+      await api(`/admin/users/${targetUser._id}/status`, {
         method: 'PATCH',
         body: { status: nextStatus }
       });
-      showNotification(`Account ${user.email} marked as ${nextStatus.toUpperCase()}`);
+      showNotification(`Account ${targetUser.email} marked as ${nextStatus.toUpperCase()}`);
       await reloadUsers();
     } catch (err: any) {
-      alert(err.message || 'Failed to update account status');
+      showError(err.message || 'Failed to update account status');
     }
   };
 
@@ -299,7 +409,8 @@ export default function AdminPage() {
       setDeletingUser(null);
       await Promise.all([reloadUsers(), reloadMetrics()]);
     } catch (err: any) {
-      alert(err.message || 'Failed to delete user');
+      showError(err.message || 'Failed to delete user');
+      setDeletingUser(null);
     } finally {
       setIsDeleting(false);
     }
@@ -310,14 +421,47 @@ export default function AdminPage() {
     if (!sysForm) return;
     try {
       setSavingConfig(true);
-      await api('/admin/system-config', {
+      const nonEmptySecretUpdates: Partial<Record<SecretFieldName, string>> = {};
+      for (const [k, v] of Object.entries(secretDrafts)) {
+        if (typeof v === 'string' && v.trim()) {
+          nonEmptySecretUpdates[k as SecretFieldName] = v.trim();
+        }
+      }
+
+      const sanitizedSysForm: SystemConfigData = {
+        ...sysForm,
+        scanTimeoutMs: Math.min(60000, Math.max(3000, sysForm.scanTimeoutMs || 20000)),
+        maxConcurrentScans: Math.min(50, Math.max(1, sysForm.maxConcurrentScans || 5)),
+        plans: sysForm.plans.map((tier) => ({
+          ...tier,
+          maxProjects: Math.max(1, tier.maxProjects || 1),
+          maxDependencies: Math.max(1, tier.maxDependencies || 1),
+          scanIntervalMinutes: Math.max(1, tier.scanIntervalMinutes || 5)
+        }))
+      };
+
+      const payload = {
+        ...sanitizedSysForm,
+        ...(Object.keys(nonEmptySecretUpdates).length > 0
+          ? { secretUpdates: nonEmptySecretUpdates }
+          : {}),
+        ...(clearSecrets.length > 0 ? { clearSecrets } : {})
+      };
+
+      const res = await api<{ success: boolean; config?: SystemConfigData }>('/admin/system-config', {
         method: 'PUT',
-        body: sysForm
+        body: payload
       });
-      showNotification('Live pricing, plan quotas, and platform controls saved!');
-      await Promise.all([reloadSysConfig(), reloadMetrics()]);
+      if (res?.config) {
+        setSysDraft(null);
+      }
+      setSecretDrafts({});
+      setClearSecrets([]);
+      showNotification('Live pricing, security keys, and platform controls saved!');
+      await Promise.all([reloadSysConfig(), reloadMetrics(), refreshPublicConfig()]);
+      setSysDraft(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to save configuration');
+      showError(err.message || 'Failed to save configuration');
     } finally {
       setSavingConfig(false);
     }
@@ -341,7 +485,7 @@ export default function AdminPage() {
       showNotification(`Transaction updated to ${status.toUpperCase()}`);
       await Promise.all([reloadTransactions(), reloadUsers(), reloadMetrics()]);
     } catch (err: any) {
-      alert(err.message || 'Failed to update transaction');
+      showError(err.message || 'Failed to update transaction');
     }
   };
 
@@ -355,22 +499,25 @@ export default function AdminPage() {
       showNotification(`Scanned "${depName}": ${res.status.toUpperCase()}`);
       await Promise.all([reloadDependencies(), reloadMetrics(), reloadLogs()]);
     } catch (err: any) {
-      alert(err.message || 'Scan failed');
+      showError(err.message || 'Scan failed');
     } finally {
       setScanningDepId(null);
     }
   };
 
-  const handleAdminDeleteDependency = async (depId: string, depName: string) => {
-    if (!window.confirm(`Permanently delete dependency "${depName}" and all its snapshots?`)) {
-      return;
-    }
+  const handleConfirmAdminDeleteDependency = async () => {
+    if (!deletingDep) return;
     try {
-      await api(`/admin/dependencies/${depId}`, { method: 'DELETE' });
-      showNotification(`Deleted dependency "${depName}"`);
+      setIsDeletingDep(true);
+      await api(`/admin/dependencies/${deletingDep.id}`, { method: 'DELETE' });
+      showNotification(`Deleted dependency "${deletingDep.name}"`);
+      setDeletingDep(null);
       await Promise.all([reloadDependencies(), reloadMetrics()]);
     } catch (err: any) {
-      alert(err.message || 'Failed to delete dependency');
+      showError(err.message || 'Failed to delete dependency');
+      setDeletingDep(null);
+    } finally {
+      setIsDeletingDep(false);
     }
   };
 
@@ -383,7 +530,7 @@ export default function AdminPage() {
       showNotification(`Inquiry updated to ${status}`);
       await Promise.all([reloadInquiries(), reloadMetrics()]);
     } catch (err: any) {
-      alert(err.message || 'Failed to update inquiry');
+      showError(err.message || 'Failed to update inquiry');
     }
   };
 
@@ -393,7 +540,7 @@ export default function AdminPage() {
       showNotification('Inquiry deleted');
       await Promise.all([reloadInquiries(), reloadMetrics()]);
     } catch (err: any) {
-      alert(err.message || 'Failed to delete inquiry');
+      showError(err.message || 'Failed to delete inquiry');
     }
   };
 
@@ -446,11 +593,68 @@ export default function AdminPage() {
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 space-y-8">
+        {/* Super-Admin Authenticator 2FA Status Banner */}
+        <div
+          className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono ${
+            user?.twoFactorEnabled
+              ? 'bg-[#E3EFE7] border-[#1F5A3A]/30 text-[#1F5A3A]'
+              : 'bg-[#FFF8E1] border-[#A66E00]/35 text-[#7A5200]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {user?.twoFactorEnabled ? (
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+            ) : (
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+            )}
+            <span>
+              {user?.twoFactorEnabled
+                ? 'Super-Admin Authenticator TOTP 2FA is active on your account.'
+                : 'Security recommendation: Enable Authenticator TOTP 2FA in Account Settings to safeguard Super-Admin controls.'}
+            </span>
+          </div>
+          <Link
+            to="/app/settings"
+            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg border border-current/25 bg-white/80 hover:bg-white font-bold uppercase text-[10px] tracking-wider shrink-0 transition-colors"
+          >
+            {user?.twoFactorEnabled ? 'Manage 2FA' : 'Enable 2FA Now →'}
+          </Link>
+        </div>
+
         {/* Toast Banner */}
         {actionSuccess && (
-          <div className="p-3.5 rounded-xl bg-[#0D0D0C] text-[#C8F031] font-mono text-xs font-bold flex items-center gap-2 shadow-md">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{actionSuccess}</span>
+          <div className="p-3.5 rounded-xl bg-[#0D0D0C] text-[#C8F031] font-mono text-xs font-bold flex items-center justify-between gap-2 shadow-md">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{actionSuccess}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionSuccess(null)}
+              aria-label="Dismiss notification"
+              className="p-0.5 hover:opacity-80 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        {actionError && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl bg-[#FDE7E2] border border-[#D8341B]/40 text-[#D8341B] font-mono text-xs font-bold flex items-center justify-between gap-2 shadow-sm"
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{actionError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              aria-label="Dismiss error"
+              className="p-0.5 hover:opacity-80 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
@@ -516,7 +720,7 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Navigation Tabs (6 Full-Control Modules) */}
+        {/* Navigation Tabs (8 Full-Control Modules) */}
         <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-3 overflow-x-auto">
           <button
             type="button"
@@ -542,6 +746,19 @@ export default function AdminPage() {
           >
             <Sliders className="w-3.5 h-3.5" />
             <span>Price &amp; Quotas</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('controls')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
+              activeTab === 'controls'
+                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
+                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Live Controls</span>
           </button>
 
           <button
@@ -604,6 +821,19 @@ export default function AdminPage() {
                 {metrics?.newInquiriesCount}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('audit')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
+              activeTab === 'audit'
+                ? 'bg-[#0D0D0C] text-[#C8F031] shadow-xs'
+                : 'bg-white border border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Audit Logs</span>
           </button>
         </div>
 
@@ -671,8 +901,7 @@ export default function AdminPage() {
                     </thead>
                     <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
                       {usersData?.users.map((u) => {
-                        const isPrimaryAdmin =
-                          u.email.toLowerCase() === siteConfig.adminEmail.toLowerCase();
+                        const isPrimaryAdmin = Boolean(u.isPrimaryAdmin);
                         return (
                           <tr key={u._id} className="hover:bg-[#FAF9F5] transition-colors">
                             <td className="py-3.5 px-4">
@@ -902,14 +1131,12 @@ export default function AdminPage() {
                     <label className="block text-[11px] text-[#6B675C] mb-1">
                       Scan Timeout (ms)
                     </label>
-                    <input
-                      type="number"
+                    <NumericField
                       min={3000}
                       max={60000}
+                      fallback={20000}
                       value={sysForm.scanTimeoutMs}
-                      onChange={(e) =>
-                        setSysForm({ ...sysForm, scanTimeoutMs: Number(e.target.value) || 20000 })
-                      }
+                      onCommit={(next) => setSysForm({ ...sysForm, scanTimeoutMs: next })}
                       className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
                     />
                   </div>
@@ -917,17 +1144,12 @@ export default function AdminPage() {
                     <label className="block text-[11px] text-[#6B675C] mb-1">
                       Max Concurrent Scans
                     </label>
-                    <input
-                      type="number"
+                    <NumericField
                       min={1}
                       max={50}
+                      fallback={5}
                       value={sysForm.maxConcurrentScans}
-                      onChange={(e) =>
-                        setSysForm({
-                          ...sysForm,
-                          maxConcurrentScans: Number(e.target.value) || 5
-                        })
-                      }
+                      onCommit={(next) => setSysForm({ ...sysForm, maxConcurrentScans: next })}
                       className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
                     />
                   </div>
@@ -1008,16 +1230,16 @@ export default function AdminPage() {
                           <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
                             INR Monthly Base (₹)
                           </label>
-                          <input
-                            type="number"
+                          <NumericField
                             min={0}
+                            fallback={0}
                             value={tier.pricing.inr.monthly}
-                            onChange={(e) =>
+                            onCommit={(next) =>
                               updatePlanField(idx, (t) => ({
                                 ...t,
                                 pricing: {
                                   ...t.pricing,
-                                  inr: { ...t.pricing.inr, monthly: Number(e.target.value) || 0 }
+                                  inr: { ...t.pricing.inr, monthly: next }
                                 }
                               }))
                             }
@@ -1029,16 +1251,16 @@ export default function AdminPage() {
                           <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
                             INR Annual Base/mo (₹)
                           </label>
-                          <input
-                            type="number"
+                          <NumericField
                             min={0}
+                            fallback={0}
                             value={tier.pricing.inr.annual}
-                            onChange={(e) =>
+                            onCommit={(next) =>
                               updatePlanField(idx, (t) => ({
                                 ...t,
                                 pricing: {
                                   ...t.pricing,
-                                  inr: { ...t.pricing.inr, annual: Number(e.target.value) || 0 }
+                                  inr: { ...t.pricing.inr, annual: next }
                                 }
                               }))
                             }
@@ -1050,16 +1272,16 @@ export default function AdminPage() {
                           <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
                             USD Monthly Base ($)
                           </label>
-                          <input
-                            type="number"
+                          <NumericField
                             min={0}
+                            fallback={0}
                             value={tier.pricing.usd.monthly}
-                            onChange={(e) =>
+                            onCommit={(next) =>
                               updatePlanField(idx, (t) => ({
                                 ...t,
                                 pricing: {
                                   ...t.pricing,
-                                  usd: { ...t.pricing.usd, monthly: Number(e.target.value) || 0 }
+                                  usd: { ...t.pricing.usd, monthly: next }
                                 }
                               }))
                             }
@@ -1071,16 +1293,16 @@ export default function AdminPage() {
                           <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
                             USD Annual Base/mo ($)
                           </label>
-                          <input
-                            type="number"
+                          <NumericField
                             min={0}
+                            fallback={0}
                             value={tier.pricing.usd.annual}
-                            onChange={(e) =>
+                            onCommit={(next) =>
                               updatePlanField(idx, (t) => ({
                                 ...t,
                                 pricing: {
                                   ...t.pricing,
-                                  usd: { ...t.pricing.usd, annual: Number(e.target.value) || 0 }
+                                  usd: { ...t.pricing.usd, annual: next }
                                 }
                               }))
                             }
@@ -1092,14 +1314,14 @@ export default function AdminPage() {
                           <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
                             Max Projects
                           </label>
-                          <input
-                            type="number"
+                          <NumericField
                             min={1}
+                            fallback={1}
                             value={tier.maxProjects}
-                            onChange={(e) =>
+                            onCommit={(next) =>
                               updatePlanField(idx, (t) => ({
                                 ...t,
-                                maxProjects: Number(e.target.value) || 1
+                                maxProjects: next
                               }))
                             }
                             className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
@@ -1110,14 +1332,14 @@ export default function AdminPage() {
                           <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
                             Max Dependencies
                           </label>
-                          <input
-                            type="number"
+                          <NumericField
                             min={1}
+                            fallback={1}
                             value={tier.maxDependencies}
-                            onChange={(e) =>
+                            onCommit={(next) =>
                               updatePlanField(idx, (t) => ({
                                 ...t,
-                                maxDependencies: Number(e.target.value) || 1
+                                maxDependencies: next
                               }))
                             }
                             className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
@@ -1128,14 +1350,14 @@ export default function AdminPage() {
                           <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
                             Scan Interval (Min)
                           </label>
-                          <input
-                            type="number"
+                          <NumericField
                             min={1}
+                            fallback={5}
                             value={tier.scanIntervalMinutes}
-                            onChange={(e) =>
+                            onCommit={(next) =>
                               updatePlanField(idx, (t) => ({
                                 ...t,
-                                scanIntervalMinutes: Number(e.target.value) || 5
+                                scanIntervalMinutes: next
                               }))
                             }
                             className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
@@ -1151,18 +1373,16 @@ export default function AdminPage() {
                               <label className="block text-[10px] text-[#6B675C] uppercase mb-1 font-bold">
                                 Monthly Discount (%)
                               </label>
-                              <input
-                                type="number"
+                              <NumericField
                                 min={0}
                                 max={90}
                                 step={1}
+                                fallback={0}
                                 value={mDisc}
-                                onChange={(e) =>
+                                onCommit={(next) =>
                                   updatePlanField(idx, (t) => ({
                                     ...t,
-                                    monthlyDiscountPercent: clampDiscountPercent(
-                                      Number(e.target.value)
-                                    )
+                                    monthlyDiscountPercent: clampDiscountPercent(next)
                                   }))
                                 }
                                 className="w-32 px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-white font-bold text-[#0D0D0C]"
@@ -1173,18 +1393,16 @@ export default function AdminPage() {
                               <label className="block text-[10px] text-[#6B675C] uppercase mb-1 font-bold">
                                 Annual Discount (%)
                               </label>
-                              <input
-                                type="number"
+                              <NumericField
                                 min={0}
                                 max={90}
                                 step={1}
+                                fallback={0}
                                 value={aDisc}
-                                onChange={(e) =>
+                                onCommit={(next) =>
                                   updatePlanField(idx, (t) => ({
                                     ...t,
-                                    annualDiscountPercent: clampDiscountPercent(
-                                      Number(e.target.value)
-                                    )
+                                    annualDiscountPercent: clampDiscountPercent(next)
                                   }))
                                 }
                                 className="w-32 px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-white font-bold text-[#0D0D0C]"
@@ -1321,6 +1539,21 @@ export default function AdminPage() {
               </div>
             </div>
           </form>
+        )}
+
+        {/* TAB 2B: LIVE ENV, TURNSTILE, EMAIL, PAYMENT & AUTH CONTROLS */}
+        {activeTab === 'controls' && sysForm && (
+          <LiveControlsPanel
+            sysForm={sysForm}
+            setSysForm={setSysForm}
+            secretDrafts={secretDrafts}
+            setSecretDrafts={setSecretDrafts}
+            clearSecrets={clearSecrets}
+            setClearSecrets={setClearSecrets}
+            savingConfig={savingConfig}
+            onSave={handleSaveSystemConfig}
+            defaultTestEmail={user?.email || ''}
+          />
         )}
 
         {/* TAB 3: PAYMENTS & UPI UTR APPROVALS */}
@@ -1551,7 +1784,7 @@ export default function AdminPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleAdminDeleteDependency(d._id, d.name)}
+                                onClick={() => setDeletingDep({ id: d._id, name: d.name })}
                                 className="p-1.5 rounded border border-[#DCD8CB] bg-white hover:bg-red-50 text-red-600 cursor-pointer"
                                 title="Delete Dependency"
                               >
@@ -1730,6 +1963,122 @@ export default function AdminPage() {
             )}
           </div>
         )}
+
+        {/* TAB 8: SUPER-ADMIN AUDIT LOGS */}
+        {activeTab === 'audit' && (
+          <div className="space-y-4">
+            <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C]">
+                  Super-Admin Security &amp; Governance Audit Trail
+                </h3>
+                <p className="text-[11px] font-mono text-[#6B675C] mt-0.5">
+                  Tamper-evident record of configuration edits, billing overrides, user suspensions, and inquiry actions.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={auditActionFilter}
+                  onChange={(e) => setAuditActionFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none"
+                >
+                  <option value="all">All Actions</option>
+                  <option value="system_config">System Config Updates</option>
+                  <option value="transaction">Payment &amp; UTR Actions</option>
+                  <option value="user">User Role / Status / Plan</option>
+                  <option value="dependency">Dependency Deletions</option>
+                  <option value="inquiry">Inquiry Actions</option>
+                  <option value="email">Test Email Dispatches</option>
+                </select>
+                {(['csv', 'json'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => {
+                      const params = new URLSearchParams({ format: fmt });
+                      if (auditActionFilter !== 'all') params.set('action', auditActionFilter);
+                      downloadApiFile(`/admin/audit-logs/export?${params.toString()}`, `unbrekt-admin-audit.${fmt}`).catch(
+                        (err: any) => setActionError(err?.message || 'Audit export failed')
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-xs font-mono font-bold uppercase cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{fmt}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => reloadAuditLogs()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-xs font-mono font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Reload</span>
+                </button>
+              </div>
+            </div>
+
+            {loadingAuditLogs ? (
+              <div className="py-12 flex justify-center">
+                <Spinner />
+              </div>
+            ) : !auditLogs || auditLogs.length === 0 ? (
+              <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
+                No administrative audit entries found for the selected filter.
+              </div>
+            ) : (
+              <div className="bg-white rounded-xl border border-[#DCD8CB] overflow-hidden shadow-2xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#F3F1EA] border-b border-[#DCD8CB] text-[11px] font-mono uppercase text-[#6B675C]">
+                        <th className="py-3 px-4">When</th>
+                        <th className="py-3 px-4">Admin</th>
+                        <th className="py-3 px-4">Action</th>
+                        <th className="py-3 px-4">Target</th>
+                        <th className="py-3 px-4">Details</th>
+                        <th className="py-3 px-4">Source IP</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#DCD8CB] text-xs font-mono">
+                      {auditLogs.map((entry) => (
+                        <tr key={entry._id} className="hover:bg-[#FAF9F5] align-top">
+                          <td className="py-3 px-4 text-[#6B675C] whitespace-nowrap">
+                            <TimeAgo date={entry.createdAt} />
+                          </td>
+                          <td className="py-3 px-4 font-bold text-[#0D0D0C] whitespace-nowrap">
+                            {entry.adminEmail}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span className="inline-block px-2 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] text-[10px] font-bold uppercase">
+                              {entry.action}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-[#3A3832] whitespace-nowrap">
+                            {entry.targetType || '—'}
+                            {entry.targetId ? (
+                              <span className="block text-[10px] text-[#6B675C] truncate max-w-[160px]" title={entry.targetId}>
+                                {entry.targetId}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="py-3 px-4 text-[11px] text-[#5C594F] max-w-md break-all">
+                            {entry.detailsParsed
+                              ? JSON.stringify(entry.detailsParsed)
+                              : entry.details || '—'}
+                          </td>
+                          <td className="py-3 px-4 text-[#6B675C] whitespace-nowrap">
+                            {entry.ip || '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </main>
 
       {/* Change Plan Modal */}
@@ -1808,7 +2157,27 @@ export default function AdminPage() {
         confirmVariant="danger"
         loading={isDeleting}
         onConfirm={handleDeleteUser}
-        onCancel={() => setDeletingUser(null)}
+        onCancel={() => {
+          if (!isDeleting) setDeletingUser(null);
+        }}
+      />
+
+      {/* Delete Dependency Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(deletingDep)}
+        title="Delete Dependency"
+        message={
+          deletingDep
+            ? `Are you sure you want to permanently delete "${deletingDep.name}" and its schema history? This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete Dependency"
+        confirmVariant="danger"
+        loading={isDeletingDep}
+        onConfirm={handleConfirmAdminDeleteDependency}
+        onCancel={() => {
+          if (!isDeletingDep) setDeletingDep(null);
+        }}
       />
     </div>
   );

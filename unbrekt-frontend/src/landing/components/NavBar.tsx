@@ -37,6 +37,9 @@ export default function NavBar() {
           <a href="#security" className="hover:text-[#0D0D0C] transition-colors">
             Security
           </a>
+          <a href="#playground" className="hover:text-[#0D0D0C] transition-colors">
+            Playground
+          </a>
           <a href="#pricing" className="hover:text-[#0D0D0C] transition-colors">
             Pricing
           </a>
@@ -139,6 +142,13 @@ export default function NavBar() {
                 className="py-1 text-[#0D0D0C] font-medium"
               >
                 Security
+              </a>
+              <a
+                href="#playground"
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-1 text-[#0D0D0C] font-medium"
+              >
+                Playground
               </a>
               <a
                 href="#pricing"

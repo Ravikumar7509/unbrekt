@@ -8,7 +8,7 @@ import { siteConfig } from '../../../config/site';
 export default function GetStarted() {
   const [copied, setCopied] = useState(false);
   const cliName = siteConfig.name.toLowerCase();
-  const sampleCommand = `${cliName} scan https://mcp.example.com/rpc`;
+  const sampleCommand = `npx @unbrekt/cli scan https://mcp.example.com/mcp --fail-on-breaking`;
 
   const copyCommand = () => {
     navigator.clipboard.writeText(sampleCommand);
@@ -37,10 +37,10 @@ export default function GetStarted() {
               </div>
 
               <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans leading-[1.12]">
-                Built to be read-only.
+                Read-only by default. Opt-in everywhere else.
               </h2>
               <p className="text-sm sm:text-base md:text-lg text-[#6B675C] mt-3 sm:mt-4 leading-relaxed font-normal">
-                {siteConfig.name} stores tool schemas and metadata, not your source code or prompts. It only reads what your MCP servers publish.
+                {siteConfig.name} inspects tool schemas and contract metadata via remote HTTP/SSE or local CLI stdio—only scanning repository manifests or running guarded canary probes when you explicitly opt in.
               </p>
             </div>
 
@@ -52,10 +52,10 @@ export default function GetStarted() {
                 </div>
                 <div>
                   <h4 className="font-bold text-xs uppercase tracking-wider text-[#0D0D0C] font-mono">
-                    Read-Only by Default
+                    Read-Only Scans &amp; Guarded Canaries
                   </h4>
                   <p className="text-xs text-[#6B675C] mt-0.5 leading-relaxed">
-                    We only request each server's tool list. We never run your tools or change anything on your servers.
+                    Default scans only inspect initialize + tools/list metadata (HTTP, SSE, or local CLI stdio). Optional read-only canary probes (tools/call) are off by default and auto-blocked prior to outbound requests if poisoning rules trigger.
                   </p>
                 </div>
               </div>
@@ -66,10 +66,10 @@ export default function GetStarted() {
                 </div>
                 <div>
                   <h4 className="font-bold text-xs uppercase tracking-wider text-[#0D0D0C] font-mono">
-                    Metadata, Never Source Code
+                    Contract Metadata First
                   </h4>
                   <p className="text-xs text-[#6B675C] mt-0.5 leading-relaxed">
-                    We store tool names, descriptions and parameter schemas. We don't read your code, prompts or customer data.
+                    Cloud monitoring stores tool names, descriptions, and parameter schemas—never customer payloads or user prompts. GitHub repo discovery and multi-file PRs run only when triggered per project.
                   </p>
                 </div>
               </div>
@@ -80,10 +80,10 @@ export default function GetStarted() {
                 </div>
                 <div>
                   <h4 className="font-bold text-xs uppercase tracking-wider text-[#0D0D0C] font-mono">
-                    Encrypted, and Deletable
+                    Encrypted, Scoped, and Deletable
                   </h4>
                   <p className="text-xs text-[#6B675C] mt-0.5 leading-relaxed">
-                    Server credentials are encrypted at rest with AES-256-GCM. Remove a server or your account and its stored snapshots are deleted.
+                    Bearer tokens, webhooks, and optional Project GitHub PATs use AES-256-GCM encryption; CLI API keys (ubk_) store SHA-256 hashes scoped strictly to snapshot pushes.
                   </p>
                 </div>
               </div>
@@ -101,7 +101,7 @@ export default function GetStarted() {
               </span>
               <span className="px-2.5 py-1 rounded-md bg-white border border-[#DCD8CB] flex items-center gap-1.5 shadow-2xs">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#1F5A3A]" />
-                <span>Self-hosted option · Enterprise</span>
+                <span>Self-hosted setup · Enterprise (on request)</span>
               </span>
             </div>
           </motion.div>
@@ -156,28 +156,30 @@ export default function GetStarted() {
               <div className="p-5 text-[#C9C6BA] space-y-3 text-[12px] leading-relaxed">
                 <div className="text-[#27C93F] flex items-center gap-2">
                   <span className="font-bold">✓</span>
-                  <span>Connected to github-mcp (18 tools)</span>
+                  <span>Connected to zendesk-mcp (SSE / Mcp-Session-Id · 18 tools)</span>
                 </div>
                 <div className="text-[#27C93F] flex items-center gap-2">
                   <span className="font-bold">✓</span>
-                  <span>Snapshot saved (schemas only)</span>
+                  <span>SHA-256 contract baseline saved (schemas &amp; descriptions only)</span>
                 </div>
 
                 <div className="pt-2">
                   <div className="text-[#FF7A66] font-semibold flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 text-[#FF5F56]" />
-                    <span>! DRIFT DETECTED in github-mcp</span>
+                    <span>! SECURITY + DRIFT DETECTED in zendesk-mcp</span>
                   </div>
                   <div className="pl-5 mt-1.5 text-[#A8A59A] space-y-1 border-l-2 border-[#D8341B]/40 ml-1 font-mono text-[11px]">
-                    <div>Tool: &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; <span className="text-white font-medium">create_issue</span></div>
-                    <div>Change: &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; <span className="text-[#FF9A8A]">repository_id is now required</span></div>
-                    <div>Risk: &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; <span className="text-[#FF7A66] font-bold">HIGH (94%)</span></div>
-                    <div>Mapped agents affected: <span className="text-[#C8F031] font-semibold">triage-agent</span></div>
+                    <div>Tool: &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; <span className="text-white font-medium">search_tickets</span></div>
+                    <div>Finding: &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;<span className="text-[#FF9A8A]">[SECURITY] unbrekt.sec.prompt_override at "description"</span></div>
+                    <div>Risk: &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; <span className="text-[#FF7A66] font-bold">CRITICAL (98%)</span></div>
+                    <div>Mapped agents hit: &nbsp; &nbsp;<span className="text-[#C8F031] font-semibold">support-triage-bot (exit 1)</span></div>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-[#2A2B31] flex flex-wrap items-center justify-end gap-3">
-               
+                <div className="pt-3 border-t border-[#2A2B31] flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-[11px] text-[#77746A]">
+                    Local stdio? Use <code className="text-[#C8F031]">--stdio &quot;cmd&quot; --push --api-key ubk_...</code>
+                  </span>
                   <Link
                     to="/docs#cli"
                     className="text-[#A8A59A] hover:text-white hover:underline inline-flex items-center gap-1 text-xs cursor-pointer"

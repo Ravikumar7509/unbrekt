@@ -56,14 +56,22 @@ function CopyCodeBlock({ title, code, id, copiedId, onCopy }: CopyBlockProps) {
 
 const tocSections = [
   { id: 'quickstart', label: '01. Quickstart' },
-  { id: 'protocols', label: '02. Supported Protocols' },
-  { id: 'cli', label: '03. CLI Scanner & Diff' },
+  { id: 'protocols', label: '02. Protocols & Stdio' },
+  { id: 'cli', label: '03. CLI & Cloud Push' },
   { id: 'risk-engine', label: '04. Drift & Risk Engine' },
-  { id: 'alerts', label: '05. Schedules & Alerts' },
-  { id: 'security-scope', label: '06. Read-Only Boundaries' }
+  { id: 'alerts', label: '05. PRs, Canaries & Alerts' },
+  { id: 'security-scope', label: '06. Security & Billing' }
 ];
 
 const riskRows = [
+  {
+    kind: 'tool_poisoning_suspected',
+    severity: 'CRITICAL',
+    badgeClass: 'bg-[#FDE7E2] text-[#D8341B] border-[#D8341B]/30',
+    confidence: '98%',
+    trigger:
+      'Prompt-override directives (<IMPORTANT>, ignore instructions), sensitive file exfil (~/.ssh, .env), invisible Unicode Tags, or smuggling params'
+  },
   {
     kind: 'tool_removed',
     severity: 'CRITICAL',
@@ -76,42 +84,70 @@ const riskRows = [
     severity: 'HIGH',
     badgeClass: 'bg-[#FBEBDD] text-[#C2570C] border-[#C2570C]/30',
     confidence: '98%',
-    trigger: 'New required parameter added, or an optional parameter became required'
+    trigger: 'New required parameter added (top-level or nested path), or an optional parameter became required'
   },
   {
     kind: 'param_type_changed',
     severity: 'HIGH',
     badgeClass: 'bg-[#FBEBDD] text-[#C2570C] border-[#C2570C]/30',
     confidence: '98%',
-    trigger: 'Existing inputSchema property type mutated (e.g. string to integer)'
+    trigger: 'Existing inputSchema or array items[] property type mutated (e.g. string to integer)'
+  },
+  {
+    kind: 'enum_changed',
+    severity: 'HIGH / LOW',
+    badgeClass: 'bg-[#FBEBDD] text-[#C2570C] border-[#C2570C]/30',
+    confidence: '98%',
+    trigger: 'Allowed enum choices removed (HIGH) or added (LOW) anywhere in nested schemas'
+  },
+  {
+    kind: 'union_changed',
+    severity: 'HIGH / MED',
+    badgeClass: 'bg-[#FBEBDD] text-[#C2570C] border-[#C2570C]/30',
+    confidence: '98%',
+    trigger: 'Nullable type unions or anyOf / oneOf / allOf branches modified'
+  },
+  {
+    kind: 'strict_mode_changed',
+    severity: 'HIGH / LOW',
+    badgeClass: 'bg-[#FBEBDD] text-[#C2570C] border-[#C2570C]/30',
+    confidence: '98%',
+    trigger: 'OpenAI strict structured output enforcement toggled on (HIGH) or off (LOW)'
+  },
+  {
+    kind: 'output_schema_changed',
+    severity: 'HIGH / MED',
+    badgeClass: 'bg-[#F6EFCF] text-[#8A6D00] border-[#8A6D00]/30',
+    confidence: '98%',
+    trigger: 'MCP tool outputSchema field removed, retyped, or enum/union mutated'
   },
   {
     kind: 'param_removed',
     severity: 'MEDIUM',
     badgeClass: 'bg-[#F6EFCF] text-[#8A6D00] border-[#8A6D00]/30',
     confidence: '98%',
-    trigger: 'Parameter key removed from tool inputSchema.properties'
+    trigger: 'Parameter key removed from top-level or nested object properties'
   },
   {
     kind: 'tool_added',
     severity: 'LOW',
     badgeClass: 'bg-[#E8EAEC] text-[#55606B] border-[#55606B]/30',
     confidence: '98%',
-    trigger: 'New tool discovered on endpoint'
+    trigger: 'New tool discovered on endpoint (scanned for poisoning patterns automatically)'
   },
   {
     kind: 'schema_modified',
-    severity: 'LOW',
+    severity: 'LOW / HIGH',
     badgeClass: 'bg-[#E8EAEC] text-[#55606B] border-[#55606B]/30',
     confidence: '98%',
-    trigger: 'New optional parameter added without breaking existing callers'
+    trigger: 'Optional params added (LOW), constraints edited, or additionalProperties tightened to false (HIGH)'
   },
   {
     kind: 'description_changed',
     severity: 'LOW',
     badgeClass: 'bg-[#E8EAEC] text-[#55606B] border-[#55606B]/30',
     confidence: '85%',
-    trigger: 'Tool description text changed (monitored for prompt/semantic drift)'
+    trigger: 'Tool or parameter description text changed (including empty-to-populated updates)'
   }
 ];
 
@@ -213,18 +249,21 @@ export default function DocumentationPage() {
   }
 }`;
 
-  const cliUsageExample = `# 1. Scan an MCP server and export a baseline schema snapshot
-unbrekt scan https://mcp.example.com/rpc --type mcp --token YOUR_BEARER_TOKEN --out baseline.json
+  const cliUsageExample = `# 1. Scan an MCP endpoint (JSON-RPC, Streamable SSE, or Legacy /sse) with poisoning checks
+unbrekt scan https://mcp.example.com/mcp --type mcp --token YOUR_BEARER_TOKEN --fail-on-breaking
 
-# 2. Scan an OpenAI function calling schema or REST/OpenAPI endpoint
+# 2. Inspect a local MCP stdio server (shell: false) & push snapshots cleanly to Unbrekt Cloud
+unbrekt scan --stdio "npx -y @modelcontextprotocol/server-filesystem ." --push --api-key ubk_... --project prod-agents --dep local-fs --fail-on-breaking
+
+# 3. Export a canonical tool schema snapshot locally
+unbrekt snapshot --stdio "node server.js" --out baseline.json
+
+# 4. Scan OpenAI functions or OpenAPI specs & compare local snapshots in CI/CD
 unbrekt scan https://api.example.com/openapi.json --type api --out api-baseline.json
-unbrekt scan https://api.example.com/tools.json --type openai --out openai-baseline.json
-
-# 3. Compare two snapshots and fail CI builds on CRITICAL or HIGH drift
 unbrekt diff baseline.json current.json --fail-on-breaking`;
 
-  const ciWorkflowExample = `# Example GitHub Actions schema contract gate
-name: Schema Drift Check
+  const ciWorkflowExample = `# Example GitHub Actions schema, stdio & poisoning contract gate
+name: Schema & Security Contract Check
 on: [pull_request]
 
 jobs:
@@ -235,8 +274,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: node packages/cli/bin/unbrekt.js scan \${{ secrets.MCP_ENDPOINT_URL }} --token \${{ secrets.MCP_TOKEN }} --out current.json
-      - run: node packages/cli/bin/unbrekt.js diff baseline.json current.json --fail-on-breaking`;
+      - run: npx @unbrekt/cli scan --stdio "node ./dist/mcp-server.js" --push --project my-agents --dep core-mcp --fail-on-breaking
+        env:
+          UNBREKT_API_KEY: \${{ secrets.UNBREKT_API_KEY }}
+      - run: npx @unbrekt/cli diff baseline.json current.json --fail-on-breaking`;
 
   return (
     <div className="min-h-screen bg-[#F3F1EA] text-[#0D0D0C] selection:bg-[#C8F031] selection:text-[#0D0D0C] flex flex-col">
@@ -248,7 +289,7 @@ jobs:
               <BrandLogo size="md" />
             </Link>
             <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-white border border-[#DCD8CB] font-mono text-[11px] font-semibold text-[#6B675C] uppercase tracking-wider">
-              Docs
+              Docs · v2.1
             </span>
           </div>
 
@@ -331,7 +372,7 @@ jobs:
               {siteConfig.name} Documentation
             </h1>
             <p className="text-sm sm:text-base text-[#6B675C] leading-relaxed max-w-2xl">
-              Learn how to connect MCP servers, OpenAI tool schemas, and REST APIs, detect breaking contract mutations before production agents fail, and enforce schema gates with the Unbrekt CLI.
+              Learn how to monitor remote HTTP/SSE MCP servers, local CLI stdio processes, OpenAI tool schemas, and REST APIs—sync snapshots cleanly from CI/CD, auto-discover GitHub agent mappings, run guarded read-only canaries, and open multi-file remediation PRs.
             </p>
           </section>
 
@@ -347,24 +388,24 @@ jobs:
               <div className="p-4 rounded-lg bg-[#F3F1EA] border border-[#DCD8CB] space-y-2">
                 <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 1 · CREATE PROJECT</div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Create a project workspace in <Link to="/app/projects" className="text-[#1F5A3A] underline font-semibold">/app/projects</Link> and optionally map your production agent names to the tool names they depend on.
+                  Create a project workspace in <Link to="/app/projects" className="text-[#1F5A3A] underline font-semibold">/app/projects</Link> and map agent names manually or via opt-in <strong className="text-[#0D0D0C]">Discover from GitHub</strong>.
                 </p>
               </div>
               <div className="p-4 rounded-lg bg-[#F3F1EA] border border-[#DCD8CB] space-y-2">
-                <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 2 · ADD ENDPOINT</div>
+                <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 2 · CONNECT OR PUSH</div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Register an endpoint URL (<code className="text-[#0D0D0C]">mcp</code>, <code className="text-[#0D0D0C]">openai</code>, or <code className="text-[#0D0D0C]">api</code>) with an optional Bearer token. Unbrekt captures the baseline snapshot immediately.
+                  Register a remote URL (<code className="text-[#0D0D0C]">mcp</code>, <code className="text-[#0D0D0C]">openai</code>, or <code className="text-[#0D0D0C]">api</code>) or run local <code className="text-[#0D0D0C]">unbrekt scan --stdio &quot;...&quot; --push</code> with a scoped <code className="text-[#0D0D0C]">ubk_</code> API key.
                 </p>
               </div>
               <div className="p-4 rounded-lg bg-[#F3F1EA] border border-[#DCD8CB] space-y-2">
-                <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 3 · ROUTE ALERTS</div>
+                <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 3 · ALERTS, CANARIES &amp; PRS</div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Configure email or HTTPS Slack webhook notifications in <Link to="/app/alerts" className="text-[#1F5A3A] underline font-semibold">/app/alerts</Link> to catch breaking schema diffs automatically.
+                  Configure email or Slack webhooks in <Link to="/app/alerts" className="text-[#1F5A3A] underline font-semibold">/app/alerts</Link>, optionally enable read-only canary probes, and review multi-file GitHub PR patches.
                 </p>
               </div>
             </div>
             <div className="p-4 rounded-lg bg-[#E3EFE7]/60 border border-[#1F5A3A]/20 text-xs text-[#3A3832] leading-relaxed">
-              <strong className="text-[#0D0D0C] font-mono uppercase">Blast-Radius Tip:</strong> Mapping agents to tools (for example <code className="bg-white px-1 py-0.5 rounded border border-[#DCD8CB] font-mono text-[#0D0D0C]">triage-agent → [&quot;create_issue&quot;, &quot;assign_owner&quot;]</code>) lets Unbrekt pinpoint which agents break whenever a schema mutates.
+              <strong className="text-[#0D0D0C] font-mono uppercase">Blast-Radius Tip:</strong> Mapping agents to tools (for example <code className="bg-white px-1 py-0.5 rounded border border-[#DCD8CB] font-mono text-[#0D0D0C]">triage-agent → [&quot;create_issue&quot;, &quot;assign_owner&quot;]</code>)—either in AgentsTab or inferred from repo <code className="bg-white px-1 py-0.5 rounded border border-[#DCD8CB] font-mono text-[#0D0D0C]">mcp.json</code>/source files—lets Unbrekt pinpoint which agents break when schemas drift.
             </div>
           </section>
 
@@ -373,24 +414,33 @@ jobs:
             <div className="space-y-1">
               <div className="font-mono text-xs font-bold uppercase tracking-wider text-[#1F5A3A] flex items-center gap-1.5">
                 <Cpu className="w-3.5 h-3.5" />
-                <span>02 · Supported Protocols</span>
+                <span>02 · Supported Protocols &amp; Transports</span>
               </div>
               <h2 className="text-2xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
-                MCP, OpenAI Tool Schemas &amp; REST APIs
+                MCP (HTTP, SSE &amp; CLI Stdio), OpenAI &amp; REST APIs
               </h2>
               <p className="text-sm text-[#6B675C]">
-                Every scan resolves remote HTTP/HTTPS JSON definitions into canonical <code className="font-mono text-xs bg-[#F3F1EA] px-1.5 py-0.5 rounded border border-[#DCD8CB] text-[#0D0D0C]">MCPTool</code> contracts with a strict 20-second timeout, 2 MB response ceiling, and 250-tool cap per endpoint.
+                Every scan resolves remote HTTP/HTTPS JSON definitions or local CLI <code className="font-mono text-xs bg-[#F3F1EA] px-1.5 py-0.5 rounded border border-[#DCD8CB] text-[#0D0D0C]">stdio</code> handshakes into canonical <code className="font-mono text-xs bg-[#F3F1EA] px-1.5 py-0.5 rounded border border-[#DCD8CB] text-[#0D0D0C]">MCPTool</code> contracts with a 20-second timeout, 2 MB response ceiling, and 250-tool cap per dependency.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2">
                 <div className="font-mono text-xs font-bold text-[#0D0D0C] flex items-center justify-between gap-2">
-                  <span>MCP</span>
-                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">type: mcp</code>
+                  <span>MCP (JSON + SSE)</span>
+                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">http</code>
                 </div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Sends a JSON-RPC 2.0 <code className="font-mono text-[#0D0D0C]">POST</code> call with <code className="font-mono text-[#0D0D0C]">method: &quot;tools/list&quot;</code>. Also accepts direct <code className="font-mono text-[#0D0D0C]">{`{ tools: [...] }`}</code> or JSON array responses.
+                  Supports Streamable HTTP JSON &amp; <code className="font-mono text-[#0D0D0C]">text/event-stream</code>, automatic <code className="font-mono text-[#0D0D0C]">initialize</code> + <code className="font-mono text-[#0D0D0C]">Mcp-Session-Id</code> handshakes, and legacy HTTP+SSE <code className="font-mono text-[#0D0D0C]">/sse</code> endpoints.
+                </p>
+              </div>
+              <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2">
+                <div className="font-mono text-xs font-bold text-[#0D0D0C] flex items-center justify-between gap-2">
+                  <span>MCP Local Stdio</span>
+                  <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">cli --stdio</code>
+                </div>
+                <p className="text-xs text-[#6B675C] leading-relaxed">
+                  Spawns local <code className="font-mono text-[#0D0D0C]">stdio</code> MCP commands safely on your machine/CI (<code className="font-mono text-[#0D0D0C]">shell: false</code>) and pushes normalized tool snapshots to <code className="font-mono text-[#0D0D0C]">POST /api/cli/push</code>.
                 </p>
               </div>
               <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2">
@@ -399,7 +449,7 @@ jobs:
                   <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">type: openai</code>
                 </div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Fetches OpenAI Function Calling / Structured Outputs schemas via HTTP <code className="font-mono text-[#0D0D0C]">GET</code> and normalizes <code className="font-mono text-[#0D0D0C]">function.parameters</code> and <code className="font-mono text-[#0D0D0C]">strict</code> flags.
+                  Accepts inline Function / Structured Output JSON (<code className="font-mono text-[#0D0D0C]">[...]</code>) or HTTP <code className="font-mono text-[#0D0D0C]">GET</code> URLs, normalizing parameters, unions, and <code className="font-mono text-[#0D0D0C]">strict</code> flags.
                 </p>
               </div>
               <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2">
@@ -421,10 +471,10 @@ jobs:
               onCopy={handleCopy}
             />
 
-            <div className="p-3.5 rounded-lg bg-[#F6EFCF]/60 border border-[#8A6D00]/25 flex items-start gap-2.5 text-xs text-[#3A3832]">
-              <AlertTriangle className="w-4 h-4 text-[#8A6D00] shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-lg bg-[#E3EFE7]/60 border border-[#1F5A3A]/20 flex items-start gap-2.5 text-xs text-[#3A3832]">
+              <AlertTriangle className="w-4 h-4 text-[#1F5A3A] shrink-0 mt-0.5" />
               <span>
-                <strong className="text-[#0D0D0C]">HTTP/HTTPS Endpoints Only:</strong> Remote cloud scans require reachable HTTP/HTTPS URLs. Local <code className="font-mono text-[#0D0D0C]">stdio</code> MCP child processes are not remotely polled; run a local HTTP bridge or use the CLI against local endpoints during development.
+                <strong className="text-[#0D0D0C]">Security Separation for Local stdio:</strong> The Unbrekt SaaS backend never spawns child processes or executes <code className="font-mono text-[#0D0D0C]">stdio</code> commands on cloud servers. Run <code className="font-mono text-[#0D0D0C]">unbrekt scan --stdio &quot;...&quot; --push --api-key ubk_...</code> from your workstation or CI runner—only normalized JSON tool contracts are synced to the cloud, and scheduled cloud scans automatically skip <code className="font-mono text-[#0D0D0C]">stdio://</code> dependencies.
               </span>
             </div>
           </section>
@@ -434,14 +484,14 @@ jobs:
             <div className="space-y-1">
               <div className="font-mono text-xs font-bold uppercase tracking-wider text-[#1F5A3A] flex items-center gap-1.5">
                 <Terminal className="w-3.5 h-3.5" />
-                <span>03 · CLI Scanner &amp; Diff</span>
+                <span>03 · CLI Scanner, Stdio &amp; Cloud Push</span>
               </div>
               <h2 className="text-2xl font-extrabold tracking-tight text-[#0D0D0C] font-sans flex flex-wrap items-center gap-2.5">
                 <span>Unbrekt CLI</span>
-                <code className="text-sm font-mono font-semibold px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] text-[#1F5A3A]">@unbrekt/cli</code>
+                <code className="text-sm font-mono font-semibold px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] text-[#1F5A3A]">@unbrekt/cli v2.1</code>
               </h2>
               <p className="text-sm text-[#6B675C]">
-                Run deterministic contract snapshots locally or gate pull requests in CI/CD when breaking schema changes appear.
+                Run deterministic contract snapshots locally or in CI/CD, inspect local <code className="font-mono text-xs bg-[#F3F1EA] px-1 rounded">stdio</code> servers safely, push schemas to Unbrekt Cloud with scoped API keys, and fail builds when breaking schema drift or tool poisoning appears.
               </p>
             </div>
 
@@ -456,11 +506,35 @@ jobs:
                 <tbody className="divide-y divide-[#DCD8CB] bg-white">
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">scan &lt;url&gt;</td>
-                    <td className="p-3 text-[#6B675C]">Fetch tools, print normalized parameters, and compute SHA-256 contract hash</td>
+                    <td className="p-3 text-[#6B675C]">Fetch remote HTTP/SSE tools (or pair with <code className="text-[#0D0D0C]">--stdio</code>), scan poisoning patterns, and compute SHA-256 contract hash</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-[#0D0D0C]">snapshot &lt;url&gt;</td>
+                    <td className="p-3 text-[#6B675C]">Export normalized tool definitions cleanly to <code className="text-[#0D0D0C]">--out</code> (defaults to <code className="text-[#0D0D0C]">unbrekt-snapshot.json</code>)</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">diff &lt;file1&gt; &lt;file2&gt;</td>
-                    <td className="p-3 text-[#6B675C]">Compare two exported JSON snapshot files and report severity &amp; confidence</td>
+                    <td className="p-3 text-[#6B675C]">Run recursive schema diff + poisoning detection between two snapshots</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-[#0D0D0C]">--stdio &quot;&lt;cmd&gt;&quot;</td>
+                    <td className="p-3 text-[#6B675C]">Launch and inspect a local MCP <code className="text-[#0D0D0C]">stdio</code> subprocess safely with <code className="text-[#0D0D0C]">shell: false</code></td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-[#0D0D0C]">--push</td>
+                    <td className="text-[#6B675C] p-3">Push normalized tool contracts to Unbrekt Cloud (<code className="text-[#0D0D0C]">POST /api/cli/push</code>) to track history &amp; trigger alerts</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-[#0D0D0C]">--api-key &lt;ubk_...&gt;</td>
+                    <td className="p-3 text-[#6B675C]">Scoped Unbrekt CLI API key generated in Workspace Settings (or pass <code className="text-[#0D0D0C]">UNBREKT_API_KEY</code> env var)</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-[#0D0D0C]">--project / --dep</td>
+                    <td className="p-3 text-[#6B675C]">Specify target Unbrekt project name or ID and dependency name when pushing snapshots</td>
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-[#0D0D0C]">--api-url &lt;url&gt;</td>
+                    <td className="p-3 text-[#6B675C]">Override Unbrekt Cloud API URL for self-hosted deployments (or set <code className="text-[#0D0D0C]">UNBREKT_API_URL</code>)</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--type &lt;mcp|openai|api&gt;</td>
@@ -468,7 +542,7 @@ jobs:
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--token &lt;token&gt;</td>
-                    <td className="p-3 text-[#6B675C]">Send <code className="text-[#0D0D0C]">Authorization: Bearer</code> header to protected endpoints</td>
+                    <td className="p-3 text-[#6B675C]">Send <code className="text-[#0D0D0C]">Authorization: Bearer</code> header to protected HTTP endpoints</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--out &lt;file&gt;</td>
@@ -476,7 +550,7 @@ jobs:
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--fail-on-breaking</td>
-                    <td className="p-3 text-[#6B675C]">Exit with code <code className="text-[#D8341B] font-bold">1</code> when <code className="text-[#0D0D0C]">diff</code> detects <code className="text-[#0D0D0C]">CRITICAL</code> or <code className="text-[#0D0D0C]">HIGH</code> drift</td>
+                    <td className="p-3 text-[#6B675C]">Exit with code <code className="text-[#D8341B] font-bold">1</code> when <code className="text-[#0D0D0C]">scan</code> or <code className="text-[#0D0D0C]">diff</code> detects <code className="text-[#0D0D0C]">CRITICAL</code> or <code className="text-[#0D0D0C]">HIGH</code> drift or security poisoning</td>
                   </tr>
                 </tbody>
               </table>
@@ -542,18 +616,18 @@ jobs:
             </div>
           </section>
 
-          {/* 05. Schedules & Alerts */}
+          {/* 05. Schedules, GitHub PRs, Canaries & Alerts */}
           <section id="alerts" className="scroll-mt-24 rounded-xl border border-[#DCD8CB] bg-white p-6 sm:p-8 shadow-2xs space-y-5">
             <div className="space-y-1">
               <div className="font-mono text-xs font-bold uppercase tracking-wider text-[#1F5A3A] flex items-center gap-1.5">
                 <Bell className="w-3.5 h-3.5" />
-                <span>05 · Schedules &amp; Alerts</span>
+                <span>05 · Schedules, GitHub PRs, Canaries &amp; Alerts</span>
               </div>
               <h2 className="text-2xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
-                Automated monitoring intervals &amp; notifications
+                Automated monitoring, multi-file PRs &amp; read-only canaries
               </h2>
               <p className="text-sm text-[#6B675C]">
-                The background scheduler evaluates dependency due times every 5 minutes based on your workspace plan tier, while manual rescans and Slack webhook tests are protected by a 15 requests / 5 minutes action rate limit.
+                The background scheduler evaluates due remote HTTP/SSE dependencies every 5 minutes by plan tier (skipping local <code className="font-mono text-xs bg-[#F3F1EA] px-1 rounded">stdio</code> entries synced via CLI), while manual rescans, discovery, Slack webhook tests, and PR generation share an action rate limit.
               </p>
             </div>
 
@@ -581,27 +655,30 @@ jobs:
             </div>
 
             <ul className="list-disc pl-5 space-y-1.5 text-xs font-mono text-[#3A3832]">
-              <li><strong className="text-[#0D0D0C]">Minimum Risk Filtering:</strong> Choose whether alerts dispatch on <code className="text-[#0D0D0C]">low</code>, <code className="text-[#0D0D0C]">medium</code>, <code className="text-[#0D0D0C]">high</code>, or <code className="text-[#0D0D0C]">critical</code> drift events.</li>
-              <li><strong className="text-[#0D0D0C]">Slack Incoming Webhooks:</strong> Supports formatted Block Kit notifications showing dependency name, confidence, affected agents, and schema change summary (requires HTTPS webhook URLs).</li>
-              <li><strong className="text-[#0D0D0C]">Email Delivery:</strong> Sends structured plaintext alert summaries to your account or custom alert recipient address.</li>
+              <li><strong className="text-[#0D0D0C]">Opt-In GitHub Agent Discovery &amp; Multi-File PRs:</strong> Click <em>Discover from GitHub</em> in AgentsTab to parse repo <code className="text-[#0D0D0C]">mcp.json</code> configs and agent source files using public API or an AES-256-GCM encrypted per-project PAT. On drift or poisoning, PRs commit atomic multi-file remediation bundles (<code className="text-[#0D0D0C]">.unbrekt/contracts/*.mcp.json</code>, <code className="text-[#0D0D0C]">*.d.ts</code>, <code className="text-[#0D0D0C]">security-quarantine.json</code>, <code className="text-[#0D0D0C]">@unbrekt-sync</code> regions, and <code className="text-[#0D0D0C]">.patch</code>).</li>
+              <li><strong className="text-[#0D0D0C]">Opt-In Read-Only Canary Probes:</strong> Disabled by default (<code className="text-[#0D0D0C]">canaryEnabled: false</code>) and restricted to remote HTTP/SSE MCP endpoints. Automatically skips <code className="text-[#0D0D0C]">destructiveHint: true</code> tools, validates <code className="text-[#0D0D0C]">outputSchema</code>, and runs static <code className="text-[#0D0D0C]">analyzeToolSecurity</code> checks <em>before</em> any outbound <code className="text-[#0D0D0C]">tools/call</code> network request—blocking immediately if poisoning is flagged.</li>
+              <li><strong className="text-[#0D0D0C]">Minimum Risk Filtering &amp; Security Bypass:</strong> Filter schema drift alerts by <code className="text-[#0D0D0C]">low</code>/<code className="text-[#0D0D0C]">medium</code>/<code className="text-[#0D0D0C]">high</code>/<code className="text-[#0D0D0C]">critical</code> while keeping <code className="text-[#0D0D0C]">alwaysAlertOnSecurity</code> enabled for immediate Day-1 poisoning alerts.</li>
+              <li><strong className="text-[#0D0D0C]">Slack Block Kit &amp; Email Delivery:</strong> Sends structured alerts showing category (<code className="text-[#0D0D0C]">SECURITY</code> / <code className="text-[#0D0D0C]">SCHEMA</code> / <code className="text-[#0D0D0C]">MIXED</code>), confidence, affected agents, and field paths via HTTPS webhooks and Resend/SMTP relay.</li>
             </ul>
           </section>
 
-          {/* 06. Read-Only Boundaries */}
+          {/* 06. Security & Billing Boundaries */}
           <section id="security-scope" className="scroll-mt-24 rounded-xl border border-[#DCD8CB] bg-white p-6 sm:p-8 shadow-2xs space-y-4">
             <div className="space-y-1">
               <div className="font-mono text-xs font-bold uppercase tracking-wider text-[#1F5A3A] flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5" />
-                <span>06 · Read-Only Boundaries</span>
+                <span>06 · Security, API Key &amp; Billing Boundaries</span>
               </div>
               <h2 className="text-2xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
-                What {siteConfig.name} stores &amp; blocks
+                What {siteConfig.name} stores, encrypts &amp; blocks
               </h2>
             </div>
             <ul className="list-disc pl-5 space-y-2 text-xs font-mono text-[#3A3832] leading-relaxed">
-              <li><strong className="text-[#0D0D0C]">Metadata Only:</strong> Stores tool names, descriptions, input schemas, and contract hashes. Never calls tools with mutations, never reads user prompts or source files.</li>
-              <li><strong className="text-[#0D0D0C]">Encrypted Bearer Tokens:</strong> Upstream auth tokens are encrypted at rest with AES-256-GCM before persisting in MongoDB.</li>
-              <li><strong className="text-[#0D0D0C]">SSRF &amp; Redirect Guardrails:</strong> Blocks cloud metadata endpoints (<code className="text-[#0D0D0C]">169.254.169.254</code>), private RFC 1918 subnets in production, obfuscated IP encodings, and HTTP redirects (<code className="text-[#0D0D0C]">redirect: &apos;error&apos;</code>).</li>
+              <li><strong className="text-[#0D0D0C]">Read-Only Defaults &amp; Opt-In Scope:</strong> Standard scans store tool names, descriptions, annotations, schemas, canary pass/latency results (when enabled), and SHA-256 contract hashes. GitHub file discovery and live read-only canary checks execute only when explicitly opted in by the project owner.</li>
+              <li><strong className="text-[#0D0D0C]">Scoped CLI API Keys (<code className="text-[#0D0D0C]">ubk_...</code>):</strong> Shown once at creation, stored strictly as one-way SHA-256 hashes, and enforced by <code className="text-[#0D0D0C]">requireInteractiveSession</code> so keys can only call <code className="text-[#0D0D0C]">POST /api/cli/push</code>—never account, billing, key management, or admin endpoints.</li>
+              <li><strong className="text-[#0D0D0C]">Encrypted Credentials &amp; Minimal OAuth:</strong> Upstream auth tokens, Slack webhooks, and optional Project GitHub PATs are encrypted at rest with AES-256-GCM. GitHub Sign-In OAuth stays strictly minimal (<code className="text-[#0D0D0C]">read:user, user:email</code>).</li>
+              <li><strong className="text-[#0D0D0C]">SSRF &amp; Redirect Guardrails:</strong> DNS-pinned outbound requests block cloud metadata endpoints (<code className="text-[#0D0D0C]">169.254.169.254</code>), private RFC 1918 subnets in production, obfuscated IP encodings, cross-origin SSE endpoint redirects, and HTTP 3xx redirects.</li>
+              <li><strong className="text-[#0D0D0C]">Signed Billing Webhooks &amp; Self-Serve Cancel:</strong> Supports both One-Time Period Passes and Opt-In Recurring Subscriptions (Stripe &amp; Razorpay) verified via HMAC-SHA256 webhooks (<code className="text-[#0D0D0C]">/api/billing/webhook/stripe</code>, <code className="text-[#0D0D0C]">/api/billing/webhook/razorpay</code>) with instant self-serve cancellation in Settings.</li>
             </ul>
           </section>
         </main>

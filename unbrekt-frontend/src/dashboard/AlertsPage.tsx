@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useApi } from './hooks/useApi';
-import { api } from '../shared/lib/api';
+import { api, downloadApiFile } from '../shared/lib/api';
 import { Button } from '../shared/ui/Button';
 import { Spinner } from './components/Spinner';
 import { ErrorBox } from './components/ErrorBox';
@@ -10,13 +10,18 @@ import {
   Mail,
   Send,
   CheckCircle2,
+  AlertCircle,
   History,
   Sliders,
-  Check
+  ShieldAlert,
+  Download,
+  Check,
+  X
 } from 'lucide-react';
 
 interface AlertSettings {
   minRiskLevel: 'low' | 'medium' | 'high' | 'critical';
+  alwaysAlertOnSecurity?: boolean;
   emailEnabled: boolean;
   emailRecipient?: string;
   slackEnabled: boolean;
@@ -44,46 +49,57 @@ interface AlertsResponse {
 export default function AlertsPage() {
   const { data, error, loading, reload } = useApi<AlertsResponse>('/alerts');
 
-  const [minRiskLevel, setMinRiskLevel] = useState<'low' | 'medium' | 'high' | 'critical'>('high');
-  const [emailEnabled, setEmailEnabled] = useState(true);
-  const [emailRecipient, setEmailRecipient] = useState('');
-  const [slackEnabled, setSlackEnabled] = useState(false);
-  const [slackWebhookUrl, setSlackWebhookUrl] = useState('');
+  const [draft, setDraft] = useState<Partial<AlertSettings>>({});
+
+  const minRiskLevel = draft.minRiskLevel ?? data?.settings?.minRiskLevel ?? 'high';
+  const alwaysAlertOnSecurity =
+    draft.alwaysAlertOnSecurity ?? data?.settings?.alwaysAlertOnSecurity ?? true;
+  const emailEnabled = draft.emailEnabled ?? data?.settings?.emailEnabled ?? true;
+  const emailRecipient = draft.emailRecipient ?? data?.settings?.emailRecipient ?? '';
+  const slackEnabled = draft.slackEnabled ?? data?.settings?.slackEnabled ?? false;
+  const slackWebhookUrl = draft.slackWebhookUrl ?? data?.settings?.slackWebhookUrl ?? '';
+
+  const setMinRiskLevel = (val: 'low' | 'medium' | 'high' | 'critical') =>
+    setDraft((prev) => ({ ...prev, minRiskLevel: val }));
+  const setAlwaysAlertOnSecurity = (val: boolean) =>
+    setDraft((prev) => ({ ...prev, alwaysAlertOnSecurity: val }));
+  const setEmailEnabled = (val: boolean) =>
+    setDraft((prev) => ({ ...prev, emailEnabled: val }));
+  const setEmailRecipient = (val: string) =>
+    setDraft((prev) => ({ ...prev, emailRecipient: val }));
+  const setSlackEnabled = (val: boolean) =>
+    setDraft((prev) => ({ ...prev, slackEnabled: val }));
+  const setSlackWebhookUrl = (val: string) =>
+    setDraft((prev) => ({ ...prev, slackWebhookUrl: val }));
 
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (data?.settings) {
-      setMinRiskLevel(data.settings.minRiskLevel || 'high');
-      setEmailEnabled(data.settings.emailEnabled ?? true);
-      setEmailRecipient(data.settings.emailRecipient || '');
-      setSlackEnabled(data.settings.slackEnabled ?? false);
-      setSlackWebhookUrl(data.settings.slackWebhookUrl || '');
-    }
-  }, [data?.settings]);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      setActionError(null);
       setSaving(true);
       await api('/alerts', {
         method: 'PUT',
         body: {
           minRiskLevel,
+          alwaysAlertOnSecurity,
           emailEnabled,
           emailRecipient: emailRecipient.trim(),
           slackEnabled,
           slackWebhookUrl: slackWebhookUrl.trim()
         }
       });
+      setDraft({});
       setSaveSuccess(true);
       await reload();
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err: any) {
-      alert(err.message || 'Failed to save alert settings');
+      setActionError(err.message || 'Failed to save alert settings');
     } finally {
       setSaving(false);
     }
@@ -91,6 +107,7 @@ export default function AlertsPage() {
 
   const handleSendTestAlert = async () => {
     try {
+      setActionError(null);
       setTesting(true);
       setTestResult(null);
       const res = await api<{ success: boolean; message: string }>('/alerts/test', {
@@ -100,7 +117,7 @@ export default function AlertsPage() {
       await reload();
       setTimeout(() => setTestResult(null), 5000);
     } catch (err: any) {
-      alert(err.message || 'Failed to trigger test alert');
+      setActionError(err.message || 'Failed to trigger test alert');
     } finally {
       setTesting(false);
     }
@@ -115,10 +132,10 @@ export default function AlertsPage() {
   }
 
   const riskOptions: Array<{ id: 'critical' | 'high' | 'medium' | 'low'; label: string; desc: string }> = [
-    { id: 'critical', label: 'Critical Only', desc: 'Breaking tool deletions and newly required parameters only.' },
-    { id: 'high', label: 'High & Critical (Recommended)', desc: 'All breaking changes and major contract mutations.' },
-    { id: 'medium', label: 'Medium & Above', desc: 'Type changes, descriptions shifts, and risky parameter edits.' },
-    { id: 'low', label: 'All Changes', desc: 'Notify on every single tool modification including optional fields.' }
+    { id: 'critical', label: 'Critical Only', desc: 'Breaking tool removals, critical poisoning, and newly required parameters.' },
+    { id: 'high', label: 'High & Critical (Recommended)', desc: 'All breaking schema changes and high-severity poisoning or contract mutations.' },
+    { id: 'medium', label: 'Medium & Above', desc: 'Type changes, enum narrowing, description shifts, and risky parameter edits.' },
+    { id: 'low', label: 'All Changes', desc: 'Notify on every tool schema modification or security finding including optional fields.' }
   ];
 
   return (
@@ -130,7 +147,7 @@ export default function AlertsPage() {
             Alert Channels & Rules
           </h1>
           <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
-            Define notification severity thresholds and configure instant delivery via Email or Slack.
+            Define schema drift and tool-poisoning severity thresholds for instant Email or Slack alerts.
           </p>
         </div>
 
@@ -144,6 +161,23 @@ export default function AlertsPage() {
           <span className="whitespace-nowrap">{testing ? 'Dispatching...' : 'Send Test Alert'}</span>
         </button>
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-[#D8341B]/30 bg-[#FDE7E2] p-4 text-xs font-mono font-bold text-[#D8341B] flex items-center justify-between gap-2 animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="p-0.5 hover:opacity-75 cursor-pointer"
+            aria-label="Dismiss error"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {testResult && (
         <div className="rounded-xl border border-[#1F5A3A]/30 bg-[#1F5A3A]/10 p-4 text-xs font-mono font-bold text-[#1F5A3A] flex items-center gap-2 animate-in fade-in">
@@ -171,8 +205,10 @@ export default function AlertsPage() {
             {riskOptions.map((opt) => {
               const isSelected = minRiskLevel === opt.id;
               return (
-                <div
+                <button
+                  type="button"
                   key={opt.id}
+                  aria-pressed={isSelected}
                   onClick={() => setMinRiskLevel(opt.id)}
                   className={`p-4 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between min-h-[96px] ${
                     isSelected
@@ -180,7 +216,7 @@ export default function AlertsPage() {
                       : 'border-[#DCD8CB] bg-white hover:bg-[#F3F1EA]/50'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="flex items-center justify-between gap-2 mb-1.5 w-full">
                     <span className="font-mono text-xs font-bold text-[#0D0D0C] truncate" title={opt.label}>
                       {opt.label}
                     </span>
@@ -195,10 +231,31 @@ export default function AlertsPage() {
                   <p className="text-[11px] font-mono text-[#6B675C] leading-snug line-clamp-2">
                     {opt.desc}
                   </p>
-                </div>
+                </button>
               );
             })}
           </div>
+
+          {/* Security Poisoning Override Toggle */}
+          <label className="mt-2 p-4 rounded-xl border border-[#D8341B]/30 bg-[#FFF8F6] flex items-start justify-between gap-4 cursor-pointer">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-4 h-4 text-[#D8341B] shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <span className="text-xs font-mono font-bold text-[#0D0D0C] block">
+                  Always Alert Immediately on MCP Tool Poisoning (High / Critical Security)
+                </span>
+                <span className="text-[11px] font-mono text-[#6B675C] block leading-relaxed">
+                  Dispatches immediate Email &amp; Slack security alerts for prompt-injection or covert exfiltration indicators even if your schema drift threshold above is set higher.
+                </span>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={alwaysAlertOnSecurity}
+              onChange={(e) => setAlwaysAlertOnSecurity(e.target.checked)}
+              className="w-4 h-4 mt-1 rounded-sm border-[#D8341B] accent-[#D8341B] cursor-pointer shrink-0"
+            />
+          </label>
         </div>
 
         {/* Section 2: Channels */}
@@ -220,7 +277,7 @@ export default function AlertsPage() {
                     Email Notifications
                   </span>
                   <span className="text-[11px] font-mono text-[#6B675C]">
-                    Instant email dispatch whenever schema drift exceeds your threshold.
+                    Instant email dispatch whenever schema drift or security alerts exceed your rules.
                   </span>
                 </div>
               </div>
@@ -236,7 +293,7 @@ export default function AlertsPage() {
             {emailEnabled && (
               <div className="pt-2 pl-7">
                 <label className="block text-[11px] font-mono text-[#6B675C] mb-1">
-                  Recipient Email Address (leave blank to use account email)
+                  Recipient Email Address (leave blank to use your verified account email)
                 </label>
                 <input
                   type="email"
@@ -259,7 +316,7 @@ export default function AlertsPage() {
                     Slack Incoming Webhook
                   </span>
                   <span className="text-[11px] font-mono text-[#6B675C]">
-                    Real-time rich Block Kit alerts sent directly into your dev team channel.
+                    Automated Block Kit alerts dispatched directly into your dev team channel.
                   </span>
                 </div>
               </div>
@@ -273,17 +330,23 @@ export default function AlertsPage() {
             </div>
 
             {slackEnabled && (
-              <div className="pt-2 pl-7">
+              <div className="pt-2 pl-7 space-y-1">
                 <label className="block text-[11px] font-mono text-[#6B675C] mb-1">
                   Slack Webhook URL
                 </label>
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
                   placeholder="https://hooks.slack.com/services/T000/B000/XXXX"
                   value={slackWebhookUrl}
                   onChange={(e) => setSlackWebhookUrl(e.target.value)}
                   className="w-full max-w-md px-3 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
                 />
+                {slackWebhookUrl.includes('••••') && (
+                  <p className="text-[10px] font-mono text-[#1F5A3A]">
+                    Webhook saved securely. Leave unchanged to preserve existing URL, or paste a new URL to replace it.
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -310,11 +373,31 @@ export default function AlertsPage() {
 
       {/* Section 3: Recent Alert History */}
       <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-3">
-          <History className="w-4 h-4 text-[#0D0D0C]" />
-          <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
-            Alert Delivery History
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
+          <div className="flex items-center gap-2">
+            <History className="w-4 h-4 text-[#0D0D0C]" />
+            <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
+              Alert Delivery History
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {(['csv', 'json'] as const).map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                onClick={() => {
+                  downloadApiFile(`/alerts/export?format=${fmt}`, `unbrekt-alerts.${fmt}`).catch((err: any) =>
+                    setActionError(err?.message || 'Failed to export alerts')
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/60 text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                <span>{fmt}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {data.history.length === 0 ? (

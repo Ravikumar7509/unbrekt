@@ -1,12 +1,12 @@
 const tickerEvents = [
-  { severity: 'CRITICAL', text: 'openai-v1.4: strict function calling enforced' },
+  { severity: 'CRITICAL', text: 'fetch_secret: hidden prompt override detected [SECURITY]' },
   { severity: 'HIGH', text: 'create_issue: repository_id now required' },
-  { severity: 'MEDIUM', text: 'stripe-api: enum value "all" removed' },
-  { severity: 'HIGH', text: 'mailer-sdk: v4 drops send_batch()' },
-  { severity: 'HIGH', text: 'postgres-mcp: run_query param renamed' },
-  { severity: 'MEDIUM', text: 'slack-oauth: scope chat:write:bot migrated' },
-  { severity: 'LOW', text: 'github-api: rate limit headers updated' },
-  { severity: 'CRITICAL', text: 'auth0-mcp: token format changed to RS256' },
+  { severity: 'MEDIUM', text: 'stripe-api: nested enum value "all" removed' },
+  { severity: 'CRITICAL', text: 'export_audit: covert curl exfiltration pattern flagged [SECURITY]' },
+  { severity: 'HIGH', text: 'postgres-mcp: execute_query outputSchema mutated' },
+  { severity: 'HIGH', text: 'openai-tools: strict function parameter type changed' },
+  { severity: 'MEDIUM', text: 'github-mcp: tool annotation destructiveHint flipped to true' },
+  { severity: 'CRITICAL', text: 'auth0-mcp: bearer token parameter type narrowed' },
 ];
 
 /** Scrolling dark alert marquee showing live detected dependency changes. */

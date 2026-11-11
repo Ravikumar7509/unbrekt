@@ -6,10 +6,14 @@ export interface IPaymentTransaction extends Document {
   orderId: string;
   plan: 'developer' | 'team' | 'pro' | 'enterprise';
   billingCycle: 'monthly' | 'annual';
+  billingMode?: 'one_time' | 'recurring';
   amount: number;
   currency: string;
   provider: 'upi_qr' | 'razorpay' | 'stripe' | 'manual';
-  paymentId?: string; // Razorpay payment ID or UPI transaction UTR
+  paymentId?: string; // Razorpay payment ID, Stripe Session/Payment ID, or UPI transaction UTR
+  providerOrderId?: string; // External Razorpay order_... ID
+  providerSessionId?: string; // External Stripe cs_... session ID
+  providerSubscriptionId?: string; // External Stripe sub_... or Razorpay sub_... ID
   status: 'pending' | 'pending_approval' | 'completed' | 'failed' | 'refunded';
   notes?: string;
   createdAt: Date;
@@ -31,6 +35,11 @@ const PaymentTransactionSchema = new Schema<IPaymentTransaction>(
       enum: ['monthly', 'annual'],
       default: 'monthly'
     },
+    billingMode: {
+      type: String,
+      enum: ['one_time', 'recurring'],
+      default: 'one_time'
+    },
     amount: { type: Number, required: true },
     currency: { type: String, uppercase: true, default: 'INR' },
     provider: {
@@ -39,6 +48,9 @@ const PaymentTransactionSchema = new Schema<IPaymentTransaction>(
       default: 'upi_qr'
     },
     paymentId: { type: String, trim: true },
+    providerOrderId: { type: String, trim: true, index: true },
+    providerSessionId: { type: String, trim: true, index: true },
+    providerSubscriptionId: { type: String, trim: true, index: true },
     status: {
       type: String,
       enum: ['pending', 'pending_approval', 'completed', 'failed', 'refunded'],

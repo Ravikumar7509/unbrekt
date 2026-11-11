@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bot, Trash2 } from 'lucide-react';
+import { ArrowRight, Bot, Trash2, Users } from 'lucide-react';
 import { TimeAgo } from './TimeAgo';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -8,9 +8,16 @@ export interface ProjectData {
   _id: string;
   name: string;
   userId: string;
+  callerRole?: 'owner' | 'admin' | 'editor' | 'viewer';
+  membersCount?: number;
+  githubAuthMode?: 'pat' | 'app';
+  githubInstallationId?: number;
   agents?: { name: string; tools: string[] }[];
   slackWebhookUrl?: string;
+  hasSlackWebhook?: boolean;
   githubRepo?: string;
+  githubToken?: string;
+  hasGithubToken?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -48,19 +55,34 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
               {project.name}
             </Link>
 
-            <button
-              type="button"
-              onClick={() => setConfirmOpen(true)}
-              className="p-1.5 text-[#9A978B] hover:text-[#D8341B] rounded hover:bg-[#FDE7E2]/50 transition-colors shrink-0"
-              title="Delete Project"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
+            {(!project.callerRole || project.callerRole === 'owner') ? (
+              <button
+                type="button"
+                onClick={() => setConfirmOpen(true)}
+                className="p-1.5 text-[#9A978B] hover:text-[#D8341B] rounded hover:bg-[#FDE7E2]/50 transition-colors shrink-0 cursor-pointer"
+                title="Delete Project"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            ) : (
+              <span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-wider bg-[#ECE9DF] text-[#0D0D0C] shrink-0">
+                {project.callerRole}
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-mono text-[#6B675C] mb-4">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[#6B675C] mb-4">
             <span>Created</span>
             <TimeAgo date={project.createdAt} />
+            {(project.membersCount ?? 0) > 0 && (
+              <>
+                <span className="text-[#DCD8CB]">·</span>
+                <span className="inline-flex items-center gap-1 text-[#1F5A3A] font-semibold">
+                  <Users className="w-3 h-3" />
+                  <span>{1 + (project.membersCount ?? 0)} seats</span>
+                </span>
+              </>
+            )}
           </div>
 
           {/* Stats Bar */}

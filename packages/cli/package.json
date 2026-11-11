@@ -1,22 +1,33 @@
 {
   "name": "@unbrekt/cli",
-  "version": "1.0.0",
-  "description": "Developer CLI scanner for MCP servers, OpenAI tool schemas, and upstream API drift",
+  "version": "2.1.0",
+  "description": "Developer CLI scanner for MCP contract drift, recursive JSON schema diffs, and tool-poisoning security checks",
   "type": "module",
   "bin": {
     "unbrekt": "./bin/unbrekt.js"
   },
+  "exports": {
+    ".": "./bin/unbrekt.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node ./bin/unbrekt.js",
-    "test": "node ./bin/unbrekt.js --help"
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
-    "@unbrekt/core": "*"
+    "@unbrekt/core": "^2.1.0"
   },
   "keywords": [
     "mcp",
     "ai-agents",
     "schema-drift",
+    "tool-poisoning",
     "cli"
   ],
   "author": "Unbrekt",

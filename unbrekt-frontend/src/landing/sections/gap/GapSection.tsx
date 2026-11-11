@@ -36,14 +36,14 @@ export default function GapSection() {
                 The vendor alert
               </span>
               <p className="text-2xl sm:text-3xl font-semibold text-[#0D0D0C] leading-snug mb-4">
-                Stripe: API X is changing.
+                MCP server v1.5 pushed an update.
               </p>
               <p className="text-[#6B675C] text-sm sm:text-base leading-relaxed">
-                Accurate, but it cannot tell which of your agents, repositories, or background tasks depend on API X.
+                Release notes rarely tell you which nested parameter became required, which union dropped nullability, or whether a tool description was silently poisoned.
               </p>
             </div>
             <div className="mt-8 pt-4 border-t border-[#DCD8CB] font-mono text-xs text-[#6B675C]">
-              Sent to every customer, with no knowledge of your agents.
+              Generic changelogs, with zero awareness of your mapped agents.
             </div>
           </div>
 
@@ -56,18 +56,18 @@ export default function GapSection() {
                   The {siteConfig.name} alert
                 </span>
                 <span className="bg-[#C8F031] text-[#0D0D0C] font-mono text-[10px] font-bold px-2 py-0.5 rounded uppercase shadow-sm">
-                  RISK: HIGH · CONFIDENCE 94%
+                  CRITICAL · CONFIDENCE 98%
                 </span>
               </div>
               <p className="text-2xl sm:text-3xl font-semibold text-white leading-snug mb-4">
-                Billing Agent and the subscription workflow are affected. Update the subscription handler.
+                Triage Agent hits nested required field customer.taxId — or Security Shield blocks poisoned description.
               </p>
               <p className="text-[#A8A59A] text-sm sm:text-base leading-relaxed">
-                {siteConfig.name} compares the change against the agents and tools you've mapped, and shows which ones are affected.
+                {siteConfig.name} diffs recursive contracts across snapshots, scans for prompt-injection rug pulls, and pinpoints every mapped agent affected.
               </p>
             </div>
             <div className="mt-8 pt-4 border-t border-[#2A2B31] font-mono text-xs text-[#C8F031] flex items-center justify-between">
-              <span>Suggested fix included.</span>
+              <span>Snapshot unified patch included.</span>
               <span className="text-[#A8A59A]">Example</span>
             </div>
           </div>

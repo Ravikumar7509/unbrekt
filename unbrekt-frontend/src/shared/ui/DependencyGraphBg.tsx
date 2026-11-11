@@ -8,7 +8,7 @@ interface DependencyGraphBgProps {
 const L = [
   ['AGENTS', 'c', ['support-agent', 'billing-agent', 'research-agent', 'ops-agent']],
   ['TOOLS', 's', ['create_issue', 'search_docs', 'charge_card', 'send_email', 'run_query']],
-  ['DEPENDENCIES', 'd', ['github-mcp', 'stripe-api', 'mailer-sdk', 'postgres-mcp']],
+  ['DEPENDENCIES', 'd', ['github-mcp', 'stripe-api', 'slack-mcp', 'postgres-mcp']],
   ['MODELS', 't', ['llm-v4', 'embed-v2']]
 ] as const;
 
@@ -28,14 +28,14 @@ const F: [string, string][][] = [
     ['create_issue', 'github-mcp'],
     ['search_docs', 'github-mcp'],
     ['charge_card', 'stripe-api'],
-    ['send_email', 'mailer-sdk'],
+    ['send_email', 'slack-mcp'],
     ['run_query', 'postgres-mcp']
   ],
   // Layer 2 -> 3 (Dependencies -> Models)
   [
     ['github-mcp', 'llm-v4'],
     ['stripe-api', 'llm-v4'],
-    ['mailer-sdk', 'embed-v2'],
+    ['slack-mcp', 'embed-v2'],
     ['postgres-mcp', 'embed-v2']
   ]
 ];

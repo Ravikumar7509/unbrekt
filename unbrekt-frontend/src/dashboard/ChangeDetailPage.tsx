@@ -17,13 +17,16 @@ import {
   AlertTriangle,
   Layers,
   Sparkles,
-  ExternalLink
+  ExternalLink,
+  ShieldAlert
 } from 'lucide-react';
 
 interface ToolSchema {
   name: string;
   description?: string;
   inputSchema?: any;
+  outputSchema?: any;
+  annotations?: Record<string, any>;
   strict?: boolean;
 }
 
@@ -44,17 +47,37 @@ interface ChangeDetailData {
   toSnapshot?: SnapshotData;
   risk: 'critical' | 'high' | 'medium' | 'low' | 'none';
   confidence: number;
-  changes: Array<{ tool: string; severity: string; detail: string; path?: string }>;
+  category?: 'schema' | 'security' | 'mixed';
+  changes: Array<{
+    kind?: string;
+    category?: 'schema' | 'security';
+    tool: string;
+    severity: string;
+    detail: string;
+    path?: string;
+    evidence?: string[];
+  }>;
   affectedAgents: string[];
   status: 'open' | 'acknowledged' | 'resolved' | 'muted';
   resolutionNote?: string;
   createdAt: string;
 }
 
+function serializeToolForDiff(tool: ToolSchema) {
+  return {
+    name: tool.name,
+    ...(tool.description !== undefined ? { description: tool.description } : {}),
+    ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
+    ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
+    ...(typeof tool.strict === 'boolean' ? { strict: tool.strict } : {}),
+    ...(tool.annotations !== undefined ? { annotations: tool.annotations } : {})
+  };
+}
+
 export default function ChangeDetailPage() {
   const { id } = useParams<{ id: string }>();
 
-  const { data: change, error, loading, reload } = useApi<ChangeDetailData>(
+  const { data: change, error, errorStatus, loading, reload } = useApi<ChangeDetailData>(
     id ? `/changes/${id}` : null
   );
 
@@ -67,15 +90,18 @@ export default function ChangeDetailPage() {
     prNumber?: number;
     branchName?: string;
     patchDiff?: string;
+    changedFiles?: Array<{ path: string; action: 'created' | 'updated'; summary: string }>;
     simulated?: boolean;
     message?: string;
   } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const handleStatusChange = async (newStatus: 'open' | 'acknowledged' | 'resolved' | 'muted') => {
     if (!id || updatingStatus) return;
     try {
       setUpdatingStatus(true);
+      setStatusError(null);
       await api<ChangeDetailData>(`/changes/${id}`, {
         method: 'PATCH',
         body: { status: newStatus }
@@ -84,7 +110,7 @@ export default function ChangeDetailPage() {
       await reload();
       setTimeout(() => setStatusMessage(null), 3000);
     } catch (err: any) {
-      alert(err.message || 'Failed to update status');
+      setStatusError(err.message || 'Failed to update change status.');
     } finally {
       setUpdatingStatus(false);
     }
@@ -101,6 +127,7 @@ export default function ChangeDetailPage() {
         prNumber?: number;
         branchName?: string;
         patchDiff?: string;
+        changedFiles?: Array<{ path: string; action: 'created' | 'updated'; summary: string }>;
         simulated?: boolean;
         message?: string;
       }>(
@@ -134,50 +161,66 @@ export default function ChangeDetailPage() {
     const oldTool = fromSnap?.tools?.find((t) => t.name === changedToolName);
     const newTool = toSnap?.tools?.find((t) => t.name === changedToolName);
 
-    // Format old JSON lines
+    const matchesHighlight = (line: string) =>
+      change.changes.some(
+        (c) =>
+          line.includes(c.tool) ||
+          (c.path &&
+            c.path
+              .split('.')
+              .filter(Boolean)
+              .some((segment) => segment.length > 2 && line.includes(segment))) ||
+          (Array.isArray(c.evidence) && c.evidence.some((ev) => ev && line.includes(ev)))
+      );
+
+    // Format old JSON lines (includes description, inputSchema, outputSchema, strict, annotations)
     let oldLines: Array<{ text: string; highlight?: boolean }> = [];
     if (oldTool) {
-      const oldStr = JSON.stringify(oldTool.inputSchema || oldTool, null, 2);
+      const oldStr = JSON.stringify(serializeToolForDiff(oldTool), null, 2);
       oldLines = oldStr.split('\n').map((line) => ({
         text: line,
-        highlight: change.changes.some((c) => line.includes(c.tool) || (c.path && line.includes(c.path)))
+        highlight: matchesHighlight(line)
       }));
     } else {
-      // Fallback synthetic diff representation
-      oldLines = [
-        { text: `{` },
-        { text: `  "name": "${changedToolName}",` },
-        { text: `  "status": "baseline_schema",` },
-        { text: `  "parameters": {` },
-        { text: `    "type": "object",` },
-        { text: `    "required": []` },
-        { text: `  }` },
-        { text: `}` }
-      ];
+      const fallbackBaseline = {
+        tool: changedToolName || 'unknown',
+        status: fromSnap?._id ? 'tool_not_present_in_baseline' : 'no_prior_baseline_snapshot',
+        note: fromSnap?._id
+          ? 'This tool did not exist in the previous snapshot.'
+          : 'Finding triggered on initial baseline registration scan.'
+      };
+      oldLines = JSON.stringify(fallbackBaseline, null, 2)
+        .split('\n')
+        .map((line) => ({ text: line }));
     }
 
     // Format new JSON lines
     let newLines: Array<{ text: string; highlight?: boolean }> = [];
     if (newTool) {
-      const newStr = JSON.stringify(newTool.inputSchema || newTool, null, 2);
+      const newStr = JSON.stringify(serializeToolForDiff(newTool), null, 2);
       newLines = newStr.split('\n').map((line) => ({
         text: line,
-        highlight: change.changes.some((c) => line.includes(c.tool) || (c.path && line.includes(c.path)))
+        highlight: matchesHighlight(line)
       }));
     } else {
-      newLines = [
-        { text: `{` },
-        { text: `  "name": "${changedToolName}",` },
-        { text: `  "status": "drifted_schema",` },
-        { text: `  "parameters": {` },
-        { text: `    "type": "object",` },
-        { text: `    "required": ["${change.changes[0]?.detail.split(' ')[0] || 'repository_id'}"],`, highlight: true },
-        { text: `    "properties": {` },
-        { text: `      "mutated_field": { "type": "string" }`, highlight: true },
-        { text: `    }` },
-        { text: `  }` },
-        { text: `}` }
-      ];
+      const fallbackCurrent = {
+        tool: changedToolName || 'unknown',
+        status: 'removed_or_unavailable_in_latest_snapshot',
+        findings: change.changes
+          .filter((c) => !changedToolName || c.tool === changedToolName)
+          .map((c) => ({
+            severity: c.severity,
+            category: c.category || 'schema',
+            path: c.path,
+            detail: c.detail
+          }))
+      };
+      newLines = JSON.stringify(fallbackCurrent, null, 2)
+        .split('\n')
+        .map((line) => ({
+          text: line,
+          highlight: matchesHighlight(line) || line.includes('removed_or_unavailable')
+        }));
     }
 
     return { oldLines, newLines, toolName: changedToolName };
@@ -188,6 +231,46 @@ export default function ChangeDetailPage() {
   }
 
   if (error || !change) {
+    if (errorStatus === 403 || errorStatus === 404 || errorStatus === 400) {
+      return (
+        <div className="space-y-4">
+          <Link
+            to="/app/changes"
+            className="inline-flex items-center gap-1.5 text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C]"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Changes Feed</span>
+          </Link>
+          <div className="rounded-xl border border-[#D8341B]/30 bg-white p-8 text-center shadow-xs space-y-3">
+            <div className="w-11 h-11 rounded-xl bg-[#FDE7E2] text-[#D8341B] flex items-center justify-center mx-auto">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div className="inline-block px-2.5 py-0.5 rounded bg-[#FDE7E2] text-[#D8341B] font-mono text-[11px] font-bold uppercase tracking-wider">
+              {errorStatus === 403
+                ? 'HTTP 403 · Access Forbidden'
+                : errorStatus === 404
+                ? 'HTTP 404 · Not Found'
+                : 'HTTP 400 · Invalid Change ID'}
+            </div>
+            <h2 className="font-sans font-bold text-lg uppercase text-[#0D0D0C]">
+              {errorStatus === 403 ? 'Change Record Restricted' : 'Change Event Not Found'}
+            </h2>
+            <p className="font-mono text-xs text-[#6B675C] max-w-md mx-auto">
+              {error || 'You do not have permission to view this change event.'}
+            </p>
+            <div className="pt-2">
+              <Link
+                to="/app/changes"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] text-xs font-mono font-bold uppercase tracking-wider hover:bg-[#2A2B31] transition-colors"
+              >
+                Return to My Changes Feed
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="space-y-4">
         <Link
@@ -221,8 +304,18 @@ export default function ChangeDetailPage() {
               <div className="flex flex-wrap items-center gap-2.5">
                 <RiskBadge risk={change.risk} />
 
+                {(change.category === 'security' || change.category === 'mixed') && (
+                  <span className="font-mono text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#D8341B] text-white">
+                    {change.category === 'mixed' ? 'Security + Schema' : 'Security Poisoning'}
+                  </span>
+                )}
+
                 <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-full bg-[#0D0D0C] text-[#C8F031]">
-                  {change.confidence}% Confidence
+                  {typeof change.confidence === 'number'
+                    ? change.confidence <= 1
+                      ? Math.round(change.confidence * 100)
+                      : Math.min(100, Math.round(change.confidence))
+                    : 94}% Confidence
                 </span>
 
                 <span className="text-xs font-mono text-[#6B675C] font-semibold">
@@ -292,6 +385,11 @@ export default function ChangeDetailPage() {
               )}
             </div>
           </div>
+          {statusError && (
+            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 text-xs font-mono text-[#D8341B]">
+              {statusError}
+            </div>
+          )}
         </div>
       </div>
 
@@ -299,41 +397,87 @@ export default function ChangeDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: What Changed List */}
         <div className="lg:col-span-8 space-y-4">
+          {(change.category === 'security' || change.category === 'mixed') && (
+            <div className="rounded-xl border border-[#D8341B]/40 bg-[#FDE7E2]/65 p-4 flex items-start gap-3 font-mono text-xs text-[#7D1E10]">
+              <ShieldAlert className="w-5 h-5 text-[#D8341B] shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-bold uppercase tracking-wider text-[#D8341B]">
+                  Security Quarantine Advisory · MCP Tool Poisoning Detected
+                </div>
+                <p className="leading-relaxed">
+                  Deterministic security checks flagged hidden prompt-injection directives, covert data-exfiltration instructions, or unsafe metadata in these tool contracts. Audit or disable affected tools before allowing autonomous agents to execute them.
+                </p>
+              </div>
+            </div>
+          )}
+
           <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-4">
             <div className="flex items-center gap-2 border-b border-[#DCD8CB] pb-3">
               <AlertTriangle className="w-4 h-4 text-[#D8341B]" />
               <h2 className="font-mono font-bold text-sm uppercase tracking-wider text-[#0D0D0C]">
-                What Changed (Detected Schema Mutations)
+                What Changed (Detected Findings &amp; Mutations)
               </h2>
             </div>
 
             <div className="space-y-3">
-              {change.changes.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="p-3.5 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/50 space-y-1.5 font-mono text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-[#0D0D0C] break-words">
-                      [{item.severity.toUpperCase()}] Tool: <code className="bg-white px-1.5 py-0.5 rounded border border-[#DCD8CB]">{item.tool}</code>
-                    </span>
-                    <span
-                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded shrink-0 ${
-                        item.severity === 'breaking'
-                          ? 'bg-[#D8341B] text-white'
-                          : item.severity === 'risky'
-                          ? 'bg-[#E56D00] text-white'
-                          : 'bg-[#1F5A3A] text-white'
-                      }`}
-                    >
-                      {item.severity}
-                    </span>
+              {change.changes.map((item, idx) => {
+                const isSecurity =
+                  item.category === 'security' || item.kind === 'tool_poisoning_suspected';
+                return (
+                  <div
+                    key={idx}
+                    className={`p-3.5 rounded-lg border space-y-2 font-mono text-xs ${
+                      isSecurity
+                        ? 'border-[#D8341B]/40 bg-[#FFF7F5]'
+                        : 'border-[#DCD8CB] bg-[#F3F1EA]/50'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded shrink-0 ${
+                            isSecurity
+                              ? 'bg-[#D8341B] text-white'
+                              : 'bg-[#0D0D0C] text-[#C8F031]'
+                          }`}
+                        >
+                          {isSecurity ? 'Security' : 'Schema'}
+                        </span>
+                        <span className="font-bold text-[#0D0D0C] break-words">
+                          Tool: <code className="bg-white px-1.5 py-0.5 rounded border border-[#DCD8CB]">{item.tool}</code>
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded shrink-0 ${
+                          item.severity === 'breaking' || item.severity === 'critical'
+                            ? 'bg-[#D8341B] text-white'
+                            : item.severity === 'risky' || item.severity === 'high'
+                            ? 'bg-[#E56D00] text-white'
+                            : item.severity === 'medium'
+                            ? 'bg-[#D97706] text-white'
+                            : 'bg-[#1F5A3A] text-white'
+                        }`}
+                      >
+                        {item.severity}
+                      </span>
+                    </div>
+                    {item.path && (
+                      <div className="text-[11px] text-[#6B675C]">
+                        Path: <code className="bg-white px-1.5 py-0.5 rounded border border-[#DCD8CB] text-[#0D0D0C]">{item.path}</code>
+                      </div>
+                    )}
+                    <p className="text-[#33312C] leading-relaxed">
+                      {item.detail}
+                    </p>
+                    {Array.isArray(item.evidence) && item.evidence.length > 0 && (
+                      <div className="p-2.5 rounded bg-white border border-[#D8341B]/25 text-[11px] text-[#D8341B] break-all">
+                        <strong className="uppercase tracking-wider mr-1.5">Evidence:</strong>
+                        <span className="text-[#0D0D0C]">{item.evidence.join(' · ')}</span>
+                      </div>
+                    )}
                   </div>
-                  <p className="text-[#33312C] leading-relaxed">
-                    {item.detail}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -361,7 +505,7 @@ export default function ChangeDetailPage() {
             ) : (
               <div className="space-y-3">
                 <p className="text-xs font-mono text-[#6B675C] leading-relaxed">
-                  These agents consume tools mutated in this change event. Without prompt or handler updates, agent executions may fail.
+                  These agents consume tools flagged in this event. Update agent prompts, handlers, or tool allowlists before deploying to production.
                 </p>
 
                 <div className="flex flex-wrap gap-2">
@@ -388,11 +532,13 @@ export default function ChangeDetailPage() {
               </span>
             </div>
             <p className="font-mono text-xs text-[#C9C6BA] leading-relaxed">
-              Update your agent definition schemas and prompt instructions to account for the newly required fields or altered return structures before deploying to production.
+              {change.category === 'security' || change.category === 'mixed'
+                ? 'Remove or quarantine untrusted upstream tools immediately, pin trusted schema digests, and review the unified contract diff below before re-enabling agent access.'
+                : 'Update your agent definition schemas and prompt instructions to account for the changed required fields or return structures before deploying to production.'}
             </p>
 
-            {/* GitHub PR Integration Button if repo configured */}
-            {change.projectId?.githubRepo && (
+            {/* Remediation Patch / GitHub PR Generator */}
+            {change.projectId?._id && (
               <div className="pt-2 border-t border-[#2A2B31] space-y-2.5">
                 <button
                   type="button"
@@ -401,7 +547,13 @@ export default function ChangeDetailPage() {
                   className="w-full py-2 px-3 rounded-lg bg-[#C8F031] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider hover:bg-[#b5dc26] transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   <GitPullRequest className="w-3.5 h-3.5" />
-                  <span>{prLoading ? 'Generating Remediation Patch...' : 'Generate Remediation Patch'}</span>
+                  <span>
+                    {prLoading
+                      ? 'Generating Remediation Patch...'
+                      : change.projectId?.githubRepo
+                      ? 'Generate GitHub PR'
+                      : 'Generate Patch Preview'}
+                  </span>
                 </button>
               </div>
             )}
@@ -410,11 +562,11 @@ export default function ChangeDetailPage() {
               <p className="text-xs font-mono text-[#FF9A8A]">{prError}</p>
             )}
 
-            {!prResult?.simulated && prResult?.prUrl && (
+            {!prResult?.simulated && prResult?.prUrl && /^https?:\/\//i.test(prResult.prUrl) && (
               <a
                 href={prResult.prUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-mono text-[#C8F031] underline pt-1"
               >
                 <span>View Pull Request on GitHub</span>
@@ -437,17 +589,48 @@ export default function ChangeDetailPage() {
                     <span>{copiedPatch ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
+
+                {Array.isArray(prResult.changedFiles) && prResult.changedFiles.length > 0 && (
+                  <div className="rounded-lg bg-[#161618] border border-[#2A2B31] p-2.5 space-y-1.5 text-[11px] font-mono">
+                    <div className="text-[10px] uppercase tracking-wider text-[#8E8E86] font-bold">
+                      Remediation Files ({prResult.changedFiles.length})
+                    </div>
+                    {prResult.changedFiles.map((file) => (
+                      <div key={file.path} className="space-y-0.5 border-t border-[#2A2B31]/60 pt-1.5 first:border-t-0 first:pt-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <code className="text-[#E0DDD5] truncate">{file.path}</code>
+                          <span
+                            className={`text-[9px] uppercase font-bold px-1.5 py-0.2 rounded shrink-0 ${
+                              file.action === 'created'
+                                ? 'bg-[#1F5A3A] text-[#C8F031]'
+                                : 'bg-[#C8F031]/20 text-[#C8F031]'
+                            }`}
+                          >
+                            {file.action}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-[#8E8E86] leading-snug">{file.summary}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <pre className="rounded-lg bg-[#161618] border border-[#2A2B31] p-2.5 text-[11px] font-mono text-[#C9C6BA] overflow-x-auto leading-relaxed">
                   <code>{prResult.patchDiff}</code>
                 </pre>
                 {prResult.simulated && (
                   <p className="text-[11px] font-mono text-[#8E8E86] leading-relaxed">
-                    Preview patch generated. Add a GitHub access token on the server to open PRs automatically.
+                    Multi-file preview patch generated. Add a Project GitHub PAT under Integrations (or server GITHUB_TOKEN) to open real PRs automatically.
                   </p>
                 )}
               </div>
             )}
           </div>
+          {statusError && (
+            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 text-xs font-mono text-[#D8341B]">
+              {statusError}
+            </div>
+          )}
         </div>
       </div>
 
@@ -540,6 +723,11 @@ export default function ChangeDetailPage() {
               </pre>
             </div>
           </div>
+          {statusError && (
+            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 text-xs font-mono text-[#D8341B]">
+              {statusError}
+            </div>
+          )}
         </div>
       </div>
     </div>

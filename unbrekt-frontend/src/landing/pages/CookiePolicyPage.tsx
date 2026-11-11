@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Cookie, ShieldCheck, Sliders, Lock, Database } from 'lucide-react';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
-import { openCookieSettingsModal } from '../../shared/ui/CookieConsentBanner';
+import { openCookieSettingsModal } from '../../shared/ui/cookieConsentEvents';
 
 /** Cookie & Browser Storage Governance Policy Page. */
 export default function CookiePolicyPage() {
@@ -39,7 +39,7 @@ export default function CookiePolicyPage() {
                 Cookie &amp; Storage Policy
               </h1>
               <p className="text-xs font-mono text-[#6B675C]">
-                Effective Date: {lastUpdated} · GDPR &amp; DPDP Compliant
+                Effective Date: {lastUpdated} · Version 2.1 · Privacy-First Browser Storage
               </p>
             </div>
 
@@ -81,9 +81,21 @@ export default function CookiePolicyPage() {
                   </thead>
                   <tbody className="divide-y divide-[#DCD8CB] bg-white">
                     <tr>
-                      <td className="p-3 font-bold text-[#0D0D0C]">unbrekt_token</td>
+                      <td className="p-3 font-bold text-[#0D0D0C]">unbrekt_session</td>
                       <td className="p-3 text-[#1F5A3A]">Strictly Necessary</td>
-                      <td className="p-3 text-[#6B675C]">Signed JWT bearer session token for API authentication</td>
+                      <td className="p-3 text-[#6B675C]">HttpOnly Secure/SameSite cookie storing your signed session token (unreadable by JavaScript)</td>
+                      <td className="p-3 text-[#6B675C]">7 Days / Logout</td>
+                    </tr>
+                    <tr>
+                      <td className="p-3 font-bold text-[#0D0D0C]">unbrekt_csrf</td>
+                      <td className="p-3 text-[#1F5A3A]">Strictly Necessary</td>
+                      <td className="p-3 text-[#6B675C]">Double-submit CSRF protection token matched via X-CSRF-Token headers</td>
+                      <td className="p-3 text-[#6B675C]">7 Days / Logout</td>
+                    </tr>
+                    <tr>
+                      <td className="p-3 font-bold text-[#0D0D0C]">unbrekt_session_hint</td>
+                      <td className="p-3 text-[#1F5A3A]">Strictly Necessary</td>
+                      <td className="p-3 text-[#6B675C]">Boolean UI flag indicating active sign-in across tabs (contains no credentials)</td>
                       <td className="p-3 text-[#6B675C]">7 Days / Logout</td>
                     </tr>
                     <tr>
@@ -109,7 +121,7 @@ export default function CookiePolicyPage() {
                 <span>3. Managing or Revoking Consent</span>
               </h2>
               <p className="text-sm text-[#6B675C]">
-                You can update your optional functional and diagnostic telemetry settings at any time by clicking <button type="button" onClick={openCookieSettingsModal} className="underline font-semibold text-[#1F5A3A] hover:text-[#0D0D0C] cursor-pointer">Manage Preferences</button> or clearing site data in your browser settings.
+                You can update your optional functional preference settings at any time by clicking <button type="button" onClick={openCookieSettingsModal} className="underline font-semibold text-[#1F5A3A] hover:text-[#0D0D0C] cursor-pointer">Manage Preferences</button> or clearing site data in your browser settings.
               </p>
             </section>
           </article>

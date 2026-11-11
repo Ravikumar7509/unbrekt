@@ -12,14 +12,13 @@ export interface SiteConfig {
   apiUrl: string;
   supportEmail: string;
   company: string;
-  adminEmail: string;
   links: {
     docs: string;
-    status: string;
   };
   auth: {
     googleClientId: string;
     githubClientId: string;
+    turnstileSiteKey: string;
     enableGoogle: boolean;
     enableGithub: boolean;
     enableSignup: boolean;
@@ -47,21 +46,20 @@ export const siteConfig: SiteConfig = {
   tagline: import.meta.env.VITE_APP_TAGLINE || 'Catch breaking changes before your AI agents do.',
   description:
     import.meta.env.VITE_APP_DESCRIPTION ||
-    'Real-time schema drift sentinel and contract intelligence for MCP servers and AI tool stacks. Detect breaking API changes before production breaks.',
+    'Automated schema drift sentinel and contract intelligence for MCP servers and AI tool stacks. Detect breaking API changes before production breaks.',
   url: resolveAppUrl(),
   apiUrl: resolveApiUrl(),
-  supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || 'satyaravi612@gmail.com',
-  company: import.meta.env.VITE_LEGAL_ENTITY_NAME || 'Unbrekt Technologies',
-  adminEmail: import.meta.env.VITE_ADMIN_EMAIL || 'satyaravi612@gmail.com',
+  supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || 'support@unbrekt.com',
+  company: import.meta.env.VITE_LEGAL_ENTITY_NAME || 'Unbrekt',
   links: {
-    docs: import.meta.env.VITE_DOCS_URL || '/docs',
-    status: 'All systems operational'
+    docs: import.meta.env.VITE_DOCS_URL || '/docs'
   },
   auth: {
     googleClientId:
       import.meta.env.VITE_GOOGLE_CLIENT_ID ||
       '708100394373-4jtgg9kcvqagidssti7itrl594bo1f70.apps.googleusercontent.com',
     githubClientId: import.meta.env.VITE_GITHUB_CLIENT_ID || 'Ov23liuAzRxUXB9LvxfY',
+    turnstileSiteKey: import.meta.env.VITE_TURNSTILE_SITE_KEY || '',
     enableGoogle: import.meta.env.VITE_ENABLE_GOOGLE_AUTH !== 'false',
     enableGithub: import.meta.env.VITE_ENABLE_GITHUB_AUTH !== 'false',
     enableSignup: import.meta.env.VITE_ENABLE_PUBLIC_SIGNUP !== 'false'

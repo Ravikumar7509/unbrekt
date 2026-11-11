@@ -17,6 +17,7 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
   );
 
   const [filterRisk, setFilterRisk] = useState<string>('all');
+  const [filterCategory, setFilterCategory] = useState<'all' | 'security' | 'schema'>('all');
 
   // Compute risk category counts for filter buttons
   const riskCounts = useMemo(() => {
@@ -30,6 +31,11 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
     };
   }, [changes]);
 
+  const securityCount = useMemo(
+    () => (changes || []).filter((c) => c.category === 'security' || c.category === 'mixed').length,
+    [changes]
+  );
+
   const filterOptions = [
     { label: 'All', value: 'all', count: riskCounts.all },
     { label: 'Critical', value: 'critical', count: riskCounts.critical },
@@ -39,8 +45,14 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
   ];
 
   const filteredChanges = (changes || []).filter((item) => {
-    if (filterRisk === 'all') return true;
-    return item.risk?.toLowerCase() === filterRisk.toLowerCase();
+    const matchesRisk = filterRisk === 'all' || item.risk?.toLowerCase() === filterRisk.toLowerCase();
+    const matchesCategory =
+      filterCategory === 'all'
+        ? true
+        : filterCategory === 'security'
+        ? item.category === 'security' || item.category === 'mixed'
+        : item.category === 'schema' || !item.category;
+    return matchesRisk && matchesCategory;
   });
 
   const hasNoChanges = !changes || changes.length === 0;
@@ -103,39 +115,64 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
       ) : (
         /* Changes List with Integrated Filter Header */
         <div className="space-y-4">
-          {/* Integrated Filter Bar with Real-Time Counts */}
-          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white rounded-xl border border-[#DCD8CB] shadow-2xs w-fit">
-            {filterOptions.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setFilterRisk(opt.value)}
-                className={`px-3 py-1.5 rounded-lg font-mono text-xs uppercase tracking-wider font-semibold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                  filterRisk === opt.value
-                    ? 'bg-[#0D0D0C] text-[#C8F031] shadow-2xs'
-                    : 'text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
-                }`}
-              >
-                <span>{opt.label}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Risk Filter Bar */}
+            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white rounded-xl border border-[#DCD8CB] shadow-2xs w-fit">
+              {filterOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setFilterRisk(opt.value)}
+                  className={`px-3 py-1.5 rounded-lg font-mono text-xs uppercase tracking-wider font-semibold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 ${
                     filterRisk === opt.value
-                      ? 'bg-[#C8F031]/20 text-[#C8F031]'
-                      : 'bg-[#ECE9DF] text-[#6B675C]'
+                      ? 'bg-[#0D0D0C] text-[#C8F031] shadow-2xs'
+                      : 'text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
                   }`}
                 >
-                  {opt.count}
-                </span>
-              </button>
-            ))}
+                  <span>{opt.label}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                      filterRisk === opt.value
+                        ? 'bg-[#C8F031]/20 text-[#C8F031]'
+                        : 'bg-[#ECE9DF] text-[#6B675C]'
+                    }`}
+                  >
+                    {opt.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {/* Category Filter Bar */}
+            <div className="flex items-center gap-1.5 p-1 bg-white rounded-xl border border-[#DCD8CB] shadow-2xs w-fit">
+              {(['all', 'security', 'schema'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setFilterCategory(cat)}
+                  className={`px-3 py-1.5 rounded-lg font-mono text-xs uppercase tracking-wider font-semibold transition-colors cursor-pointer shrink-0 ${
+                    filterCategory === cat
+                      ? cat === 'security'
+                        ? 'bg-[#D8341B] text-white shadow-2xs'
+                        : 'bg-[#0D0D0C] text-[#C8F031] shadow-2xs'
+                      : 'text-[#6B675C] hover:text-[#0D0D0C] hover:bg-[#F3F1EA]'
+                  }`}
+                >
+                  {cat === 'all' ? 'All Types' : cat === 'security' ? `Security (${securityCount})` : 'Schema'}
+                </button>
+              ))}
+            </div>
           </div>
 
           {filteredChanges.length === 0 ? (
             <div className="rounded-xl border border-[#DCD8CB] bg-white p-8 text-center text-xs font-mono text-[#6B675C] space-y-2">
-              <p>No recorded change events match the "{filterRisk.toUpperCase()}" risk filter.</p>
+              <p>No recorded events match your active risk and category filters.</p>
               <button
                 type="button"
-                onClick={() => setFilterRisk('all')}
+                onClick={() => {
+                  setFilterRisk('all');
+                  setFilterCategory('all');
+                }}
                 className="text-[#1F5A3A] font-bold underline cursor-pointer"
               >
                 Show All Changes

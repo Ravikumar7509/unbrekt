@@ -1,6 +1,6 @@
 import React from 'react';
 
-export function formatTimeAgo(dateString?: string | Date | null): string {
+function formatTimeAgo(dateString?: string | Date | null): string {
   if (!dateString) return 'Never';
   const date = new Date(dateString);
   const now = new Date();

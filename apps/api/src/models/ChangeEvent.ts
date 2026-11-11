@@ -1,5 +1,7 @@
 import mongoose, { Schema, Document, Types } from 'mongoose';
-import type { ChangeItem, RiskLevel } from '@unbrekt/core';
+import type { ChangeCategory, ChangeItem, RiskLevel } from '@unbrekt/core';
+
+export type ChangeEventCategory = ChangeCategory | 'mixed';
 
 export interface IChangeEvent extends Document {
   projectId: Types.ObjectId;
@@ -8,6 +10,7 @@ export interface IChangeEvent extends Document {
   toSnapshotId?: Types.ObjectId;
   risk: RiskLevel;
   confidence: number;
+  category?: ChangeEventCategory;
   changes: ChangeItem[];
   affectedAgents: string[];
   status: 'open' | 'acknowledged' | 'resolved' | 'muted';
@@ -27,6 +30,12 @@ const ChangeEventSchema = new Schema<IChangeEvent>(
       required: true
     },
     confidence: { type: Number, required: true },
+    category: {
+      type: String,
+      enum: ['schema', 'security', 'mixed'],
+      default: 'schema',
+      index: true
+    },
     changes: { type: [Schema.Types.Mixed as any], default: [] },
     affectedAgents: { type: [String], default: [] },
     status: {

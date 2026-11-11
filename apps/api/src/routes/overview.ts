@@ -1,5 +1,10 @@
 import { Router, type Request, type Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
+import {
+  buildAccessibleProjectFilter,
+  safeErrorMessage,
+  verifyProjectOwnership
+} from '../lib/security.js';
 import { Project } from '../models/Project.js';
 import { Dependency } from '../models/Dependency.js';
 import { ChangeEvent } from '../models/ChangeEvent.js';
@@ -14,16 +19,35 @@ overviewRouter.get('/', async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.id;
     const { projectId } = req.query;
 
-    // Fetch user projects
-    const allUserProjects = await Project.find({ userId }).select('_id name agents').lean();
+    let cleanProjectId: string | undefined;
+    if (projectId !== undefined) {
+      if (typeof projectId !== 'string') {
+        res.status(404).json({ error: 'Project not found.' });
+        return;
+      }
+      const trimmed = projectId.trim();
+      if (trimmed && trimmed !== 'all') {
+        const access = await verifyProjectOwnership(trimmed, userId, 'viewer');
+        if (!access.ok) {
+          res.status(access.status).json({ error: access.error });
+          return;
+        }
+        cleanProjectId = access.project._id.toString();
+      }
+    }
+
+    // Fetch user-owned + team-shared projects
+    const allUserProjects = await Project.find(buildAccessibleProjectFilter(userId))
+      .select('_id name agents')
+      .lean();
     const allProjectIds = allUserProjects.map((p) => p._id);
 
-    // If specific project requested, filter, else all user's projects
-    const targetProjectIds = projectId
-      ? allProjectIds.filter((id) => id.toString() === projectId)
+    // If specific validated project requested, filter, else all user's projects
+    const targetProjectIds = cleanProjectId
+      ? allProjectIds.filter((id) => id.toString() === cleanProjectId)
       : allProjectIds;
 
-    const [dependencies, openChangesCount, criticalCount, needsAttention] = await Promise.all([
+    const [dependencies, openChangesCount, criticalCount, securityRisksCount, needsAttention] = await Promise.all([
       Dependency.find({ projectId: { $in: targetProjectIds } }).select('_id name url lastScanStatus lastScannedAt').lean(),
       ChangeEvent.countDocuments({
         projectId: { $in: targetProjectIds },
@@ -33,6 +57,11 @@ overviewRouter.get('/', async (req: Request, res: Response): Promise<void> => {
         projectId: { $in: targetProjectIds },
         status: { $in: ['open', 'acknowledged'] },
         risk: 'critical'
+      }),
+      ChangeEvent.countDocuments({
+        projectId: { $in: targetProjectIds },
+        status: { $in: ['open', 'acknowledged'] },
+        category: { $in: ['security', 'mixed'] }
       }),
       ChangeEvent.find({
         projectId: { $in: targetProjectIds },
@@ -71,7 +100,7 @@ overviewRouter.get('/', async (req: Request, res: Response): Promise<void> => {
 
     // Initialize all agents from projects
     for (const proj of allUserProjects) {
-      if (projectId && proj._id.toString() !== projectId) continue;
+      if (cleanProjectId && proj._id.toString() !== cleanProjectId) continue;
       for (const agent of proj.agents || []) {
         agentMap[agent.name] = {
           name: agent.name,
@@ -116,6 +145,7 @@ overviewRouter.get('/', async (req: Request, res: Response): Promise<void> => {
     res.status(200).json({
       openRisks: openChangesCount,
       critical: criticalCount,
+      securityRisks: securityRisksCount,
       serversMonitored: dependencies.length,
       healthyServers,
       failingServers,
@@ -125,7 +155,7 @@ overviewRouter.get('/', async (req: Request, res: Response): Promise<void> => {
       atRiskAgents
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Failed to fetch overview metrics' });
+    res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch overview metrics') });
   }
 });
 

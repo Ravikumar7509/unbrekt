@@ -10,8 +10,8 @@ export default function WelcomePage() {
 
   const [step, setStep] = useState<1 | 2>(1);
   const [projectName, setProjectName] = useState('Production AI Agent');
-  const [serverName, setServerName] = useState('GitHub MCP Server');
-  const [serverUrl, setServerUrl] = useState('https://mcp.github.com/v1');
+  const [serverName, setServerName] = useState('');
+  const [serverUrl, setServerUrl] = useState('');
   const [serverType, setServerType] = useState<'mcp' | 'openai' | 'api'>('mcp');
   const [authToken, setAuthToken] = useState('');
 
@@ -146,7 +146,7 @@ export default function WelcomePage() {
                 Connect Your First MCP Server
               </h2>
               <p className="text-xs font-mono text-[#6B675C] leading-relaxed">
-                Provide your MCP JSON-RPC endpoint or OpenAI tool schema endpoint to create your initial baseline snapshot.
+                Provide your MCP Streamable HTTP / SSE URL, OpenAPI JSON URL, or OpenAI tool schema to create your baseline snapshot and run initial security checks.
               </p>
             </div>
 
@@ -166,20 +166,6 @@ export default function WelcomePage() {
 
               <div>
                 <label className="block text-[11px] font-mono uppercase text-[#6B675C] mb-1 font-bold">
-                  Endpoint URL
-                </label>
-                <input
-                  type="url"
-                  required
-                  value={serverUrl}
-                  onChange={(e) => setServerUrl(e.target.value)}
-                  placeholder="https://mcp.your-domain.com/v1"
-                  className="w-full px-3.5 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-mono uppercase text-[#6B675C] mb-1 font-bold">
                   Protocol Type
                 </label>
                 <select
@@ -187,10 +173,35 @@ export default function WelcomePage() {
                   onChange={(e) => setServerType(e.target.value as any)}
                   className="w-full px-3.5 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer"
                 >
-                  <option value="mcp">MCP JSON-RPC (Model Context Protocol)</option>
-                  <option value="openai">OpenAI Structured Outputs / Functions</option>
-                  <option value="api">OpenAPI 3.0 REST Contract</option>
+                  <option value="mcp">MCP Server (Streamable HTTP JSON / SSE &amp; /sse)</option>
+                  <option value="openai">OpenAI Tools (JSON Array / GET URL)</option>
+                  <option value="api">OpenAPI 3.0 REST Contract (JSON)</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-mono uppercase text-[#6B675C] mb-1 font-bold">
+                  {serverType === 'openai' ? 'Endpoint URL or Inline JSON Schema' : 'Endpoint URL'}
+                </label>
+                {serverType === 'openai' ? (
+                  <textarea
+                    rows={3}
+                    required
+                    value={serverUrl}
+                    onChange={(e) => setServerUrl(e.target.value)}
+                    placeholder='https://api.example.com/tools.json or [{"type":"function","function":{"name":"lookup"}}]'
+                    className="w-full px-3.5 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C] resize-y"
+                  />
+                ) : (
+                  <input
+                    type="url"
+                    required
+                    value={serverUrl}
+                    onChange={(e) => setServerUrl(e.target.value)}
+                    placeholder="https://mcp.your-domain.com/mcp"
+                    className="w-full px-3.5 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
+                  />
+                )}
               </div>
 
               <div>

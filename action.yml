@@ -1,0 +1,192 @@
+name: 'Unbrekt MCP Security & Drift Guard'
+description: 'Scan MCP servers, stdio commands, or baseline schema snapshots for prompt-injection tool poisoning and breaking contract drift.'
+author: 'Unbrekt'
+branding:
+  icon: 'shield'
+  color: 'green'
+
+inputs:
+  target:
+    description: 'HTTP/SSE MCP URL or OpenAI/OpenAPI schema URL to inspect'
+    required: false
+    default: ''
+  stdio:
+    description: 'Local MCP stdio command string to spawn and inspect (alternative to target)'
+    required: false
+    default: ''
+  baseline:
+    description: 'Optional path to a baseline snapshot JSON file to diff against'
+    required: false
+    default: ''
+  target-snapshot:
+    description: 'Optional second snapshot file to run offline `diff` against `baseline` without spawning a server'
+    required: false
+    default: ''
+  token:
+    description: 'Optional bearer token for authenticated HTTP MCP endpoints'
+    required: false
+    default: ''
+  type:
+    description: 'Protocol type: mcp, openai, or api'
+    required: false
+    default: 'mcp'
+  api-key:
+    description: 'Optional Unbrekt Cloud scoped API key (ubk_...) to push results automatically'
+    required: false
+    default: ''
+  project:
+    description: 'Unbrekt project name or ID when pushing snapshots'
+    required: false
+    default: ''
+  dep:
+    description: 'Dependency name inside Unbrekt when pushing snapshots'
+    required: false
+    default: ''
+  api-url:
+    description: 'Custom Unbrekt Cloud API URL'
+    required: false
+    default: 'https://api.unbrekt.com'
+  fail-on-breaking:
+    description: 'Fail the workflow if critical/high security findings or breaking schema drift are detected'
+    required: false
+    default: 'true'
+  sarif-file:
+    description: 'Output path for generated SARIF v2.1.0 report'
+    required: false
+    default: 'unbrekt-results.sarif'
+  markdown-file:
+    description: 'Output path for generated Markdown summary report'
+    required: false
+    default: 'unbrekt-report.md'
+  comment-pr:
+    description: 'Post or update a summary comment on Pull Requests when GITHUB_TOKEN is available'
+    required: false
+    default: 'true'
+
+outputs:
+  passed:
+    description: 'Whether the Unbrekt contract and security gate passed (true/false)'
+    value: ${{ steps.scan.outputs.passed }}
+  risk:
+    description: 'Highest detected risk level (none, low, medium, high, critical)'
+    value: ${{ steps.scan.outputs.risk }}
+  hash:
+    description: 'Canonical SHA-256 contract hash of the inspected tools'
+    value: ${{ steps.scan.outputs.hash }}
+  security-count:
+    description: 'Number of deterministic security poisoning findings detected'
+    value: ${{ steps.scan.outputs.security_count }}
+  changes-count:
+    description: 'Number of schema drift changes detected against baseline'
+    value: ${{ steps.scan.outputs.changes_count }}
+  sarif-file:
+    description: 'Path to generated SARIF v2.1.0 file'
+    value: ${{ inputs.sarif-file }}
+  markdown-file:
+    description: 'Path to generated Markdown report file'
+    value: ${{ inputs.markdown-file }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run Unbrekt Guard
+      id: scan
+      shell: bash
+      env:
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_STDIO: ${{ inputs.stdio }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_TARGET_SNAPSHOT: ${{ inputs.target-snapshot }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_TYPE: ${{ inputs.type }}
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_DEP: ${{ inputs.dep }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+        INPUT_FAIL_ON_BREAKING: ${{ inputs.fail-on-breaking }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_MARKDOWN_FILE: ${{ inputs.markdown-file }}
+      run: |
+        set -euo pipefail
+
+        if [ -f "./packages/cli/bin/unbrekt.js" ]; then
+          CLI_CMD=(node ./packages/cli/bin/unbrekt.js)
+        else
+          CLI_CMD=(npx --yes @unbrekt/cli@2.1.0)
+        fi
+
+        ARGS=()
+        if [ -n "$INPUT_BASELINE" ] && [ -n "$INPUT_TARGET_SNAPSHOT" ]; then
+          ARGS=(diff "$INPUT_BASELINE" "$INPUT_TARGET_SNAPSHOT")
+        elif [ -n "$INPUT_STDIO" ]; then
+          ARGS=(scan --stdio "$INPUT_STDIO")
+        elif [ -n "$INPUT_TARGET" ]; then
+          ARGS=(scan "$INPUT_TARGET")
+        else
+          echo "Either target, stdio, or baseline+target-snapshot must be specified." >&2
+          exit 1
+        fi
+
+        [ -n "$INPUT_BASELINE" ] && [ -z "$INPUT_TARGET_SNAPSHOT" ] && ARGS+=(--baseline "$INPUT_BASELINE")
+        [ -n "$INPUT_TOKEN" ] && ARGS+=(--token "$INPUT_TOKEN")
+        [ -n "$INPUT_TYPE" ] && [ -z "$INPUT_TARGET_SNAPSHOT" ] && ARGS+=(--type "$INPUT_TYPE")
+        [ -n "$INPUT_SARIF_FILE" ] && ARGS+=(--sarif "$INPUT_SARIF_FILE")
+        [ -n "$INPUT_MARKDOWN_FILE" ] && ARGS+=(--markdown "$INPUT_MARKDOWN_FILE")
+
+        if [ -n "$INPUT_API_KEY" ]; then
+          ARGS+=(--push --api-key "$INPUT_API_KEY" --api-url "$INPUT_API_URL")
+          [ -n "$INPUT_PROJECT" ] && ARGS+=(--project "$INPUT_PROJECT")
+          [ -n "$INPUT_DEP" ] && ARGS+=(--dep "$INPUT_DEP")
+        fi
+
+        ARGS+=(--format json)
+
+        RAW_JSON=$("${CLI_CMD[@]}" "${ARGS[@]}")
+        echo "$RAW_JSON" > unbrekt-output.json
+
+        node -e '
+          const fs = require("node:fs");
+          const data = JSON.parse(fs.readFileSync("unbrekt-output.json", "utf8"));
+          const out = process.env.GITHUB_OUTPUT;
+          const lines = [
+            `passed=${Boolean(data.ok)}`,
+            `risk=${data.risk || "none"}`,
+            `hash=${data.hash || ""}`,
+            `security_count=${Array.isArray(data.securityFindings) ? data.securityFindings.length : 0}`,
+            `changes_count=${Array.isArray(data.diff?.changes) ? data.diff.changes.length : 0}`
+          ];
+          if (out) fs.appendFileSync(out, lines.join("\n") + "\n");
+          if (process.env.GITHUB_STEP_SUMMARY && fs.existsSync(process.env.INPUT_MARKDOWN_FILE)) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, fs.readFileSync(process.env.INPUT_MARKDOWN_FILE, "utf8") + "\n");
+          }
+        '
+
+        PASSED=$(node -e 'const fs=require("node:fs"); console.log(Boolean(JSON.parse(fs.readFileSync("unbrekt-output.json","utf8")).ok));')
+        echo "passed_flag=$PASSED"
+
+        if [ "$INPUT_FAIL_ON_BREAKING" = "true" ] && [ "$PASSED" != "true" ]; then
+          echo "::error::Unbrekt blocked workflow due to breaking contract drift or MCP tool poisoning."
+          exit 1
+        fi
+
+    - name: Comment Summary on Pull Request
+      if: ${{ always() && inputs.comment-pr == 'true' && github.event_name == 'pull_request' }}
+      uses: actions/github-script@v7
+      env:
+        INPUT_MARKDOWN_FILE: ${{ inputs.markdown-file }}
+      with:
+        script: |
+          const fs = require('node:fs');
+          const file = process.env.INPUT_MARKDOWN_FILE;
+          if (!file || !fs.existsSync(file)) return;
+          const body = fs.readFileSync(file, 'utf8');
+          const marker = '<!-- unbrekt-guard-report -->';
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+          const comments = await github.rest.issues.listComments({ owner, repo, issue_number, per_page: 50 });
+          const existing = comments.data.find((c) => typeof c.body === 'string' && c.body.includes(marker));
+          if (existing) {
+            await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+          } else {
+            await github.rest.issues.createComment({ owner, repo, issue_number, body });
+          }

@@ -24,6 +24,7 @@ import {
 interface OverviewMetrics {
   openRisks: number;
   critical: number;
+  securityRisks?: number;
   serversMonitored: number;
   healthyServers: number;
   failingServers: number;
@@ -35,7 +36,15 @@ interface OverviewMetrics {
     dependencyId?: { _id: string; name: string; url: string };
     risk: 'critical' | 'high' | 'medium' | 'low' | 'none';
     confidence: number;
-    changes: Array<{ tool: string; severity: string; detail: string }>;
+    category?: 'schema' | 'security' | 'mixed';
+    changes: Array<{
+      kind?: string;
+      category?: 'schema' | 'security';
+      tool: string;
+      severity: string;
+      detail: string;
+      path?: string;
+    }>;
     affectedAgents: string[];
     status: 'open' | 'acknowledged' | 'resolved' | 'muted';
     createdAt: string;
@@ -80,7 +89,7 @@ export default function OverviewPage() {
             Overview
           </h1>
           <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
-            Continuous drift surveillance across all registered MCP servers and agent tool contracts.
+            Continuous schema drift and MCP tool-poisoning surveillance across all registered endpoints.
           </p>
         </div>
 
@@ -115,7 +124,7 @@ export default function OverviewPage() {
             Connect your first MCP server
           </h2>
           <p className="text-xs sm:text-sm font-mono text-[#6B675C] max-w-lg mx-auto mt-2 leading-relaxed">
-            {siteConfig.name} monitors MCP JSON-RPC tool declarations and OpenAPI endpoints for unexpected schema drift, parameter mutations, and breaking changes.
+            {siteConfig.name} monitors MCP Streamable HTTP / SSE servers, local CLI <code className="text-[#0D0D0C]">stdio</code> servers, OpenAI tool schemas, and OpenAPI JSON contracts for breaking schema drift and hidden tool poisoning.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <Button onClick={() => navigate('/welcome')}>
@@ -168,27 +177,42 @@ export default function OverviewPage() {
               </div>
             </div>
 
-            {/* 2. Critical */}
+            {/* 2. Critical & Security */}
             <div className="rounded-xl bg-white border border-[#DCD8CB] p-5 shadow-xs relative overflow-hidden flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#6B675C] truncate">
-                    Critical Drift
+                    Critical &amp; Security
                   </span>
-                  <ShieldAlert className={`w-4 h-4 shrink-0 ${metrics.critical > 0 ? 'text-[#D8341B]' : 'text-[#9A978B]'}`} />
+                  <ShieldAlert
+                    className={`w-4 h-4 shrink-0 ${
+                      metrics.critical > 0 || (metrics.securityRisks ?? 0) > 0
+                        ? 'text-[#D8341B]'
+                        : 'text-[#9A978B]'
+                    }`}
+                  />
                 </div>
                 <div className="flex items-baseline gap-2">
                   <span className="text-3xl font-extrabold font-mono text-[#0D0D0C]">
                     {metrics.critical}
                   </span>
-                  <span className="text-xs font-mono text-[#6B675C] whitespace-nowrap">breaking</span>
+                  <span className="text-xs font-mono text-[#6B675C] whitespace-nowrap">
+                    critical{(metrics.securityRisks ?? 0) > 0 ? ` · ${metrics.securityRisks} security` : ''}
+                  </span>
                 </div>
               </div>
               <div className="mt-3 text-[11px] font-mono text-[#6B675C] truncate">
-                {metrics.critical > 0 ? (
+                {(metrics.securityRisks ?? 0) > 0 ? (
+                  <Link
+                    to="/app/changes?category=security"
+                    className="text-[#D8341B] font-bold hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    Inspect security poisoning <ArrowRight className="w-3 h-3 shrink-0" />
+                  </Link>
+                ) : metrics.critical > 0 ? (
                   <span className="text-[#D8341B] font-bold whitespace-nowrap">Immediate attention required</span>
                 ) : (
-                  <span className="whitespace-nowrap">No critical breaking changes</span>
+                  <span className="whitespace-nowrap">No critical or security violations</span>
                 )}
               </div>
             </div>
@@ -283,6 +307,11 @@ export default function OverviewPage() {
                         <div className="space-y-1.5 min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <RiskBadge risk={change.risk} />
+                            {(change.category === 'security' || change.category === 'mixed') && (
+                              <span className="text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full bg-[#D8341B] text-white">
+                                {change.category === 'mixed' ? 'Security + Schema' : 'Security'}
+                              </span>
+                            )}
                             <span className="text-xs font-mono font-bold text-[#0D0D0C] truncate">
                               {change.dependencyId?.name || 'MCP Server'}
                             </span>
@@ -301,6 +330,8 @@ export default function OverviewPage() {
                               <span>
                                 <span className="font-bold text-[#0D0D0C]">{firstChange.tool}</span>: {firstChange.detail}
                               </span>
+                            ) : change.category === 'security' ? (
+                              'MCP tool security warning detected'
                             ) : (
                               'Schema drift detected across tools'
                             )}
@@ -402,7 +433,7 @@ export default function OverviewPage() {
                   Blast Radius Tracking
                 </span>
                 <p className="text-[11px] leading-relaxed">
-                  Map tools to your agents under Project Settings to get instant alerts whenever an upstream MCP schema mutation breaks specific agent tools.
+                  Map tools to your agents under Project Settings to get instant alerts whenever an upstream MCP schema mutation or tool-poisoning finding affects specific agent tools.
                 </p>
               </div>
             </div>

@@ -25,6 +25,7 @@ import SettingsPage from './dashboard/SettingsPage';
 import SupportPage from './dashboard/SupportPage';
 import WelcomePage from './dashboard/WelcomePage';
 import { CookieConsentBanner } from './shared/ui/CookieConsentBanner';
+import { PublicConfigProvider } from './shared/hooks/PublicConfigProvider';
 import {
   GlobalErrorBoundary,
   NotFoundPage,
@@ -38,7 +39,8 @@ import {
 export default function App() {
   return (
     <GlobalErrorBoundary>
-      <Routes>
+      <PublicConfigProvider>
+        <Routes>
         {/* Public & Legal Compliance Pages */}
         <Route path="/" element={<HomeRoute />} />
         <Route path="/landing" element={<LandingPage />} />
@@ -75,12 +77,15 @@ export default function App() {
             <Route path="alerts" element={<AlertsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="support" element={<SupportPage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
+          <Route path="/app/*" element={<NotFoundPage />} />
         </Route>
 
         {/* Super-Admin Protected Route */}
         <Route element={<AdminRoute />}>
           <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/*" element={<NotFoundPage />} />
         </Route>
 
         {/* 404 Catch-All Route */}
@@ -89,6 +94,7 @@ export default function App() {
 
       {/* Global Cookie & Storage Consent Governance Banner */}
       <CookieConsentBanner />
+      </PublicConfigProvider>
     </GlobalErrorBoundary>
   );
 }

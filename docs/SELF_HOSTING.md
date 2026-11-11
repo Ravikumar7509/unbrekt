@@ -11,9 +11,9 @@ Unbrekt can be deployed on-premise, via Docker Compose, or on any cloud VPS (Ubu
 
 ## 1. Quickstart with Docker Compose
 
-1. Clone your repository:
+1. Obtain your application source bundle or clone your internal enterprise mirror:
 ```bash
-git clone https://github.com/SATYAMAHI321/unbrekt.git
+git clone <your-internal-git-remote-url> unbrekt
 cd unbrekt
 ```
 
@@ -64,6 +64,33 @@ NODE_ENV=production npm run start:api
 - **Google OAuth Console:**
   - Authorized JavaScript origins: `https://unbrekt.com`, `https://www.unbrekt.com`
   - Authorized redirect URIs: `https://api.unbrekt.com/api/auth/google/callback`
-- **GitHub OAuth App:**
+- **GitHub OAuth App (Sign-In Only):**
   - Homepage URL: `https://unbrekt.com`
   - Authorization callback URL: `https://api.unbrekt.com/api/auth/github/callback`
+  - Keep login OAuth permissions strictly read-only (`read:user`, `user:email`). For optional repository agent auto-discovery and multi-file remediation PRs, workspace owners can supply a per-project fine-grained Personal Access Token (PAT) inside **Project Settings → Integrations** (AES-256-GCM encrypted in MongoDB) or configure a server-level fallback `GITHUB_TOKEN`.
+
+---
+
+## 4. Payment Gateways & Recurring Billing Webhooks (`v2.1.0`)
+
+Unbrekt supports One-Time Period Passes and Opt-In Auto-Renewing Subscriptions via Stripe and Razorpay (configured via `apps/api/.env` or encrypted live inside **Admin Console → Live Controls**):
+
+- **Stripe Webhook Endpoint:** `https://api.unbrekt.com/api/billing/webhook/stripe`
+  - Verify `STRIPE_WEBHOOK_SECRET` (`whsec_...`) and enable events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`, `charge.refunded`.
+- **Razorpay Webhook Endpoint:** `https://api.unbrekt.com/api/billing/webhook/razorpay`
+  - Verify `RAZORPAY_WEBHOOK_SECRET` and enable events: `subscription.authenticated`, `subscription.activated`, `subscription.charged`, `subscription.halted`, `subscription.cancelled`, `payment.captured`, `order.paid`, `refund.processed`.
+- **Reverse Proxy Requirement:** Ensure Nginx/Cloudflare forwards raw HTTP request bodies intact to `/api/billing/webhook/*` without body modification, as `express.raw()` verifies cryptographic HMAC signatures directly on raw bytes.
+
+---
+
+## 5. CI/CD Snapshot Push (`@unbrekt/cli`)
+
+To monitor local `stdio` MCP servers or run schema gates from GitHub Actions/CI against a self-hosted API:
+
+1. Generate a scoped API key (`ubk_...`) under **Dashboard → Settings → Scoped CLI & CI/CD API Keys**.
+2. Export `UNBREKT_API_KEY` and `UNBREKT_API_URL=https://api.unbrekt.com` in your CI secret store.
+3. Run:
+   ```bash
+   npx @unbrekt/cli scan --stdio "node ./dist/mcp-server.js" --push --project my-agents --dep core-mcp --fail-on-breaking
+   ```
+   Cloud schedulers skip `stdio://` dependencies automatically so commands only ever execute inside your local workstation or CI runner.

@@ -1,18 +1,18 @@
 import { motion } from 'motion/react';
 
 const chainSteps = [
-  { num: '01', label: 'What changed', title: 'Stripe subscription API: required parameter changed', status: 'normal' },
-  { num: '02', label: 'Dependency', title: 'Stripe SDK in billing-service', status: 'normal' },
-  { num: '03', label: 'Affected agent', title: 'Billing Agent', status: 'hit' },
-  { num: '04', label: 'Affected workflow', title: 'Subscription cancellation', status: 'hit' },
-  { num: '05', label: 'Recommended fix', title: 'Update the Stripe integration before deployment.', status: 'fix' },
+  { num: '01', label: 'What changed', title: 'MCP tool description poisoned or nested schema mutated', status: 'normal' },
+  { num: '02', label: 'Dependency', title: 'github-mcp / zendesk-mcp SSE server', status: 'normal' },
+  { num: '03', label: 'Affected agent', title: 'Issue Triage & Support Bot', status: 'hit' },
+  { num: '04', label: 'Blast impact', title: 'Schema validation error or secret exfiltration risk', status: 'hit' },
+  { num: '05', label: 'Remediation', title: 'Alert + multi-file GitHub PR remediation bundle generated.', status: 'fix' },
 ];
 
 const questions = [
-  { num: '1', q: 'What changed?', a: 'Schema, parameter, scope or version differences between snapshots.' },
-  { num: '2', q: 'Do my agents depend on it?', a: 'The dependency graph links each change to your agents and tools.' },
-  { num: '3', q: 'What will break?', a: 'A risk level from low to critical, with a confidence score.' },
-  { num: '4', q: 'What should I do?', a: 'A specific fix, sent by email and shown in your dashboard.' },
+  { num: '1', q: 'What changed?', a: 'Recursive schema diffs (nested objects, enums, unions, arrays, outputSchema) plus MCP tool-poisoning detection.' },
+  { num: '2', q: 'Do my agents depend on it?', a: 'The dependency graph maps every changed or flagged tool directly to the agents you configured or discovered from GitHub.' },
+  { num: '3', q: 'What will break?', a: 'A deterministic severity level from low to critical with confidence scoring and security rule citations.' },
+  { num: '4', q: 'What should I do?', a: 'Email and Slack alerts fire automatically, backed by multi-file contract diffs (.mcp.json, .d.ts, quarantine rules) and an optional GitHub PR.' },
 ];
 
 /** Impact analysis chain and 4 core questions with animated left-to-right lime hover effect. */

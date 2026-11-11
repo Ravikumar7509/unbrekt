@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
+import { buildAccessibleProjectFilter, safeErrorMessage } from '../lib/security.js';
 import { Project } from '../models/Project.js';
 import { Dependency } from '../models/Dependency.js';
 import { getDynamicPlanLimits, type PlanType } from '../lib/plans.js';
@@ -15,7 +16,7 @@ planRouter.get('/', async (req: Request, res: Response): Promise<void> => {
     const plan = (req.user!.plan || 'free') as PlanType;
     const limits = await getDynamicPlanLimits(plan);
 
-    const userProjects = await Project.find({ userId }).select('_id');
+    const userProjects = await Project.find(buildAccessibleProjectFilter(userId)).select('_id');
     const projectIds = userProjects.map((p) => p._id);
 
     const [projectsCount, dependenciesCount] = await Promise.all([
@@ -32,7 +33,7 @@ planRouter.get('/', async (req: Request, res: Response): Promise<void> => {
       }
     });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || 'Failed to fetch plan metrics' });
+    res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch plan metrics') });
   }
 });
 

@@ -6,7 +6,9 @@ import { useApi } from './hooks/useApi';
 import { api } from '../shared/lib/api';
 import { Button } from '../shared/ui/Button';
 import { siteConfig } from '../config/site';
-import { openCookieSettingsModal } from '../shared/ui/CookieConsentBanner';
+import { usePublicConfig } from '../shared/hooks/usePublicConfig';
+import { TurnstileWidget } from '../shared/ui/TurnstileWidget';
+import { openCookieSettingsModal } from '../shared/ui/cookieConsentEvents';
 import {
   LifeBuoy,
   Send,
@@ -47,7 +49,7 @@ const SUPPORT_TOPICS = [
 const TOPIC_PLACEHOLDERS: Record<(typeof SUPPORT_TOPICS)[number], string> = {
   'General Support': 'Describe your question, MCP server URL issue, or billing order ID...',
   'MCP Server Setup':
-    'Share your MCP endpoint URL, protocol (JSON-RPC / OpenAPI), or scan error...',
+    'Share your MCP Streamable HTTP / SSE URL, OpenAPI JSON URL, or scan error...',
   'Billing & Plan Upgrade':
     'Share your order ID, UPI UTR reference, or plan upgrade question...',
   'Bug Report': 'Describe what happened, expected behavior, and steps to reproduce...',
@@ -59,25 +61,31 @@ const FAQ_ITEMS = [
   {
     question: 'Why did my MCP endpoint scan fail or time out?',
     answer:
-      'Ensure your endpoint uses public HTTPS and responds to JSON-RPC 2.0 `tools/list` POST requests or exposes a valid OpenAPI JSON/YAML spec. If your server requires authentication, add the bearer token in your dependency settings.',
+      'Ensure your endpoint uses public HTTPS and responds to MCP Streamable HTTP (`application/json` or `text/event-stream`), legacy HTTP+SSE (`/sse`), OpenAI JSON tool arrays, or exposes a valid OpenAPI 3.0 JSON spec. If your server requires authentication, add the bearer token in your dependency settings.',
     link: { label: 'View Supported Protocols', to: '/docs#protocols' }
   },
   {
-    question: 'Does Unbrekt execute tools on my MCP server?',
+    question: 'What happens when Unbrekt flags an MCP tool-poisoning alert?',
     answer:
-      'No. Unbrekt operates strictly in read-only schema inspection mode. We only fetch tool manifests and parameter definitions—never invoking mutating actions or accessing runtime payloads.',
+      'Unbrekt runs deterministic security checks across tool descriptions, parameter defaults, and annotations to surface hidden prompt injections or covert exfiltration directives. Flagged tools are highlighted immediately in Changes & Drift and queued into remediation PR patches.',
+    link: { label: 'Inspect Risk & Security Rules', to: '/docs#risk-engine' }
+  },
+  {
+    question: 'Does Unbrekt execute tools or call third-party LLMs during scans?',
+    answer:
+      'By default, Unbrekt performs strictly read-only schema inspection (tools/list) and never invokes tools/call or forwards schemas to external AI models. Local stdio commands run only on your machine via @unbrekt/cli. Live read-only Canary probes (tools/call) execute only when explicitly opted in per dependency after static poisoning checks pass.',
     link: { label: 'Read Security Boundaries', to: '/docs#security-scope' }
   },
   {
     question: 'How often does automatic drift scanning run?',
     answer:
-      'Automated scan cadence scales with your plan: Free scans every 24 hours, Developer every 60 minutes, Team every 15 minutes, and Pro/Enterprise every 5 minutes. You can also trigger manual scans anytime.',
+      'Automated scan cadence scales with your plan: Free scans every 24 hours, Developer every 60 minutes, Team every 15 minutes, and Pro/Enterprise every 5 minutes. You can also trigger manual scans or push CI snapshots via CLI anytime.',
     link: { label: 'See Cadence & Alerts', to: '/docs#alerts' }
   },
   {
-    question: 'How do upgrades, cancellations, or refunds work?',
+    question: 'How do upgrades, auto-renew cancellations, or refunds work?',
     answer:
-      'You can upgrade or check billing status inside Account & Plan Settings. Initial subscription upgrades include a transparent 7-day refund window, and you can cancel anytime.',
+      'You can upgrade or manage plan limits inside Account & Plan Settings. Paid plans support either one-time period passes or opt-in auto-renewing subscriptions (Stripe / Razorpay) with self-serve cancellation anytime and a 7-day refund request window under our Refund Policy.',
     link: { label: 'Read Refund Policy', to: '/refund-policy' }
   }
 ];
@@ -85,20 +93,31 @@ const FAQ_ITEMS = [
 /** Authenticated Dashboard Help, Documentation, FAQ & Direct Support Inquiry page. */
 export default function SupportPage() {
   const { user } = useAuth();
+  const { publicConfig } = usePublicConfig();
   const { data: planData } = useApi<PlanResponse>('/plan');
+  const supportEmail = publicConfig.supportEmail || siteConfig.supportEmail;
 
   const defaultName =
     user?.name?.trim() || user?.email?.split('@')[0] || 'Developer';
 
-  const [name, setName] = useState(defaultName);
-  const [email, setEmail] = useState(user?.email || '');
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [emailDraft, setEmailDraft] = useState<string | null>(null);
+  const name = nameDraft ?? defaultName;
+  const email = emailDraft ?? (user?.email || '');
   const [topic, setTopic] = useState<(typeof SUPPORT_TOPICS)[number]>('General Support');
   const [message, setMessage] = useState('');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submittedNote, setSubmittedNote] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const turnstileRequired =
+    publicConfig.turnstileEnabled &&
+    Boolean(publicConfig.turnstileSiteKey || siteConfig.auth.turnstileSiteKey);
 
   const activePlan = (planData?.plan || user?.plan || 'free').toUpperCase();
   const scanMinutes = planData?.limits.scanIntervalMinutes;
@@ -129,23 +148,44 @@ export default function SupportPage() {
       setErrorMsg('Please enter at least 5 characters describing your question or issue.');
       return;
     }
+    if (turnstileRequired && !turnstileToken) {
+      setErrorMsg('Please complete the Cloudflare security check before sending your request.');
+      return;
+    }
 
     const formattedMessage = `[${topic} · ${activePlan} Plan] ${trimmedMessage}`.slice(0, 2000);
 
     try {
       setSubmitting(true);
-      await api('/auth/contact', {
-        method: 'POST',
-        body: {
-          name: trimmedName,
-          email: trimmedEmail,
-          message: formattedMessage
+      const res = await api<{ success?: boolean; emailDelivered?: boolean; message?: string }>(
+        '/auth/contact',
+        {
+          method: 'POST',
+          body: {
+            name: trimmedName,
+            email: trimmedEmail,
+            message: formattedMessage,
+            ...(turnstileToken ? { turnstileToken } : {})
+          }
         }
-      });
+      );
+      setSubmittedNote(
+        res?.emailDelivered === false
+          ? 'Support request saved for engineering team review (automated email relay unavailable).'
+          : `Support message received! Our team will reply to ${trimmedEmail} shortly.`
+      );
       setSubmitted(true);
       setMessage('');
+      if (turnstileRequired) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((k) => k + 1);
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to send support request. Please try again.');
+      if (turnstileRequired) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((k) => k + 1);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -154,20 +194,13 @@ export default function SupportPage() {
   return (
     <div className="space-y-8 max-w-5xl animate-in fade-in duration-200">
       {/* Title Bar */}
-      <div className="pb-3 border-b border-[#DCD8CB]/70 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans">
-            Help &amp; Support
-          </h1>
-          <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
-            Contact our engineering team directly, explore docs, or review common setup questions.
-          </p>
-        </div>
-
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-[#DCD8CB] font-mono text-[11px] text-[#0D0D0C] self-start sm:self-auto shrink-0">
-          <span className="w-2 h-2 rounded-full bg-[#1F5A3A]" />
-          <span>{siteConfig.links.status}</span>
-        </div>
+      <div className="pb-3 border-b border-[#DCD8CB]/70">
+        <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans">
+          Help &amp; Support
+        </h1>
+        <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
+          Contact our engineering team directly, explore docs, or review common setup questions.
+        </p>
       </div>
 
       {/* Main Support Grid */}
@@ -192,7 +225,7 @@ export default function SupportPage() {
 
             <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase px-2.5 py-1 rounded-full bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/20 shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-[#1F5A3A]" />
-              <span>&lt; 24h Response</span>
+              <span>24–48h Response</span>
             </span>
           </div>
 
@@ -241,7 +274,7 @@ export default function SupportPage() {
                     type="text"
                     maxLength={100}
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => setNameDraft(e.target.value)}
                     placeholder="Your Name"
                     className="w-full pl-9 pr-3 py-2.5 text-xs font-mono rounded-xl border border-[#DCD8CB] bg-[#FAF9F6] text-[#0D0D0C] focus:bg-white focus:outline-hidden focus:border-[#0D0D0C] focus:ring-2 focus:ring-[#0D0D0C]/10 transition-all"
                   />
@@ -259,7 +292,7 @@ export default function SupportPage() {
                     type="email"
                     maxLength={254}
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => setEmailDraft(e.target.value)}
                     placeholder="you@company.com"
                     className="w-full pl-9 pr-3 py-2.5 text-xs font-mono rounded-xl border border-[#DCD8CB] bg-[#FAF9F6] text-[#0D0D0C] focus:bg-white focus:outline-hidden focus:border-[#0D0D0C] focus:ring-2 focus:ring-[#0D0D0C]/10 transition-all"
                   />
@@ -288,6 +321,11 @@ export default function SupportPage() {
               />
             </div>
 
+            <TurnstileWidget
+              onTokenChange={setTurnstileToken}
+              resetKey={turnstileResetKey}
+            />
+
             {errorMsg && (
               <div className="p-3 rounded-xl bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -298,7 +336,7 @@ export default function SupportPage() {
             {submitted && (
               <div className="p-3 rounded-xl bg-[#E3EFE7] border border-[#1F5A3A]/20 flex items-center gap-2 text-xs font-mono font-semibold text-[#1F5A3A]">
                 <Check className="w-4 h-4 shrink-0" />
-                <span>Support message received! Our team will reply to {email} shortly.</span>
+                <span>{submittedNote}</span>
               </div>
             )}
 
@@ -315,7 +353,7 @@ export default function SupportPage() {
               </Button>
 
               <a
-                href={`mailto:${siteConfig.supportEmail}`}
+                href={`mailto:${supportEmail}`}
                 className="group inline-flex items-center gap-2.5 px-3 py-2 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA]/70 hover:bg-[#F3F1EA] hover:border-[#0D0D0C]/40 transition-all"
               >
                 <span className="w-7 h-7 rounded-lg bg-white border border-[#DCD8CB] flex items-center justify-center text-[#1F5A3A] shrink-0">
@@ -326,7 +364,7 @@ export default function SupportPage() {
                     Direct Mail
                   </span>
                   <span className="text-xs font-mono font-semibold text-[#0D0D0C] group-hover:text-[#1F5A3A] transition-colors truncate">
-                    {siteConfig.supportEmail}
+                    {supportEmail}
                   </span>
                 </span>
                 <ArrowUpRight className="w-3.5 h-3.5 text-[#6B675C] group-hover:text-[#0D0D0C] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />

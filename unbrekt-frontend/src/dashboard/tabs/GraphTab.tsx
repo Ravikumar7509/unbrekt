@@ -98,7 +98,10 @@ export default function GraphTab({ projectId }: GraphTabProps) {
 
   const [lines, setLines] = useState<SvgLine[]>([]);
 
-  const activeNode = hoveredNode || (selectedNode ? { id: selectedNode.id, type: selectedNode.type } : null);
+  const activeNode = useMemo(
+    () => hoveredNode || (selectedNode ? { id: selectedNode.id, type: selectedNode.type } : null),
+    [hoveredNode, selectedNode]
+  );
 
   const { servers, tools, agents, workflows, impactedAgentsCount } = useMemo(() => {
     const driftToolNames = new Set<string>();
@@ -114,7 +117,8 @@ export default function GraphTab({ projectId }: GraphTabProps) {
     });
 
     const serversList = dependencies || [];
-    const defaultServerName = serversList[0]?.name || 'Registered MCP Server';
+    const defaultServerName =
+      serversList.length === 1 ? serversList[0]?.name || 'Registered MCP Server' : 'Unmapped Server';
 
     // Collect real tools from mapped project agents and detected change events
     const allToolNames = new Set<string>();
@@ -184,10 +188,10 @@ export default function GraphTab({ projectId }: GraphTabProps) {
         return ag?.tools.includes(activeNode.id) ?? false;
       }
       if (type === 'workflow') {
-        return workflows.some((w) => {
-          const ag = agents.find((a) => a.id === w.agent);
-          return ag?.tools.includes(activeNode.id);
-        });
+        const wf = workflows.find((w) => w.id === id);
+        if (!wf) return false;
+        const ag = agents.find((a) => a.id === wf.agent);
+        return ag?.tools.includes(activeNode.id) ?? false;
       }
     }
 
@@ -203,10 +207,10 @@ export default function GraphTab({ projectId }: GraphTabProps) {
         return ag?.tools.some((tName) => tools.some((t) => t.id === tName && t.server === sName)) ?? false;
       }
       if (type === 'workflow') {
-        return workflows.some((w) => {
-          const ag = agents.find((a) => a.id === w.agent);
-          return ag?.tools.some((tName) => tools.some((t) => t.id === tName && t.server === sName)) ?? false;
-        });
+        const wf = workflows.find((w) => w.id === id);
+        if (!wf) return false;
+        const ag = agents.find((a) => a.id === wf.agent);
+        return ag?.tools.some((tName) => tools.some((t) => t.id === tName && t.server === sName)) ?? false;
       }
     }
 
@@ -259,7 +263,9 @@ export default function GraphTab({ projectId }: GraphTabProps) {
 
     // 1. Upstream Protocol -> Tools
     tools.forEach((tool) => {
-      const s = servers.find((srv) => srv.name === tool.server || srv._id === tool.server) || servers[0];
+      const s =
+        servers.find((srv) => srv.name === tool.server || srv._id === tool.server) ||
+        (servers.length === 1 ? servers[0] : undefined);
       if (!s) return;
       const from = getCardRightCenter(`node-server-${s._id}`);
       const to = getCardLeftCenter(`node-tool-${tool.id}`);
@@ -334,18 +340,43 @@ export default function GraphTab({ projectId }: GraphTabProps) {
     setLines(newLines);
   }, [servers, tools, agents, workflows, zoom]);
 
-  // Update SVG lines whenever nodes or window size updates
+  // Update SVG lines whenever nodes, container layout, or window size updates
   useEffect(() => {
     const timer = setTimeout(() => {
       calculateLines();
     }, 60);
 
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && canvasRef.current) {
+      observer = new ResizeObserver(() => {
+        calculateLines();
+      });
+      observer.observe(canvasRef.current);
+    }
+
     window.addEventListener('resize', calculateLines);
     return () => {
       clearTimeout(timer);
+      observer?.disconnect();
       window.removeEventListener('resize', calculateLines);
     };
   }, [calculateLines]);
+
+  // Smooth wheel zoom inside graph viewport
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      setZoom((z) => {
+        const next = Number((z + delta).toFixed(2));
+        return Math.max(0.25, Math.min(1.4, next));
+      });
+    };
+    vp.addEventListener('wheel', handleWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', handleWheel);
+  }, []);
 
   // Mouse Pan Handlers
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -701,7 +732,7 @@ export default function GraphTab({ projectId }: GraphTabProps) {
                         )}
                       </div>
                       <div className="text-[11px] text-[#6B675C] font-mono mt-1 truncate">
-                        {t.hasDrift ? 'Required param added' : 'Synced baseline'}
+                        {t.hasDrift ? 'Schema / security drift detected' : 'Synced baseline'}
                       </div>
                     </motion.div>
                   );

@@ -1,24 +1,33 @@
-import { Navigate, Outlet } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
-import { siteConfig } from '../config/site';
 import { FullPageSpinner } from '../shared/ui/FullPageSpinner';
 import { ForbiddenPage } from '../shared/ui/ErrorPages';
+import { clearPostLoginRedirect, savePostLoginRedirect } from './redirectTarget';
 
 /** Protects Super-Admin routes against unauthenticated or unauthorized access. */
 export default function AdminRoute() {
   const { user, isLoggedIn, loading } = useAuth();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (loading) return;
+    if (!isLoggedIn) {
+      savePostLoginRedirect(location);
+    } else {
+      clearPostLoginRedirect();
+    }
+  }, [loading, isLoggedIn, location]);
 
   if (loading) {
     return <FullPageSpinner />;
   }
 
   if (!isLoggedIn) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  const isSuperAdminEmail =
-    user?.email.toLowerCase() === siteConfig.adminEmail.toLowerCase();
-  if (user?.role !== 'admin' && !isSuperAdminEmail) {
+  if (user?.role !== 'admin') {
     return <ForbiddenPage />;
   }
 

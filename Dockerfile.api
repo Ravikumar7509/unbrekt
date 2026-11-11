@@ -8,7 +8,7 @@ COPY package*.json ./
 COPY packages/core/package*.json ./packages/core/
 COPY apps/api/package*.json ./apps/api/
 
-RUN npm install
+RUN npm ci
 
 # Copy source code
 COPY packages/core ./packages/core
@@ -28,10 +28,12 @@ COPY package*.json ./
 COPY packages/core/package*.json ./packages/core/
 COPY apps/api/package*.json ./apps/api/
 
-RUN npm install --omit=dev
+RUN npm ci --omit=dev && chown -R node:node /app
 
-COPY --from=builder /app/packages/core/dist ./packages/core/dist
-COPY --from=builder /app/apps/api/dist ./apps/api/dist
+COPY --from=builder --chown=node:node /app/packages/core/dist ./packages/core/dist
+COPY --from=builder --chown=node:node /app/apps/api/dist ./apps/api/dist
+
+USER node
 
 EXPOSE 4730
 

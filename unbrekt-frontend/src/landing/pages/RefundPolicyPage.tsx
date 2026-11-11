@@ -45,7 +45,7 @@ export default function RefundPolicyPage() {
               Refund &amp; Cancellation Policy
             </h1>
             <p className="text-xs font-mono text-[#6B675C]">
-              Effective Date: {lastUpdated} · Applies to {siteConfig.company} ({siteConfig.url.replace(/^https?:\/\//, '')})
+              Effective Date: {lastUpdated} · Version 2.1 · Applies to {siteConfig.company} ({siteConfig.url.replace(/^https?:\/\//, '')})
             </p>
           </div>
 
@@ -56,7 +56,7 @@ export default function RefundPolicyPage() {
                 <span>1. Digital Service Delivery &amp; Activation</span>
               </h2>
               <p className="text-sm text-[#6B675C]">
-                {siteConfig.name} is a cloud-based SaaS platform providing real-time MCP server schema drift monitoring and AI agent governance. No physical goods are shipped. Upon verified payment via Razorpay, Stripe, or manual UPI UTR verification, subscription tier upgrades (Developer, Team, Pro, or Enterprise) are activated digitally on your registered workspace account.
+                {siteConfig.name} is a cloud-based SaaS platform providing automated MCP schema drift detection, CLI snapshot ingestion, deterministic tool-poisoning inspection, and AI agent governance. No physical goods are shipped. Upon verified one-time checkout, opt-in recurring subscription activation (Stripe or Razorpay), or approved UPI UTR verification, tier upgrades (Developer, Team, Pro, or Enterprise) activate digitally on your registered workspace account.
               </p>
             </section>
 
@@ -70,13 +70,13 @@ export default function RefundPolicyPage() {
               </p>
               <ul className="list-disc pl-5 space-y-1.5 text-xs font-mono text-[#3A3832]">
                 <li>
-                  <strong className="text-[#0D0D0C]">First-Time Upgrades:</strong> If {siteConfig.name} does not meet your engineering team&apos;s requirements within 7 calendar days of your initial purchase, you may request a 100% full refund.
+                  <strong className="text-[#0D0D0C]">First-Time Upgrades:</strong> If {siteConfig.name} does not meet your engineering team&apos;s requirements within 7 calendar days of your initial purchase or first recurring cycle, you may request a 100% full refund.
                 </li>
                 <li>
                   <strong className="text-[#0D0D0C]">Duplicate or Accidental Charges:</strong> Any accidental duplicate payment or double-debited UPI/Card transaction is eligible for an immediate 100% refund upon providing the transaction reference/UTR ID.
                 </li>
                 <li>
-                  <strong className="text-[#0D0D0C]">Annual Plans:</strong> Annual subscriptions cancelled after the 7-day window are eligible for a pro-rated credit or remain active through the remainder of the paid billing cycle.
+                  <strong className="text-[#0D0D0C]">Annual Plans:</strong> Annual plans cancelled after the 7-day window remain active through the remainder of the paid billing cycle with zero subsequent renewal charges.
                 </li>
               </ul>
             </section>
@@ -84,10 +84,10 @@ export default function RefundPolicyPage() {
             <section className="space-y-3">
               <h2 className="text-base sm:text-lg font-bold font-sans text-[#0D0D0C] uppercase tracking-tight flex items-center gap-2">
                 <Clock className="w-4 h-4 text-[#1F5A3A]" />
-                <span>3. Cancellation Policy</span>
+                <span>3. Cancellation &amp; Auto-Renewal Policy</span>
               </h2>
               <p className="text-sm text-[#6B675C]">
-                You may cancel or downgrade your subscription at any time directly from your Workspace Settings or by emailing our billing desk. Upon cancellation, your account will retain access to paid tier capacities until the end of the current billing period, after which it automatically transitions to the Free tier without deleting your primary project baseline.
+                {siteConfig.name} supports two explicit checkout modes: <strong className="text-[#0D0D0C]">One-Time Period Passes</strong> (including all UPI QR purchases), which never renew automatically, and <strong className="text-[#0D0D0C]">Opt-In Auto-Renewing Subscriptions</strong> via Stripe or Razorpay when selected at checkout. If you enable recurring billing, you can click <strong className="text-[#0D0D0C]">Cancel Auto-Renew</strong> anytime inside Account Settings to halt future charges immediately while retaining paid workspace access until the current period ends. You may also contact support with your account email and Order ID (<code className="font-mono text-xs text-[#0D0D0C]">ORD_xxx</code>) for refund reviews within 7 days. Upon expiration or cancellation at period end, workspaces return to the Free tier.
               </p>
             </section>
 

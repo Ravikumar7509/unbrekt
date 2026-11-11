@@ -6,6 +6,7 @@ export interface IDynamicPlanTier {
   name: string;
   maxProjects: number;
   maxDependencies: number;
+  maxMembers?: number;
   scanIntervalMinutes: number;
   limitsText: string;
   features: string[];
@@ -73,11 +74,20 @@ export function sanitizePlanTiers(rawPlans: any[]): IDynamicPlanTier[] {
       return Number.isFinite(n) && n >= 1 ? Math.round(n) : fallback;
     };
 
+    const defaultMembersByTier: Record<string, number> = {
+      free: 1,
+      developer: 1,
+      team: 5,
+      pro: 15,
+      enterprise: 1000
+    };
+
     return {
       id,
       name: typeof raw?.name === 'string' && raw.name.trim() ? raw.name.trim() : String(id),
       maxProjects: toPositiveInt(raw?.maxProjects, 1),
       maxDependencies: toPositiveInt(raw?.maxDependencies, 1),
+      maxMembers: toPositiveInt(raw?.maxMembers, defaultMembersByTier[id] ?? 1),
       scanIntervalMinutes: toPositiveInt(raw?.scanIntervalMinutes, 5),
       limitsText: typeof raw?.limitsText === 'string' ? raw.limitsText : '',
       features: Array.isArray(raw?.features)
@@ -100,17 +110,49 @@ export function sanitizePlanTiers(rawPlans: any[]): IDynamicPlanTier[] {
   });
 }
 
+export type EmailProviderMode = 'auto' | 'resend_only' | 'smtp_only' | 'disabled';
+
 export interface ISystemConfig extends Document {
   key: string;
   paymentsEnabled: boolean;
   paymentProvider: 'upi_qr' | 'razorpay' | 'stripe' | 'manual';
   upiVpa: string;
   upiPayeeName: string;
+  razorpayKeyId?: string;
+  encryptedRazorpayKeySecret?: string;
+  encryptedRazorpayWebhookSecret?: string;
+  stripePublishableKey?: string;
+  encryptedStripeSecretKey?: string;
+  encryptedStripeWebhookSecret?: string;
+  turnstileEnabled?: boolean | null;
+  turnstileSiteKey?: string;
+  encryptedTurnstileSecretKey?: string;
+  encryptedTurnstileSecondarySecretKey?: string;
+  emailProvider?: EmailProviderMode | null;
+  encryptedResendApiKey?: string;
+  emailFrom?: string;
+  emailNoreplyFrom?: string;
+  emailSupportFrom?: string;
+  emailReplyTo?: string;
+  smtpUser?: string;
+  encryptedSmtpPass?: string;
+  enablePublicSignup?: boolean | null;
+  enableGoogleAuth?: boolean | null;
+  enableGithubAuth?: boolean | null;
+  googleClientId?: string;
+  encryptedGoogleClientSecret?: string;
+  githubClientId?: string;
+  encryptedGithubClientSecret?: string;
+  supportEmail?: string;
+  appTagline?: string;
+  jwtExpiresIn?: string;
+  adminJwtExpiresIn?: string;
   scanEnabled: boolean;
   scanTimeoutMs: number;
   maxConcurrentScans: number;
   maintenanceMode: boolean;
   maintenanceMessage: string;
+  schedulerLockUntil?: Date | null;
   plans: IDynamicPlanTier[];
   updatedBy?: string;
   updatedAt: Date;
@@ -122,9 +164,14 @@ export const DEFAULT_PLAN_TIERS: IDynamicPlanTier[] = [
     name: 'Free',
     maxProjects: 1,
     maxDependencies: 3,
+    maxMembers: 1,
     scanIntervalMinutes: 1440,
     limitsText: '1 project · 3 dependencies · Daily scan',
-    features: ['7-day snapshot history', 'Email drift alerts', 'Community support'],
+    features: [
+      'CLI stdio & HTTP schema scanning',
+      'Email drift & poisoning alerts',
+      'MCP tool-poisoning guard'
+    ],
     isPick: false,
     monthlyDiscountPercent: 0,
     annualDiscountPercent: 0,
@@ -138,9 +185,14 @@ export const DEFAULT_PLAN_TIERS: IDynamicPlanTier[] = [
     name: 'Developer',
     maxProjects: 5,
     maxDependencies: 20,
+    maxMembers: 1,
     scanIntervalMinutes: 60,
     limitsText: '5 projects · 20 dependencies · Hourly scan',
-    features: ['30-day snapshot history', 'Email drift alerts', 'JSON schema diff engine'],
+    features: [
+      'CLI --push & scoped API keys',
+      'Deep nested & union diff engine',
+      'Rug-pull & prompt-injection detection'
+    ],
     isPick: false,
     monthlyDiscountPercent: 0,
     annualDiscountPercent: 20,
@@ -154,9 +206,14 @@ export const DEFAULT_PLAN_TIERS: IDynamicPlanTier[] = [
     name: 'Team',
     maxProjects: 20,
     maxDependencies: 100,
+    maxMembers: 5,
     scanIntervalMinutes: 15,
     limitsText: '20 projects · 100 dependencies · Every 15 min scan',
-    features: ['Impact mapping', 'Slack integration', 'GitHub integration'],
+    features: [
+      'GitHub repo discovery & multi-file PRs',
+      'Slack webhook & security alerts',
+      'Opt-in read-only canary probes'
+    ],
     isPick: true,
     monthlyDiscountPercent: 0,
     annualDiscountPercent: 20,
@@ -170,9 +227,14 @@ export const DEFAULT_PLAN_TIERS: IDynamicPlanTier[] = [
     name: 'Pro',
     maxProjects: 100,
     maxDependencies: 500,
+    maxMembers: 15,
     scanIntervalMinutes: 5,
     limitsText: '100 projects · 500 dependencies · Every 5 min scan',
-    features: ['Priority support', 'Advanced dependency graph', 'Suggested fix recipes'],
+    features: [
+      'Priority security & CI/CD support',
+      'Interactive dependency graph',
+      'Automated Stripe & Razorpay billing'
+    ],
     isPick: false,
     monthlyDiscountPercent: 0,
     annualDiscountPercent: 20,
@@ -186,15 +248,20 @@ export const DEFAULT_PLAN_TIERS: IDynamicPlanTier[] = [
     name: 'Enterprise',
     maxProjects: 10000,
     maxDependencies: 10000,
+    maxMembers: 1000,
     scanIntervalMinutes: 5,
-    limitsText: 'Custom projects & dependencies · 5-min scan',
-    features: ['SSO & SAML authentication', 'Audit logging & compliance', 'Self-hosted deployment'],
+    limitsText: 'Custom projects & dependencies · Every 5 min scan',
+    features: [
+      'Custom onboarding & SLA',
+      'SSO & dedicated support (on request)',
+      'Self-hosted deployment option (on request)'
+    ],
     isPick: false,
     monthlyDiscountPercent: 0,
     annualDiscountPercent: 0,
     pricing: {
-      inr: { monthly: 24999, annual: 249990 },
-      usd: { monthly: 299, annual: 2990 }
+      inr: { monthly: 24999, annual: 24999 },
+      usd: { monthly: 299, annual: 299 }
     }
   }
 ];
@@ -205,6 +272,7 @@ const PlanTierSchema = new Schema<IDynamicPlanTier>(
     name: { type: String, required: true },
     maxProjects: { type: Number, required: true },
     maxDependencies: { type: Number, required: true },
+    maxMembers: { type: Number },
     scanIntervalMinutes: { type: Number, required: true },
     limitsText: { type: String, required: true },
     features: { type: [String], default: [] },
@@ -236,6 +304,39 @@ const SystemConfigSchema = new Schema<ISystemConfig>(
     },
     upiVpa: { type: String, default: config.UPI_VPA },
     upiPayeeName: { type: String, default: config.UPI_PAYEE_NAME },
+    razorpayKeyId: { type: String, default: '' },
+    encryptedRazorpayKeySecret: { type: String, default: '' },
+    encryptedRazorpayWebhookSecret: { type: String, default: '' },
+    stripePublishableKey: { type: String, default: '' },
+    encryptedStripeSecretKey: { type: String, default: '' },
+    encryptedStripeWebhookSecret: { type: String, default: '' },
+    turnstileEnabled: { type: Boolean, default: null },
+    turnstileSiteKey: { type: String, default: '' },
+    encryptedTurnstileSecretKey: { type: String, default: '' },
+    encryptedTurnstileSecondarySecretKey: { type: String, default: '' },
+    emailProvider: {
+      type: String,
+      enum: ['auto', 'resend_only', 'smtp_only', 'disabled'],
+      default: null
+    },
+    encryptedResendApiKey: { type: String, default: '' },
+    emailFrom: { type: String, default: '' },
+    emailNoreplyFrom: { type: String, default: '' },
+    emailSupportFrom: { type: String, default: '' },
+    emailReplyTo: { type: String, default: '' },
+    smtpUser: { type: String, default: '' },
+    encryptedSmtpPass: { type: String, default: '' },
+    enablePublicSignup: { type: Boolean, default: null },
+    enableGoogleAuth: { type: Boolean, default: null },
+    enableGithubAuth: { type: Boolean, default: null },
+    googleClientId: { type: String, default: '' },
+    encryptedGoogleClientSecret: { type: String, default: '' },
+    githubClientId: { type: String, default: '' },
+    encryptedGithubClientSecret: { type: String, default: '' },
+    supportEmail: { type: String, default: '' },
+    appTagline: { type: String, default: '' },
+    jwtExpiresIn: { type: String, default: '' },
+    adminJwtExpiresIn: { type: String, default: '' },
     scanEnabled: { type: Boolean, default: config.SCAN_ENABLED },
     scanTimeoutMs: { type: Number, default: config.SCAN_TIMEOUT_MS },
     maxConcurrentScans: { type: Number, default: config.MAX_CONCURRENT_SCANS },
@@ -244,6 +345,7 @@ const SystemConfigSchema = new Schema<ISystemConfig>(
       type: String,
       default: 'Unbrekt is undergoing scheduled governance upgrades. Back online shortly.'
     },
+    schedulerLockUntil: { type: Date, default: null },
     plans: { type: [PlanTierSchema], default: DEFAULT_PLAN_TIERS },
     updatedBy: { type: String }
   },
@@ -255,6 +357,82 @@ export const SystemConfig = mongoose.model<ISystemConfig>('SystemConfig', System
 // In-memory cache refreshed on admin updates
 let cachedConfig: ISystemConfig | null = null;
 let lastFetchAt = 0;
+
+const LEGACY_TIER_FEATURES: Record<
+  string,
+  {
+    legacyVariants: string[][];
+    replacement: string[];
+    limitsLegacy?: string;
+    limitsReplacement?: string;
+  }
+> = {
+  free: {
+    legacyVariants: [
+      ['7-day snapshot history', 'Email drift alerts', 'Community support'],
+      ['Contract snapshot history', 'Email drift alerts', 'Community support'],
+      ['Recursive schema snapshot history', 'Email drift & poisoning alerts', 'MCP tool-poisoning guard']
+    ],
+    replacement: [
+      'CLI stdio & HTTP schema scanning',
+      'Email drift & poisoning alerts',
+      'MCP tool-poisoning guard'
+    ]
+  },
+  developer: {
+    legacyVariants: [
+      ['30-day snapshot history', 'Email drift alerts', 'JSON schema diff engine'],
+      ['Extended workspace quota', 'Email drift alerts', 'JSON schema diff engine'],
+      ['Extended workspace quota', 'Deep nested & union diff engine', 'Rug-pull & prompt-injection detection']
+    ],
+    replacement: [
+      'CLI --push & scoped API keys',
+      'Deep nested & union diff engine',
+      'Rug-pull & prompt-injection detection'
+    ]
+  },
+  team: {
+    legacyVariants: [
+      ['Impact mapping', 'Slack integration', 'GitHub integration'],
+      ['Impact mapping', 'Slack webhook alerts', 'Remediation diff generator'],
+      ['Agent blast-radius mapping', 'Slack webhook & security alerts', 'Snapshot-backed GitHub PR patches']
+    ],
+    replacement: [
+      'GitHub repo discovery & multi-file PRs',
+      'Slack webhook & security alerts',
+      'Opt-in read-only canary probes'
+    ]
+  },
+  pro: {
+    legacyVariants: [
+      ['Priority support', 'Advanced dependency graph', 'Suggested fix recipes'],
+      ['Priority email support', 'Interactive dependency graph', 'Patch diff previews'],
+      ['Priority security & schema support', 'Interactive dependency graph', 'Streamable SSE & legacy MCP sync']
+    ],
+    replacement: [
+      'Priority security & CI/CD support',
+      'Interactive dependency graph',
+      'Automated Stripe & Razorpay billing'
+    ]
+  },
+  enterprise: {
+    legacyVariants: [
+      ['SSO & SAML authentication', 'Audit logging & compliance', 'Self-hosted deployment'],
+      [
+        'Custom onboarding & SLA',
+        'SSO & dedicated support (on request)',
+        'Self-hosted option (on request)'
+      ]
+    ],
+    replacement: [
+      'Custom onboarding & SLA',
+      'SSO & dedicated support (on request)',
+      'Self-hosted deployment option (on request)'
+    ],
+    limitsLegacy: 'Custom projects & dependencies · 5-min scan',
+    limitsReplacement: 'Custom projects & dependencies · Every 5 min scan'
+  }
+};
 
 export async function getSystemConfig(forceRefresh = false): Promise<ISystemConfig> {
   const now = Date.now();
@@ -278,8 +456,59 @@ export async function getSystemConfig(forceRefresh = false): Promise<ISystemConf
     });
   } else {
     let migrated = false;
+    if (doc.upiPayeeName === 'Unbrekt Technologies') {
+      doc.upiPayeeName = 'Unbrekt';
+      migrated = true;
+    }
+    if (doc.upiVpa === 'satyaravi612@gmail.com' && !config.UPI_VPA) {
+      doc.upiVpa = '';
+      migrated = true;
+    }
     for (const tier of doc.plans) {
+      if (
+        tier.id === 'enterprise' &&
+        tier.pricing?.inr?.annual === 249990 &&
+        tier.pricing?.usd?.annual === 2990
+      ) {
+        tier.pricing.inr.annual = tier.pricing.inr.monthly || 24999;
+        tier.pricing.usd.annual = tier.pricing.usd.monthly || 299;
+        migrated = true;
+      }
+      const legacyCopy = LEGACY_TIER_FEATURES[tier.id];
+      if (legacyCopy) {
+        const matchesLegacyFeatures =
+          Array.isArray(tier.features) &&
+          legacyCopy.legacyVariants.some(
+            (variant) =>
+              tier.features.length === variant.length &&
+              tier.features.every((f, idx) => f === variant[idx])
+          );
+        if (matchesLegacyFeatures) {
+          tier.features = [...legacyCopy.replacement];
+          migrated = true;
+        }
+        if (
+          legacyCopy.limitsLegacy &&
+          legacyCopy.limitsReplacement &&
+          tier.limitsText === legacyCopy.limitsLegacy
+        ) {
+          tier.limitsText = legacyCopy.limitsReplacement;
+          migrated = true;
+        }
+      }
+
       const eligible = isDiscountEligibleTier(tier.id);
+      const defaultMembers: Record<string, number> = {
+        free: 1,
+        developer: 1,
+        team: 5,
+        pro: 15,
+        enterprise: 1000
+      };
+      if (typeof tier.maxMembers !== 'number' || tier.maxMembers < 1) {
+        tier.maxMembers = defaultMembers[tier.id] ?? 1;
+        migrated = true;
+      }
       if (typeof tier.monthlyDiscountPercent !== 'number') {
         tier.monthlyDiscountPercent = 0;
         migrated = true;

@@ -3,32 +3,70 @@ import { Mail, Check, Send, AlertCircle } from 'lucide-react';
 import { Button } from '../../../shared/ui/Button';
 import { api } from '../../../shared/lib/api';
 import { siteConfig } from '../../../config/site';
+import { TurnstileWidget } from '../../../shared/ui/TurnstileWidget';
+import { usePublicConfig } from '../../../shared/hooks/usePublicConfig';
 
 /** Contact section with direct email link and server-side inquiry form. */
 export default function ContactSection() {
   const [submitted, setSubmitted] = useState(false);
+  const [successMsg, setSuccessMsg] = useState("Sent! We'll reply shortly.");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+
+  const { publicConfig } = usePublicConfig();
+  const supportEmail = publicConfig.supportEmail || siteConfig.supportEmail;
+  const turnstileRequired =
+    publicConfig.turnstileEnabled &&
+    Boolean(publicConfig.turnstileSiteKey || siteConfig.auth.turnstileSiteKey);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (turnstileRequired && !turnstileToken) {
+      setErrorMsg('Please complete the Cloudflare security check before sending your message.');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await api('/auth/contact', {
-        method: 'POST',
-        body: { name: name.trim(), email: email.trim(), message: message.trim() }
-      });
+      const res = await api<{ success?: boolean; emailDelivered?: boolean; message?: string }>(
+        '/auth/contact',
+        {
+          method: 'POST',
+          body: {
+            name: name.trim(),
+            email: email.trim(),
+            message: message.trim(),
+            ...(turnstileToken ? { turnstileToken } : {})
+          }
+        }
+      );
+      setSuccessMsg(
+        res?.emailDelivered === false
+          ? 'Saved for team review (email relay unavailable).'
+          : "Sent! We'll reply shortly."
+      );
       setSubmitted(true);
       setName('');
       setEmail('');
       setMessage('');
+      if (turnstileRequired) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((k) => k + 1);
+      }
       setTimeout(() => setSubmitted(false), 5000);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to send message. Please try again.');
+      if (turnstileRequired) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((k) => k + 1);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -45,16 +83,16 @@ export default function ContactSection() {
               Talk to us.
             </h2>
             <p className="text-base text-[#6B675C] leading-relaxed">
-              Early access inquiries, enterprise self-hosting setups, or MCP integrations. We read every message and respond within 24 hours.
+              Early access inquiries, custom enterprise setups, or MCP integrations. We read every message and aim to respond within 1–2 business days.
             </p>
 
             <div className="pt-4">
               <a
-                href={`mailto:${siteConfig.supportEmail}`}
+                href={`mailto:${supportEmail}`}
                 className="inline-flex items-center gap-2 font-mono text-sm text-[#0D0D0C] border-b border-[#1F5A3A] pb-0.5 hover:text-[#1F5A3A] transition-colors"
               >
                 <Mail className="w-4 h-4" />
-                <span>{siteConfig.supportEmail}</span>
+                <span>{supportEmail}</span>
               </a>
             </div>
           </div>
@@ -107,6 +145,11 @@ export default function ContactSection() {
                 />
               </div>
 
+              <TurnstileWidget
+                onTokenChange={setTurnstileToken}
+                resetKey={turnstileResetKey}
+              />
+
               {errorMsg && (
                 <div className="p-3 rounded-md bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs text-[#D8341B] font-mono">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -128,7 +171,7 @@ export default function ContactSection() {
                 {submitted && (
                   <span className="flex items-center gap-1.5 text-xs text-[#1F5A3A] font-semibold">
                     <Check className="w-4 h-4 text-[#1F5A3A]" />
-                    <span>Sent! We'll reply shortly.</span>
+                    <span>{successMsg}</span>
                   </span>
                 )}
               </div>

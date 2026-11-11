@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApi } from './hooks/useApi';
+import { downloadApiFile } from '../shared/lib/api';
 import { RiskBadge } from './components/RiskBadge';
 import { TimeAgo } from './components/TimeAgo';
 import { Spinner } from './components/Spinner';
@@ -9,8 +10,10 @@ import type { ProjectData } from './components/ProjectCard';
 import {
   CheckCircle2,
   ArrowRight,
+  Download,
   RefreshCw,
-  Search
+  Search,
+  ShieldAlert
 } from 'lucide-react';
 
 interface ChangeItem {
@@ -19,7 +22,16 @@ interface ChangeItem {
   dependencyId?: { _id: string; name: string; url: string; type: string };
   risk: 'critical' | 'high' | 'medium' | 'low' | 'none';
   confidence: number;
-  changes: Array<{ tool: string; severity: string; detail: string }>;
+  category?: 'schema' | 'security' | 'mixed';
+  changes: Array<{
+    kind?: string;
+    category?: 'schema' | 'security';
+    tool: string;
+    severity: string;
+    detail: string;
+    path?: string;
+    evidence?: string[];
+  }>;
   affectedAgents: string[];
   status: 'open' | 'acknowledged' | 'resolved' | 'muted';
   createdAt: string;
@@ -36,8 +48,10 @@ export default function ChangesPage() {
 
   const riskFilter = searchParams.get('risk') || 'all';
   const statusFilter = searchParams.get('status') || 'all';
+  const categoryFilter = searchParams.get('category') || 'all';
   const projectFilter = searchParams.get('projectId') || 'all';
   const [searchTerm, setSearchTerm] = useState('');
+  const [exportingFormat, setExportingFormat] = useState<'csv' | 'json' | 'sarif' | null>(null);
 
   const { data: projects } = useApi<ProjectData[]>('/projects');
 
@@ -45,12 +59,30 @@ export default function ChangesPage() {
     const params = new URLSearchParams();
     if (riskFilter !== 'all') params.set('risk', riskFilter);
     if (statusFilter !== 'all') params.set('status', statusFilter);
+    if (categoryFilter !== 'all') params.set('category', categoryFilter);
     if (projectFilter !== 'all') params.set('projectId', projectFilter);
     params.set('limit', '50');
     return `/changes?${params.toString()}`;
-  }, [riskFilter, statusFilter, projectFilter]);
+  }, [riskFilter, statusFilter, categoryFilter, projectFilter]);
 
-  const { data, error, loading, reload } = useApi<ChangesResponse>(queryUrl);
+  const handleExport = async (format: 'csv' | 'json' | 'sarif') => {
+    try {
+      setExportingFormat(format);
+      const params = new URLSearchParams();
+      params.set('format', format);
+      if (riskFilter !== 'all') params.set('risk', riskFilter);
+      if (statusFilter !== 'all') params.set('status', statusFilter);
+      if (categoryFilter !== 'all') params.set('category', categoryFilter);
+      if (projectFilter !== 'all') params.set('projectId', projectFilter);
+      await downloadApiFile(`/changes/export?${params.toString()}`, `unbrekt-changes.${format}`);
+    } catch {
+      // ignore cancelled/blocked downloads quietly
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const { data, error, errorStatus, loading, reload } = useApi<ChangesResponse>(queryUrl);
 
   const setFilter = (key: string, value: string) => {
     const updated = new URLSearchParams(searchParams);
@@ -63,17 +95,24 @@ export default function ChangesPage() {
   };
 
   const filteredChanges = useMemo(() => {
-    if (!data?.changes) return [];
-    if (!searchTerm.trim()) return data.changes;
+    const list = data?.changes;
+    if (!list) return [];
+    if (!searchTerm.trim()) return list;
     const term = searchTerm.toLowerCase().trim();
-    return data.changes.filter(
+    return list.filter(
       (c) =>
         c.dependencyId?.name.toLowerCase().includes(term) ||
         c.projectId?.name.toLowerCase().includes(term) ||
-        c.changes.some((item) => item.tool.toLowerCase().includes(term) || item.detail.toLowerCase().includes(term)) ||
+        c.changes.some(
+          (item) =>
+            item.tool.toLowerCase().includes(term) ||
+            item.detail.toLowerCase().includes(term) ||
+            (item.path && item.path.toLowerCase().includes(term)) ||
+            (item.evidence && item.evidence.some((e) => e.toLowerCase().includes(term)))
+        ) ||
         c.affectedAgents.some((a) => a.toLowerCase().includes(term))
     );
-  }, [data?.changes, searchTerm]);
+  }, [data, searchTerm]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -91,18 +130,32 @@ export default function ChangesPage() {
             )}
           </div>
           <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
-            Every schema drift, parameter addition, and breaking signature change detected across your MCP servers.
+            Every schema drift, parameter mutation, and MCP tool-poisoning alert detected across your endpoints.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => reload()}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer self-start sm:self-auto"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {(['csv', 'json', 'sarif'] as const).map((fmt) => (
+            <button
+              key={fmt}
+              type="button"
+              disabled={exportingFormat !== null}
+              onClick={() => handleExport(fmt)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-[11px] font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Download className="w-3 h-3" />
+              <span>{exportingFormat === fmt ? '...' : fmt}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => reload()}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-mono font-bold uppercase rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] hover:bg-[#F3F1EA] transition-colors cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}
@@ -113,7 +166,7 @@ export default function ChangesPage() {
             <Search className="w-4 h-4 text-[#9A978B] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search by tool name, server, or affected agent..."
+              placeholder="Search by tool, JSON path, server, or agent..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-3 py-2 text-xs font-mono rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/40 text-[#0D0D0C] placeholder-[#9A978B] focus:outline-hidden focus:border-[#0D0D0C]"
@@ -121,7 +174,7 @@ export default function ChangesPage() {
           </div>
 
           {/* Quick Filters */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 xl:flex xl:items-center gap-2 w-full xl:w-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:flex xl:items-center gap-2 w-full xl:w-auto">
             {/* Project Filter */}
             {projects && projects.length > 0 && (
               <select
@@ -137,6 +190,18 @@ export default function ChangesPage() {
                 ))}
               </select>
             )}
+
+            {/* Category Filter */}
+            <select
+              value={categoryFilter}
+              onChange={(e) => setFilter('category', e.target.value)}
+              className="text-xs font-mono px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] focus:outline-hidden cursor-pointer w-full xl:w-auto min-w-[140px]"
+            >
+              <option value="all">All Categories</option>
+              <option value="security">Security Poisoning</option>
+              <option value="schema">Schema Drift</option>
+              <option value="mixed">Mixed (Both)</option>
+            </select>
 
             {/* Risk Filter */}
             <select
@@ -171,7 +236,50 @@ export default function ChangesPage() {
       {loading && !data ? (
         <Spinner label="Loading drift events..." />
       ) : error ? (
-        <ErrorBox message={error} onRetry={reload} />
+        errorStatus === 403 || errorStatus === 404 || errorStatus === 400 ? (
+          <div className="rounded-xl border border-[#D8341B]/30 bg-white p-8 text-center shadow-xs space-y-3">
+            <div className="w-11 h-11 rounded-xl bg-[#FDE7E2] text-[#D8341B] flex items-center justify-center mx-auto">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div className="inline-block px-2.5 py-0.5 rounded bg-[#FDE7E2] text-[#D8341B] font-mono text-[11px] font-bold uppercase tracking-wider">
+              {errorStatus === 403
+                ? 'HTTP 403 · Access Forbidden'
+                : errorStatus === 404
+                ? 'HTTP 404 · Project Not Found'
+                : 'HTTP 400 · Invalid Filter'}
+            </div>
+            <h3 className="font-sans font-bold text-lg uppercase text-[#0D0D0C] tracking-tight">
+              {errorStatus === 403
+                ? 'Unauthorized Project Access'
+                : errorStatus === 404
+                ? 'Requested Project Not Found'
+                : 'Invalid Project Parameter'}
+            </h3>
+            <p className="font-mono text-xs text-[#6B675C] max-w-md mx-auto leading-relaxed">
+              {error}
+            </p>
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setSearchParams({});
+                }}
+                className="px-4 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] text-xs font-mono font-bold uppercase tracking-wider hover:bg-[#2A2B31] transition-colors cursor-pointer"
+              >
+                Show My Projects Feed
+              </button>
+              <Link
+                to="/app/projects"
+                className="px-4 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] text-xs font-mono font-bold hover:bg-[#F3F1EA] transition-colors"
+              >
+                Browse My Projects
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <ErrorBox message={error} onRetry={reload} />
+        )
       ) : filteredChanges.length === 0 ? (
         <div className="rounded-xl border border-[#DCD8CB] bg-white p-12 text-center shadow-xs">
           <CheckCircle2 className="w-10 h-10 text-[#1F5A3A] mx-auto mb-3" />
@@ -179,11 +287,11 @@ export default function ChangesPage() {
             No changes found
           </h3>
           <p className="font-mono text-xs text-[#6B675C] max-w-md mx-auto mt-1 leading-relaxed">
-            {searchTerm || riskFilter !== 'all' || statusFilter !== 'all'
+            {searchTerm || riskFilter !== 'all' || statusFilter !== 'all' || categoryFilter !== 'all'
               ? 'No change records match your active search filters.'
-              : 'All registered MCP tools currently match their baseline schemas. No drift detected.'}
+              : 'All registered MCP tools match their baseline schemas and pass security checks.'}
           </p>
-          {(searchTerm || riskFilter !== 'all' || statusFilter !== 'all') && (
+          {(searchTerm || riskFilter !== 'all' || statusFilter !== 'all' || categoryFilter !== 'all') && (
             <button
               type="button"
               onClick={() => {
@@ -201,6 +309,7 @@ export default function ChangesPage() {
           {filteredChanges.map((change) => {
             const firstChange = change.changes[0];
             const extraChangesCount = change.changes.length - 1;
+            const hasSecurity = change.category === 'security' || change.category === 'mixed';
 
             return (
               <Link
@@ -212,6 +321,12 @@ export default function ChangesPage() {
                   {/* Row 1: Badges & Timestamps */}
                   <div className="flex flex-wrap items-center gap-2">
                     <RiskBadge risk={change.risk} />
+
+                    {hasSecurity && (
+                      <span className="text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full bg-[#D8341B] text-white">
+                        {change.category === 'mixed' ? 'Security + Schema' : 'Security Poisoning'}
+                      </span>
+                    )}
 
                     <span className="text-xs font-mono font-bold text-[#0D0D0C]">
                       {change.dependencyId?.name || 'MCP Server'}
@@ -244,21 +359,33 @@ export default function ChangesPage() {
                   </div>
 
                   {/* Row 2: Detail message */}
-                  <div className="text-xs font-mono text-[#33312C] leading-relaxed">
+                  <div className="text-xs font-mono text-[#33312C] leading-relaxed space-y-1">
                     {firstChange ? (
-                      <div>
-                        <span className="font-bold text-[#0D0D0C] font-mono">
-                          [{firstChange.severity.toUpperCase()}] {firstChange.tool}
-                        </span>
-                        : {firstChange.detail}
-                        {extraChangesCount > 0 && (
-                          <span className="text-[#6B675C] ml-1.5 font-semibold">
-                            (+{extraChangesCount} more tool mutation{extraChangesCount > 1 ? 's' : ''})
+                      <>
+                        <div>
+                          <span className="font-bold text-[#0D0D0C] font-mono">
+                            [{firstChange.category === 'security' ? 'SECURITY' : 'SCHEMA'} · {firstChange.severity.toUpperCase()}] {firstChange.tool}
                           </span>
+                          : {firstChange.detail}
+                          {extraChangesCount > 0 && (
+                            <span className="text-[#6B675C] ml-1.5 font-semibold">
+                              (+{extraChangesCount} more finding{extraChangesCount > 1 ? 's' : ''})
+                            </span>
+                          )}
+                        </div>
+                        {(firstChange.path || (firstChange.evidence && firstChange.evidence.length > 0)) && (
+                          <div className="text-[11px] text-[#6B675C] truncate">
+                            {firstChange.path && <span className="mr-3">Path: <code className="text-[#0D0D0C]">{firstChange.path}</code></span>}
+                            {firstChange.evidence && firstChange.evidence.length > 0 && (
+                              <span>Evidence: <code className="text-[#D8341B]">{firstChange.evidence[0]}</code></span>
+                            )}
+                          </div>
                         )}
-                      </div>
+                      </>
                     ) : (
-                      'Detected schema drift across MCP tool declarations'
+                      change.category === 'security'
+                        ? 'MCP tool security warning detected'
+                        : 'Detected schema drift across MCP tool declarations'
                     )}
                   </div>
 

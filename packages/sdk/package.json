@@ -1,0 +1,41 @@
+{
+  "name": "@unbrekt/sdk",
+  "version": "2.1.0",
+  "description": "Lightweight runtime agent guardrail middleware blocking MCP rug-pulls, tool-poisoning injections, and breaking schema drift before tools execute.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "mcp",
+    "ai-agents",
+    "runtime-security",
+    "tool-poisoning",
+    "guardrail",
+    "schema-drift"
+  ],
+  "author": "Unbrekt",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@unbrekt/core": "^2.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.5.0"
+  }
+}

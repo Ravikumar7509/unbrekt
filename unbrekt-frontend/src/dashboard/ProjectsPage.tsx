@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { useApi, triggerSync } from './hooks/useApi';
 import { ProjectCard, type ProjectData } from './components/ProjectCard';
@@ -24,15 +24,17 @@ import {
   Globe,
   CreditCard,
   Bot,
-  Zap
+  Zap,
+  Users,
+  CheckCircle2
 } from 'lucide-react';
 
 const PLAN_LIMITS: Record<string, { maxProjects: number; maxDeps: number; interval: string }> = {
-  free: { maxProjects: 1, maxDeps: 3, interval: 'Every 60m' },
+  free: { maxProjects: 1, maxDeps: 3, interval: 'Every 24h' },
   developer: { maxProjects: 5, maxDeps: 20, interval: 'Every 60m' },
   team: { maxProjects: 20, maxDeps: 100, interval: 'Every 15m' },
   pro: { maxProjects: 100, maxDeps: 500, interval: 'Every 5m' },
-  enterprise: { maxProjects: 9999, maxDeps: 9999, interval: 'Real-time' }
+  enterprise: { maxProjects: 10000, maxDeps: 10000, interval: 'Every 5m' }
 };
 
 interface StarterTemplate {
@@ -48,10 +50,97 @@ interface StarterTemplate {
   };
 }
 
+interface PendingInviteSummary {
+  _id: string;
+  projectId: { _id: string; name: string } | string;
+  invitedByEmail: string;
+  role: 'admin' | 'editor' | 'viewer';
+  expiresAt: string;
+}
+
 export default function ProjectsPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: projects, error, loading, reload } = useApi<ProjectData[]>('/projects');
+  const { data: pendingInvites, reload: reloadInvites } =
+    useApi<PendingInviteSummary[]>('/projects/invites/pending');
+
+  const [inviteBanner, setInviteBanner] = useState<{
+    type: 'success' | 'error';
+    message: string;
+    projectId?: string;
+  } | null>(null);
+  const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(null);
+  const processedInviteRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const token = searchParams.get('invite');
+    if (!token || processedInviteRef.current === token) return;
+    processedInviteRef.current = token;
+    let active = true;
+    Promise.resolve().then(async () => {
+      try {
+        const res = await api<{
+          success: boolean;
+          projectId: string;
+          projectName: string;
+          role: string;
+        }>('/projects/invites/accept', {
+          method: 'POST',
+          body: { token }
+        });
+        if (!active) return;
+        setInviteBanner({
+          type: 'success',
+          message: `Joined team workspace "${res.projectName}" as ${res.role.toUpperCase()}.`,
+          projectId: res.projectId
+        });
+        setSearchParams({}, { replace: true });
+        triggerSync();
+        await Promise.all([reload(), reloadInvites()]);
+      } catch (err: any) {
+        if (!active) return;
+        setInviteBanner({
+          type: 'error',
+          message: err?.message || 'Unable to accept team invitation.'
+        });
+        setSearchParams({}, { replace: true });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [searchParams, setSearchParams, reload, reloadInvites]);
+
+  const handleAcceptPendingInvite = async (inviteId: string) => {
+    try {
+      setAcceptingInviteId(inviteId);
+      const res = await api<{
+        success: boolean;
+        projectId: string;
+        projectName: string;
+        role: string;
+      }>('/projects/invites/accept', {
+        method: 'POST',
+        body: { inviteId }
+      });
+      setInviteBanner({
+        type: 'success',
+        message: `Joined team workspace "${res.projectName}" as ${res.role.toUpperCase()}.`,
+        projectId: res.projectId
+      });
+      triggerSync();
+      await Promise.all([reload(), reloadInvites()]);
+    } catch (err: any) {
+      setInviteBanner({
+        type: 'error',
+        message: err?.message || 'Unable to accept team invitation.'
+      });
+    } finally {
+      setAcceptingInviteId(null);
+    }
+  };
 
   const [modalOpen, setModalOpen] = useState(false);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
@@ -62,7 +151,21 @@ export default function ProjectsPage() {
   const [formError, setFormError] = useState('');
 
   const userPlan = (user?.plan || 'free').toLowerCase();
-  const limits = PLAN_LIMITS[userPlan] || PLAN_LIMITS.free;
+  const { data: livePlan } = useApi<{
+    plan: string;
+    limits: { maxProjects: number; maxDependencies: number; scanIntervalMinutes: number };
+  }>('/plan');
+  const fallbackLimits = PLAN_LIMITS[userPlan] || PLAN_LIMITS.free;
+  const liveIntervalMin = livePlan?.limits?.scanIntervalMinutes;
+  const limits = {
+    maxProjects: livePlan?.limits?.maxProjects ?? fallbackLimits.maxProjects,
+    maxDeps: livePlan?.limits?.maxDependencies ?? fallbackLimits.maxDeps,
+    interval: !liveIntervalMin
+      ? fallbackLimits.interval
+      : liveIntervalMin >= 60 && liveIntervalMin % 60 === 0
+        ? `Every ${liveIntervalMin / 60}h`
+        : `Every ${liveIntervalMin}m`
+  };
 
   const projectCount = projects?.length || 0;
   const projectCapacityPct = Math.min(100, Math.round((projectCount / limits.maxProjects) * 100));
@@ -71,7 +174,7 @@ export default function ProjectsPage() {
   const starterTemplates: StarterTemplate[] = [
     {
       name: 'Stripe Billing Sentinel',
-      desc: 'Detect breaking changes in Stripe payment APIs, subscription webhooks, and checkout tools.',
+      desc: 'Detect breaking changes in Stripe OpenAPI REST schemas, payment parameters, and checkout endpoints.',
       icon: CreditCard,
       tag: 'FinTech / SaaS API',
       agents: [
@@ -88,7 +191,7 @@ export default function ProjectsPage() {
     },
     {
       name: 'GitHub Agent MCP',
-      desc: 'Monitor schema drift across GitHub issue, PR creation, commit history, and review tools.',
+      desc: 'Monitor schema drift and tool-poisoning risks across GitHub issue, PR creation, commit history, and review tools.',
       icon: Cpu,
       tag: 'Developer MCP',
       agents: [
@@ -115,8 +218,58 @@ export default function ProjectsPage() {
         }
       ],
       server: {
-        name: 'OpenAI Strict Tools Endpoint',
-        url: 'https://api.openai.com/v1/schemas/functions',
+        name: 'OpenAI Strict Tools Contract',
+        url: JSON.stringify([
+          {
+            type: 'function',
+            function: {
+              name: 'lookup_user',
+              description: 'Look up a verified customer profile by email or customer ID.',
+              strict: true,
+              parameters: {
+                type: 'object',
+                properties: {
+                  customer_id: { type: 'string', description: 'Unique customer identifier' }
+                },
+                required: ['customer_id'],
+                additionalProperties: false
+              }
+            }
+          },
+          {
+            type: 'function',
+            function: {
+              name: 'fetch_order_status',
+              description: 'Retrieve read-only shipping and invoice state for an order.',
+              strict: true,
+              parameters: {
+                type: 'object',
+                properties: {
+                  order_id: { type: 'string' }
+                },
+                required: ['order_id'],
+                additionalProperties: false
+              }
+            }
+          },
+          {
+            type: 'function',
+            function: {
+              name: 'submit_ticket',
+              description: 'Create a customer support escalation ticket.',
+              strict: true,
+              parameters: {
+                type: 'object',
+                properties: {
+                  customer_id: { type: 'string' },
+                  summary: { type: 'string' }
+                },
+                required: ['customer_id', 'summary'],
+                additionalProperties: false
+              }
+            }
+          }
+        ]),
         type: 'openai'
       }
     },
@@ -139,7 +292,7 @@ export default function ProjectsPage() {
     },
     {
       name: 'Brave Search & Tools MCP',
-      desc: 'Real-time web browsing, search tool schemas, and rate limit contracts for research bots.',
+      desc: 'Web browsing, search tool schemas, and rate-limit contracts for research bots.',
       icon: Globe,
       tag: 'Web Tool MCP',
       agents: [
@@ -249,7 +402,7 @@ export default function ProjectsPage() {
             Workspace Projects
           </h1>
           <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono max-w-xl leading-relaxed">
-            Surveilling MCP tool endpoints, OpenAPI specs, and AI agent dependencies in real-time.
+            Automated monitoring of MCP Streamable HTTP / SSE servers, local CLI <code className="text-[#0D0D0C]">stdio</code> snapshots, OpenAPI contracts, and OpenAI tools against schema drift and tool poisoning.
           </p>
         </div>
 
@@ -273,6 +426,82 @@ export default function ProjectsPage() {
           </Button>
         </div>
       </div>
+
+      {/* Pending Workspace Invitations */}
+      {inviteBanner && (
+        <div
+          className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs font-mono ${
+            inviteBanner.type === 'success'
+              ? 'bg-[#E3EFE7] border-[#1F5A3A]/30 text-[#1F5A3A]'
+              : 'bg-[#FDE7E2] border-[#D8341B]/30 text-[#D8341B]'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {inviteBanner.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span className="font-semibold">{inviteBanner.message}</span>
+            {inviteBanner.projectId && (
+              <button
+                type="button"
+                onClick={() => navigate(`/app/projects/${inviteBanner.projectId}`)}
+                className="underline font-bold ml-1 cursor-pointer"
+              >
+                Open Workspace →
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setInviteBanner(null)}
+            className="p-0.5 hover:opacity-75 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {pendingInvites && pendingInvites.length > 0 && (
+        <div className="rounded-2xl border border-[#1F5A3A]/30 bg-white p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#1F5A3A]">
+            <Users className="w-4 h-4" />
+            <span>Pending Team Workspace Invitations ({pendingInvites.length})</span>
+          </div>
+          <div className="divide-y divide-[#DCD8CB]">
+            {pendingInvites.map((inv) => {
+              const projName =
+                typeof inv.projectId === 'object' && inv.projectId?.name
+                  ? inv.projectId.name
+                  : 'Shared Workspace';
+              return (
+                <div
+                  key={inv._id}
+                  className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 font-mono text-xs"
+                >
+                  <div>
+                    <span className="font-bold text-[#0D0D0C]">{projName}</span>{' '}
+                    <span className="text-[#6B675C]">
+                      · Invited by {inv.invitedByEmail} as{' '}
+                      <strong className="uppercase text-[#0D0D0C]">{inv.role}</strong>
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    loading={acceptingInviteId === inv._id}
+                    onClick={() => handleAcceptPendingInvite(inv._id)}
+                    className="text-xs py-1.5 px-4 font-mono uppercase tracking-wider self-start sm:self-auto"
+                  >
+                    Accept Invite
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 2. Quota Capacity Bar */}
       <div className="bg-white border border-[#DCD8CB] rounded-xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -541,8 +770,15 @@ export default function ProjectsPage() {
                     ))}
                   </div>
                   {selectedTemplate.server && (
-                    <div className="pt-1 text-[#6B675C]">
-                      Endpoint: <strong className="text-[#0D0D0C]">{selectedTemplate.server.name}</strong>
+                    <div className="pt-1 text-[#6B675C] space-y-0.5">
+                      <div>
+                        Contract: <strong className="text-[#0D0D0C]">{selectedTemplate.server.name}</strong>
+                      </div>
+                      <p className="text-[10px] text-[#6B675C]">
+                        {selectedTemplate.server.type === 'openai'
+                          ? 'Includes valid inline OpenAI strict tool JSON ready for immediate scanning.'
+                          : 'Template blueprint URL — update in Dependencies tab to point at your live MCP/OpenAPI server if needed.'}
+                      </p>
                     </div>
                   )}
                 </div>

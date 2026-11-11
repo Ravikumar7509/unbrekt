@@ -2,7 +2,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
-import { openCookieSettingsModal } from '../../shared/ui/CookieConsentBanner';
+import { openCookieSettingsModal } from '../../shared/ui/cookieConsentEvents';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -125,12 +125,6 @@ export default function Footer() {
 
         <div className="pt-8 border-t border-[#DCD8CB] flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-xs text-[#6B675C]">
           <div>© {CURRENT_YEAR} {siteConfig.company}. All rights reserved.</div>
-          <div className="flex items-center gap-6">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#1F5A3A]" />
-              <span>Status: {siteConfig.links.status}</span>
-            </span>
-          </div>
         </div>
       </div>
     </footer>

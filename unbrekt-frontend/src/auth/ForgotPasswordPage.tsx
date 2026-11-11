@@ -6,12 +6,22 @@ import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
 import { api } from '../shared/lib/api';
 import { AlertCircle, ArrowLeft, Mail } from 'lucide-react';
 import { BrandLogo } from '../shared/ui/BrandLogo';
+import { TurnstileWidget } from '../shared/ui/TurnstileWidget';
+import { usePublicConfig } from '../shared/hooks/usePublicConfig';
+import { siteConfig } from '../config/site';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+
+  const { publicConfig } = usePublicConfig();
+  const turnstileRequired =
+    publicConfig.turnstileEnabled &&
+    Boolean(publicConfig.turnstileSiteKey || siteConfig.auth.turnstileSiteKey);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,16 +32,28 @@ export default function ForgotPasswordPage() {
       return;
     }
 
+    if (turnstileRequired && !turnstileToken) {
+      setError('Please complete the Cloudflare security check before requesting a reset link.');
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
       await api('/auth/forgot-password', {
         method: 'POST',
-        body: { email: email.trim().toLowerCase() }
+        body: {
+          email: email.trim().toLowerCase(),
+          ...(turnstileToken ? { turnstileToken } : {})
+        }
       });
       setSubmitted(true);
     } catch (err: any) {
       setError(err.message || 'Failed to send password reset link.');
+      if (turnstileRequired) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((k) => k + 1);
+      }
     } finally {
       setLoading(false);
     }
@@ -50,7 +72,7 @@ export default function ForgotPasswordPage() {
             <BrandLogo size="lg" />
           </Link>
           <p className="text-sm font-mono text-[#6B675C]">
-            AI Agent Dependency & Change Intelligence
+            {publicConfig.appTagline || 'AI Agent Dependency & Change Intelligence'}
           </p>
         </div>
 
@@ -75,6 +97,11 @@ export default function ForgotPasswordPage() {
                   placeholder="you@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                />
+
+                <TurnstileWidget
+                  onTokenChange={setTurnstileToken}
+                  resetKey={turnstileResetKey}
                 />
 
                 {/* Error Alert placed at bottom */}

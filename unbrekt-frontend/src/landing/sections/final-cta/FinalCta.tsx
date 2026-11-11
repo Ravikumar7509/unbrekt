@@ -19,7 +19,7 @@ export default function FinalCta() {
               Find out what changed before your users do.
             </h2>
             <p className="text-base sm:text-lg text-[#0D0D0C]/80 mt-3 font-medium">
-              Join engineering teams keeping production AI agents resilient against upstream schema drift.
+              Keep your production AI agents resilient against upstream MCP and API schema drift.
             </p>
           </div>
 

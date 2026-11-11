@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../auth/AuthContext';
+import { triggerSync } from '../hooks/useApi';
 import { useCurrencyDetection } from '../../landing/sections/pricing/useCurrencyDetection';
 import {
   plans as landingPlans,
@@ -15,21 +16,82 @@ import {
   type PlanItem
 } from '../../landing/sections/pricing/plans';
 import { api } from '../../shared/lib/api';
-import { 
-  X, 
-  Sparkles, 
-  ShieldCheck, 
-  CreditCard, 
-  Zap, 
-  ArrowRight, 
+import { usePublicConfig } from '../../shared/hooks/usePublicConfig';
+import {
+  X,
+  Sparkles,
+  ShieldCheck,
+  CreditCard,
+  Zap,
+  ArrowRight,
   ArrowLeft,
   Check,
   FolderGit2,
   Layers,
-  RefreshCw
+  RefreshCw,
+  ExternalLink,
+  Mail
 } from 'lucide-react';
 import { Button } from '../../shared/ui/Button';
 import { siteConfig } from '../../config/site';
+
+interface BillingPlanConfig {
+  id: string;
+  name?: string;
+  maxProjects?: number;
+  maxDependencies?: number;
+  scanIntervalMinutes?: number;
+  limitsText?: string;
+  monthlyDiscountPercent?: number;
+  annualDiscountPercent?: number;
+  features?: string[];
+  pricing?: {
+    inr?: { monthly?: number; annual?: number };
+    usd?: { monthly?: number; annual?: number };
+  };
+}
+
+interface BillingConfigResponse {
+  paymentsEnabled: boolean;
+  provider: 'upi_qr' | 'razorpay' | 'stripe' | 'manual' | string;
+  upi?: { vpa: string; payeeName: string; configured?: boolean };
+  razorpayKeyId?: string | null;
+  stripePublishableKey?: string | null;
+  plans?: BillingPlanConfig[];
+}
+
+function formatScanCadence(minutes?: number): string {
+  if (!minutes || !Number.isFinite(minutes)) return 'Continuous Scans';
+  if (minutes >= 1440 && minutes % 1440 === 0) return 'Daily Scans';
+  if (minutes >= 60 && minutes % 60 === 0) {
+    const hrs = minutes / 60;
+    return hrs === 1 ? 'Hourly Scans' : `Every ${hrs}h Scans`;
+  }
+  return `${minutes}-Min Scans`;
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if ((window as unknown as { Razorpay?: unknown }).Razorpay) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(true), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 const PLAN_META: Record<string, { tagline: string; projects: string; deps: string; scan: string }> = {
   developer: {
@@ -51,10 +113,10 @@ const PLAN_META: Record<string, { tagline: string; projects: string; deps: strin
     scan: '5-Min Scans'
   },
   enterprise: {
-    tagline: 'Dedicated VPC, SLA & governance',
-    projects: 'Unlimited Projects',
-    deps: 'Unlimited Deps',
-    scan: 'Real-Time Scans'
+    tagline: 'Custom onboarding, SLA & governance',
+    projects: 'Custom Projects',
+    deps: 'Custom Dependencies',
+    scan: '5-Min Scans'
   }
 };
 
@@ -66,42 +128,42 @@ interface UpgradeModalProps {
 type Step = 'select_plan' | 'checkout' | 'success';
 
 export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
-  const { user, updatePlan } = useAuth();
+  const { user, applySession, refreshUser } = useAuth();
+  const { publicConfig } = usePublicConfig();
   const { currency } = useCurrencyDetection();
+  const supportEmail = publicConfig.supportEmail || siteConfig.supportEmail;
 
   const [step, setStep] = useState<Step>('select_plan');
   const [isAnnual, setIsAnnual] = useState(true);
+  const [billingMode, setBillingMode] = useState<'one_time' | 'recurring'>('one_time');
   const [selectedPlanId, setSelectedPlanId] = useState<string>('team');
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'upi'>('card');
   const [utrReference, setUtrReference] = useState('');
   const [verificationStatus, setVerificationStatus] = useState<'completed' | 'pending_approval'>('completed');
   const [isUpgrading, setIsUpgrading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [billingConfig, setBillingConfig] = useState<{
-    paymentsEnabled: boolean;
-    provider: string;
-    upi?: { vpa: string; payeeName: string };
-    razorpayKeyId?: string;
-    plans?: any[];
-  } | null>(null);
+  const [billingConfig, setBillingConfig] = useState<BillingConfigResponse | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (isOpen) {
-      api<{
-        paymentsEnabled: boolean;
-        provider: string;
-        upi?: { vpa: string; payeeName: string };
-        razorpayKeyId?: string;
-        plans?: any[];
-      }>('/billing/config')
-        .then((res) => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    api<BillingConfigResponse>('/billing/config')
+      .then((res) => {
+        if (!cancelled) {
           setBillingConfig(res);
-          if (res?.provider === 'upi_qr') {
-            setPaymentMethod('upi');
-          }
-        })
-        .catch(() => {});
-    }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   const currentPlan = (user?.plan || 'free').toLowerCase();
@@ -157,11 +219,18 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
     paidAdjustablePlans.map((p) => p.annualDiscountPercent)
   );
 
+  const activeProvider = billingConfig?.provider || 'upi_qr';
+  const paymentsEnabled = billingConfig?.paymentsEnabled ?? false;
+  const supportsRecurring = activeProvider === 'stripe' || activeProvider === 'razorpay';
+  const effectiveBillingMode: 'one_time' | 'recurring' = supportsRecurring ? billingMode : 'one_time';
+
+  const checkoutCurrency: 'INR' | 'USD' = currency === 'INR' ? 'INR' : 'USD';
   const activeSelectedPlan =
     mergedPlans.find((p) => p.name.toLowerCase() === selectedPlanId.toLowerCase()) ||
     selectablePlans[1]; // default to Team
 
-  const selectedPlanPricing = activeSelectedPlan.pricing[currency] || activeSelectedPlan.pricing.USD;
+  const selectedPlanPricing =
+    activeSelectedPlan.pricing[checkoutCurrency] || activeSelectedPlan.pricing.USD;
   const selectedBasePerMonth = isAnnual
     ? selectedPlanPricing.annual
     : selectedPlanPricing.monthly;
@@ -196,6 +265,18 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
       : 0;
   const selectedSavingsTotal = Math.max(0, selectedBaseTotal - selectedFinalTotal);
 
+  const previewUpiUrl =
+    activeProvider === 'upi_qr' &&
+    checkoutCurrency === 'INR' &&
+    billingConfig?.upi?.vpa &&
+    selectedFinalTotal > 0
+      ? `upi://pay?pa=${encodeURIComponent(billingConfig.upi.vpa)}&pn=${encodeURIComponent(
+          billingConfig.upi.payeeName || siteConfig.company
+        )}&am=${selectedFinalTotal}&tn=${encodeURIComponent(
+          `${siteConfig.name} ${activeSelectedPlan.name} Tier`
+        )}&cu=INR`
+      : '';
+
   const handleSelectPlan = (planName: string) => {
     if (!isAscendingUpgrade(currentPlan, planName)) {
       return;
@@ -211,39 +292,184 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
       return;
     }
 
+    if (!paymentsEnabled) {
+      setErrorMsg(
+        `Online checkout is currently invitation-only. Contact ${supportEmail} for tier activation.`
+      );
+      return;
+    }
+
+    if (activeProvider === 'upi_qr' || activeProvider === 'manual') {
+      const refId = utrReference.trim();
+      if (!refId || refId.length < 4) {
+        setErrorMsg(
+          activeProvider === 'upi_qr'
+            ? 'Please enter your 12-digit UPI UTR or payment reference number to verify.'
+            : 'Please enter your transaction / invoice reference number to verify.'
+        );
+        return;
+      }
+    }
+
+    let handoffToExternalModal = false;
+
     try {
       setIsUpgrading(true);
       setErrorMsg('');
 
-      const orderRes = await api<{ enabled: boolean; orderId?: string; message?: string }>(
-        '/billing/create-order',
-        {
-          method: 'POST',
-          body: {
-            plan: selectedPlanId.toLowerCase(),
-            billingCycle: isAnnual ? 'annual' : 'monthly',
-            currency: currency === 'INR' ? 'INR' : 'USD'
-          }
+      const orderRes = await api<{
+        enabled: boolean;
+        orderId?: string;
+        razorpayOrderId?: string | null;
+        razorpaySubscriptionId?: string | null;
+        razorpayKeyId?: string | null;
+        stripeCheckoutUrl?: string | null;
+        billingMode?: 'one_time' | 'recurring';
+        amount?: number;
+        currency?: string;
+        provider?: string;
+        message?: string;
+      }>('/billing/create-order', {
+        method: 'POST',
+        body: {
+          plan: selectedPlanId.toLowerCase(),
+          billingCycle: isAnnual ? 'annual' : 'monthly',
+          currency: checkoutCurrency,
+          billingMode: effectiveBillingMode
         }
-      );
+      });
 
       if (!orderRes?.enabled || !orderRes.orderId) {
         setErrorMsg(
           orderRes?.message ||
-            `Online checkout is currently managed by the administrator. Contact ${siteConfig.supportEmail} for tier activation.`
+            `Online checkout is currently managed by the administrator. Contact ${supportEmail} for tier activation.`
         );
         return;
       }
 
-      const refId = utrReference.trim();
-      if (!refId || refId.length < 4) {
-        setErrorMsg('Please enter your 12-digit UPI UTR or payment reference number to verify.');
+      const providerForOrder = orderRes.provider || activeProvider;
+
+      // Provider 1: Razorpay Checkout Modal (Supports both One-Time Order & Recurring Subscription)
+      if (providerForOrder === 'razorpay') {
+        const keyId = orderRes.razorpayKeyId || billingConfig?.razorpayKeyId;
+        if (!keyId || (!orderRes.razorpayOrderId && !orderRes.razorpaySubscriptionId)) {
+          setErrorMsg(`Razorpay checkout is not configured on the server. Contact ${supportEmail}.`);
+          return;
+        }
+
+        const loaded = await loadRazorpayScript();
+        const RazorpayCtor = (window as unknown as { Razorpay?: any }).Razorpay;
+        if (!loaded || !RazorpayCtor) {
+          setErrorMsg('Unable to load Razorpay Checkout script. Please check your connection or try again.');
+          return;
+        }
+
+        handoffToExternalModal = true;
+        const rzpOptions: Record<string, any> = {
+          key: keyId,
+          name: siteConfig.name,
+          description: `${activeSelectedPlan.name} Tier (${isAnnual ? 'Annual' : 'Monthly'}${
+            orderRes.razorpaySubscriptionId ? ' · Auto-Renew' : ''
+          })`,
+          prefill: {
+            name: user?.name || '',
+            email: user?.email || ''
+          },
+          theme: { color: '#0D0D0C' },
+          modal: {
+            ondismiss: () => {
+              if (mountedRef.current) setIsUpgrading(false);
+            }
+          },
+          handler: async (response: {
+            razorpay_payment_id: string;
+            razorpay_signature?: string;
+          }) => {
+            try {
+              const verifyRes = await api<{
+                success: boolean;
+                status: 'completed' | 'pending_approval';
+                csrfToken?: string;
+                user?: any;
+              }>('/billing/verify', {
+                method: 'POST',
+                body: {
+                  orderId: orderRes.orderId,
+                  paymentId: response.razorpay_payment_id,
+                  signature: response.razorpay_signature,
+                  notes: `Razorpay checkout for ${selectedPlanId} (${
+                    orderRes.razorpaySubscriptionId ? 'recurring' : 'one_time'
+                  })`
+                }
+              });
+
+              if (!mountedRef.current) return;
+              setVerificationStatus(verifyRes.status || 'completed');
+              if (verifyRes.csrfToken || verifyRes.user) {
+                applySession({ user: verifyRes.user, csrfToken: verifyRes.csrfToken });
+              } else {
+                await refreshUser().catch(() => {});
+              }
+              triggerSync();
+              setStep('success');
+            } catch (verifyErr: any) {
+              if (mountedRef.current) {
+                setErrorMsg(verifyErr?.message || 'Razorpay payment verification failed.');
+              }
+            } finally {
+              if (mountedRef.current) setIsUpgrading(false);
+            }
+          }
+        };
+
+        if (orderRes.razorpaySubscriptionId) {
+          rzpOptions.subscription_id = orderRes.razorpaySubscriptionId;
+        } else {
+          rzpOptions.order_id = orderRes.razorpayOrderId;
+          rzpOptions.amount = Math.round((orderRes.amount ?? selectedFinalTotal) * 100);
+          rzpOptions.currency = orderRes.currency || checkoutCurrency;
+        }
+
+        const rzp = new RazorpayCtor(rzpOptions);
+
+        rzp.on?.('payment.failed', (resp: any) => {
+          if (mountedRef.current) {
+            setErrorMsg(resp?.error?.description || 'Razorpay payment did not complete.');
+            setIsUpgrading(false);
+          }
+        });
+
+        rzp.open();
         return;
       }
 
+      // Provider 2: Stripe Hosted Checkout Redirect
+      if (providerForOrder === 'stripe') {
+        const stripeUrl = orderRes.stripeCheckoutUrl;
+        let isValidStripeHttpsUrl = false;
+        if (stripeUrl) {
+          try {
+            const parsed = new URL(stripeUrl);
+            isValidStripeHttpsUrl = parsed.protocol === 'https:';
+          } catch {
+            isValidStripeHttpsUrl = false;
+          }
+        }
+        if (!isValidStripeHttpsUrl || !stripeUrl) {
+          setErrorMsg('Stripe Checkout URL could not be verified. Please contact support.');
+          return;
+        }
+        window.location.assign(stripeUrl);
+        return;
+      }
+
+      // Provider 3: UPI QR / Manual Reference Submission
+      const refId = utrReference.trim();
       const verifyRes = await api<{
         success: boolean;
         status: 'completed' | 'pending_approval';
+        csrfToken?: string;
+        user?: any;
         message?: string;
       }>('/billing/verify', {
         method: 'POST',
@@ -256,13 +482,20 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
       setVerificationStatus(verifyRes.status || 'pending_approval');
       if (verifyRes.status === 'completed') {
-        await updatePlan(selectedPlanId.toLowerCase()).catch(() => {});
+        if (verifyRes.csrfToken || verifyRes.user) {
+          applySession({ user: verifyRes.user, csrfToken: verifyRes.csrfToken });
+        } else {
+          await refreshUser().catch(() => {});
+        }
+        triggerSync();
       }
       setStep('success');
     } catch (err: any) {
-      setErrorMsg(err.message || `Upgrade failed. Please contact ${siteConfig.supportEmail}.`);
+      setErrorMsg(err.message || `Upgrade failed. Please contact ${supportEmail}.`);
     } finally {
-      setIsUpgrading(false);
+      if (!handoffToExternalModal && mountedRef.current) {
+        setIsUpgrading(false);
+      }
     }
   };
 
@@ -272,6 +505,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
     setTimeout(() => {
       setStep('select_plan');
       setErrorMsg('');
+      setUtrReference('');
     }, 300);
   };
 
@@ -335,12 +569,12 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                   </h4>
                   <p className="text-xs text-[#6B675C] font-mono">
                     {annualBadge && monthlyBadge
-                      ? `Switch or cancel anytime. Save ${annualBadge.replace('-', '')} on Annual & ${monthlyBadge.replace('-', '')} on Monthly plans.`
+                      ? `Flexible billing cycles. Save ${annualBadge.replace('-', '')} on Annual & ${monthlyBadge.replace('-', '')} on Monthly plans.`
                       : annualBadge
-                      ? `Switch or cancel anytime. Annual commitment saves ${annualBadge.replace('-', '')} across eligible tiers.`
+                      ? `Flexible billing cycles. Annual commitment saves ${annualBadge.replace('-', '')} across eligible tiers.`
                       : monthlyBadge
-                      ? `Switch or cancel anytime. Monthly promotional discount (${monthlyBadge.replace('-', '')}) active.`
-                      : 'Switch or cancel anytime. Flexible monthly and annual billing across all tiers.'}
+                      ? `Flexible billing cycles. Monthly promotional discount (${monthlyBadge.replace('-', '')}) active.`
+                      : 'Flexible monthly and annual billing across all tiers.'}
                   </p>
                 </div>
 
@@ -404,11 +638,31 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                     typeof price === 'number' &&
                     price < basePrice;
 
-                  const meta = PLAN_META[planId] || {
+                  const liveDp = billingConfig?.plans?.find(
+                    (item) =>
+                      item.id?.toLowerCase() === planId ||
+                      item.name?.toLowerCase() === planId
+                  );
+                  const fallbackMeta = PLAN_META[planId] || {
                     tagline: 'Custom configuration for enterprises',
                     projects: 'Custom Projects',
                     deps: 'Custom Dependencies',
                     scan: 'Continuous Scans'
+                  };
+                  const meta = {
+                    tagline: fallbackMeta.tagline,
+                    projects:
+                      planId !== 'enterprise' && typeof liveDp?.maxProjects === 'number'
+                        ? `${liveDp.maxProjects} Projects`
+                        : fallbackMeta.projects,
+                    deps:
+                      planId !== 'enterprise' && typeof liveDp?.maxDependencies === 'number'
+                        ? `${liveDp.maxDependencies} Dependencies`
+                        : fallbackMeta.deps,
+                    scan:
+                      typeof liveDp?.scanIntervalMinutes === 'number'
+                        ? formatScanCadence(liveDp.scanIntervalMinutes)
+                        : fallbackMeta.scan
                   };
 
                   const formattedOriginalPrice = formatPlanCurrency(basePrice, currency);
@@ -589,7 +843,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                           </button>
                         ) : (
                           <a
-                            href={`mailto:${siteConfig.supportEmail}?subject=Enterprise%20Tier%20Inquiry`}
+                            href={`mailto:${supportEmail}?subject=Enterprise%20Tier%20Inquiry`}
                             className="w-full py-2.5 px-4 text-xs font-mono uppercase tracking-wider font-bold rounded-xl border border-[#0D0D0C] bg-white hover:bg-[#0D0D0C] hover:text-[#F3F1EA] text-[#0D0D0C] flex items-center justify-center gap-2 transition-all text-center cursor-pointer shadow-xs hover:scale-[1.01] active:scale-[0.99]"
                           >
                             <span>Contact Sales</span>
@@ -610,6 +864,12 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
               {errorMsg && (
                 <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg font-mono">
                   {errorMsg}
+                </div>
+              )}
+
+              {currency !== checkoutCurrency && (
+                <div className="p-3 bg-[#FFF8E1] border border-[#A66E00]/30 text-[#7A5200] text-xs rounded-lg font-mono">
+                  Note: Displayed {currency} reference pricing settles in {checkoutCurrency} at checkout.
                 </div>
               )}
 
@@ -639,12 +899,12 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                     <div className="text-right font-mono">
                       {selectedHasDiscount && typeof selectedBasePerMonth === 'number' && (
                         <div className="text-xs line-through text-[#8E8B80]">
-                          {formatPlanCurrency(selectedBasePerMonth, currency)}/mo
+                          {formatPlanCurrency(selectedBasePerMonth, checkoutCurrency)}/mo
                         </div>
                       )}
                       <div className="font-extrabold text-lg text-[#0D0D0C]">
                         {typeof selectedEffectivePerMonth === 'number'
-                          ? `${formatPlanCurrency(selectedEffectivePerMonth, currency)}/mo`
+                          ? `${formatPlanCurrency(selectedEffectivePerMonth, checkoutCurrency)}/mo`
                           : selectedEffectivePerMonth}
                       </div>
                     </div>
@@ -657,13 +917,13 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                         <div className="flex justify-between text-[#6B675C]">
                           <span>Base Price ({isAnnual ? '12 months' : '1 month'}):</span>
                           <span className="text-[#0D0D0C]">
-                            {formatPlanCurrency(selectedBaseTotal, currency)}
+                            {formatPlanCurrency(selectedBaseTotal, checkoutCurrency)}
                           </span>
                         </div>
                         <div className="flex justify-between text-[#1F5A3A]">
                           <span>Applied Discount (-{selectedDiscountPercent}%):</span>
                           <span className="font-bold">
-                            -{formatPlanCurrency(selectedSavingsTotal, currency)}
+                            -{formatPlanCurrency(selectedSavingsTotal, checkoutCurrency)}
                           </span>
                         </div>
                       </>
@@ -673,149 +933,196 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                       <span className="font-bold text-[#0D0D0C]">{activeSelectedPlan.limits}</span>
                     </div>
                     <div className="flex justify-between text-[#6B675C]">
-                      <span>Instant Activation:</span>
-                      <span className="font-bold text-[#1F5A3A]">Immediate</span>
+                      <span>Activation:</span>
+                      <span className="font-bold text-[#1F5A3A]">
+                        {!paymentsEnabled
+                          ? 'Administrator / Invitation-only'
+                          : activeProvider === 'razorpay' || activeProvider === 'stripe'
+                          ? 'Instant upon gateway verification'
+                          : 'Upon payment reference review'}
+                      </span>
                     </div>
                     <div className="flex justify-between text-[#6B675C]">
-                      <span>Auto-Renewal:</span>
-                      <span className="text-[#0D0D0C]">Cancel anytime in settings</span>
+                      <span>Renewal Model:</span>
+                      <span className="font-bold text-[#0D0D0C]">
+                        {effectiveBillingMode === 'recurring'
+                          ? `Auto-Renewing (${isAnnual ? 'Annual' : 'Monthly'})`
+                          : 'One-Time Period Pass (No auto-renew)'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[#6B675C]">
+                      <span>Billing Management:</span>
+                      <span className="text-[#0D0D0C]">
+                        {effectiveBillingMode === 'recurring'
+                          ? 'Self-serve cancel in Settings anytime'
+                          : `Support & receipts: ${supportEmail}`}
+                      </span>
                     </div>
                   </div>
 
+                  {supportsRecurring && (
+                    <div className="pt-3 border-t border-[#DCD8CB] space-y-2">
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#6B675C] block">
+                        Choose Renewal Mode ({activeProvider === 'stripe' ? 'Stripe' : 'Razorpay'})
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setBillingMode('one_time')}
+                          className={`p-2.5 rounded-lg border text-left font-mono text-[11px] transition-all cursor-pointer ${
+                            effectiveBillingMode === 'one_time'
+                              ? 'bg-[#0D0D0C] text-[#F3F1EA] border-[#0D0D0C]'
+                              : 'bg-white text-[#6B675C] border-[#DCD8CB] hover:border-[#0D0D0C]'
+                          }`}
+                        >
+                          <div className="font-bold">One-Time Pass</div>
+                          <div className={`text-[10px] mt-0.5 ${effectiveBillingMode === 'one_time' ? 'text-[#C9C6BA]' : 'text-[#8E8B80]'}`}>
+                            Single {isAnnual ? 'year' : 'month'}, no auto-debit
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBillingMode('recurring')}
+                          className={`p-2.5 rounded-lg border text-left font-mono text-[11px] transition-all cursor-pointer ${
+                            effectiveBillingMode === 'recurring'
+                              ? 'bg-[#0D0D0C] text-[#C8F031] border-[#0D0D0C]'
+                              : 'bg-white text-[#6B675C] border-[#DCD8CB] hover:border-[#0D0D0C]'
+                          }`}
+                        >
+                          <div className="font-bold">Auto-Renew</div>
+                          <div className={`text-[10px] mt-0.5 ${effectiveBillingMode === 'recurring' ? 'text-[#DCD8CB]' : 'text-[#8E8B80]'}`}>
+                            Cancel anytime in Settings
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="pt-3 border-t border-[#DCD8CB] flex items-center justify-between font-mono">
-                    <span className="text-sm font-bold text-[#0D0D0C]">Total Due Today</span>
+                    <span className="text-sm font-bold text-[#0D0D0C]">
+                      Total Due Today ({checkoutCurrency})
+                    </span>
                     <span className="text-xl font-extrabold text-[#0D0D0C]">
-                      {formatPlanCurrency(selectedFinalTotal, currency)}
+                      {formatPlanCurrency(selectedFinalTotal, checkoutCurrency)}
                     </span>
                   </div>
                 </div>
 
-                {/* Right: Payment Simulation */}
+                {/* Right: Live Payment Gateway UX */}
                 <div className="space-y-4">
                   <h4 className="text-xs font-bold font-mono uppercase tracking-wider text-[#6B675C]">
                     Payment Details
                   </h4>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('card')}
-                      className={`flex-1 py-2 px-3 rounded-lg border text-xs font-mono font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                        paymentMethod === 'card'
-                          ? 'border-[#0D0D0C] bg-[#0D0D0C] text-[#F3F1EA]'
-                          : 'border-[#DCD8CB] bg-white text-[#6B675C] hover:border-[#0D0D0C]'
-                      }`}
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>Credit / Debit Card</span>
-                    </button>
-
-                    {currency === 'INR' && (
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod('upi')}
-                        className={`flex-1 py-2 px-3 rounded-lg border text-xs font-mono font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                          paymentMethod === 'upi'
-                            ? 'border-[#0D0D0C] bg-[#0D0D0C] text-[#F3F1EA]'
-                            : 'border-[#DCD8CB] bg-white text-[#6B675C] hover:border-[#0D0D0C]'
-                        }`}
+                  {!paymentsEnabled ? (
+                    <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] space-y-3 font-mono text-xs">
+                      <p className="font-bold text-[#0D0D0C]">
+                        Invitation-Only / Assisted Billing Active
+                      </p>
+                      <p className="text-[#6B675C] leading-relaxed">
+                        Self-serve online checkout is currently disabled by the workspace administrator. Contact our billing team to activate your {activeSelectedPlan.name} tier immediately.
+                      </p>
+                      <a
+                        href={`mailto:${supportEmail}?subject=${encodeURIComponent(
+                          `${siteConfig.name} ${activeSelectedPlan.name} Tier Upgrade (${user?.email || ''})`
+                        )}`}
+                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] font-bold hover:bg-[#262522] transition-colors"
                       >
-                        <Zap className="w-3.5 h-3.5 text-[#C8F031]" />
-                        <span>UPI / QR</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {paymentMethod === 'card' ? (
-                    <div className="space-y-3 p-4 rounded-xl border border-[#DCD8CB] bg-white">
-                      <div>
-                        <label className="text-[11px] font-mono text-[#6B675C] block mb-1">
-                          Card Number (Test Simulation)
-                        </label>
-                        <input
-                          type="text"
-                          readOnly
-                          value="•••• •••• •••• 4242 (Stripe Test)"
-                          className="w-full text-xs font-mono bg-[#F3F1EA] px-3 py-2 rounded-lg border border-[#DCD8CB] text-[#0D0D0C] cursor-not-allowed"
-                        />
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Email {supportEmail}</span>
+                      </a>
+                    </div>
+                  ) : activeProvider === 'razorpay' ? (
+                    <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] space-y-3 font-mono">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#0D0D0C]">
+                        <CreditCard className="w-4 h-4 text-[#1F5A3A]" />
+                        <span>Razorpay Encrypted Checkout</span>
                       </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-[11px] font-mono text-[#6B675C] block mb-1">
-                            Expires
-                          </label>
-                          <input
-                            type="text"
-                            readOnly
-                            value="12 / 28"
-                            className="w-full text-xs font-mono bg-[#F3F1EA] px-3 py-2 rounded-lg border border-[#DCD8CB] text-[#0D0D0C] cursor-not-allowed"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-mono text-[#6B675C] block mb-1">
-                            CVC
-                          </label>
-                          <input
-                            type="text"
-                            readOnly
-                            value="•••"
-                            className="w-full text-xs font-mono bg-[#F3F1EA] px-3 py-2 rounded-lg border border-[#DCD8CB] text-[#0D0D0C] cursor-not-allowed"
-                          />
-                        </div>
+                      <p className="text-xs text-[#6B675C] leading-relaxed">
+                        {effectiveBillingMode === 'recurring'
+                          ? 'Authorize recurring Razorpay subscription billing with automatic renewal. You can disable auto-renew anytime from Workspace Settings.'
+                          : 'Pay securely once via UPI, Credit/Debit Cards, NetBanking, or Wallets. Your subscription tier activates automatically right after cryptographic verification.'}
+                      </p>
+                      <div className="flex items-center gap-2 text-[11px] text-[#1F5A3A] pt-1">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>HMAC-SHA256 server-verified signature &amp; webhook lifecycle</span>
                       </div>
-
-                      <div className="pt-1">
-                        <label className="text-[11px] font-mono text-[#0D0D0C] font-bold block mb-1">
-                          Transaction Reference / Receipt ID *
-                        </label>
-                        <input
-                          type="text"
-                          value={utrReference}
-                          onChange={(e) => setUtrReference(e.target.value)}
-                          placeholder="Enter 12-digit UTR or Transaction Ref ID"
-                          className="w-full text-xs font-mono bg-white px-3 py-2 rounded-lg border border-[#0D0D0C] text-[#0D0D0C] focus:outline-none"
-                        />
+                    </div>
+                  ) : activeProvider === 'stripe' ? (
+                    <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] space-y-3 font-mono">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#0D0D0C]">
+                        <CreditCard className="w-4 h-4 text-[#1F5A3A]" />
+                        <span>Stripe Hosted Checkout</span>
                       </div>
-
-                      <div className="flex items-center gap-2 text-[11px] text-[#1F5A3A] font-mono pt-1">
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Verified server-side payment audit</span>
+                      <p className="text-xs text-[#6B675C] leading-relaxed">
+                        {effectiveBillingMode === 'recurring'
+                          ? `You will be redirected to Stripe subscription checkout in ${checkoutCurrency}. Renewals sync via signed Stripe webhooks and can be canceled anytime in Settings.`
+                          : `You will be redirected to Stripe's encrypted one-time checkout page in ${checkoutCurrency}, then returned directly to Workspace Settings.`}
+                      </p>
+                      <div className="flex items-center gap-2 text-[11px] text-[#1F5A3A] pt-1">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>Verified Stripe Checkout &amp; webhook lifecycle</span>
                       </div>
                     </div>
                   ) : (
                     <div className="p-4 rounded-xl border border-[#DCD8CB] bg-[#F3F1EA] space-y-3 font-mono">
-                      <p className="text-xs text-[#0D0D0C] font-bold text-center">
-                        UPI Payment &amp; UTR Verification
-                      </p>
-                      <div className="bg-white p-3 rounded-lg border border-[#DCD8CB] space-y-1 text-left text-xs">
-                        <div className="flex justify-between">
-                          <span className="text-[#6B675C]">UPI ID / VPA:</span>
-                          <span className="font-bold text-[#0D0D0C] select-all">
-                            {billingConfig?.upi?.vpa || siteConfig.supportEmail}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-[#6B675C]">Payee:</span>
-                          <span className="font-semibold text-[#0D0D0C]">
-                            {billingConfig?.upi?.payeeName || siteConfig.company}
-                          </span>
-                        </div>
+                      <div className="flex items-center justify-center gap-2 text-xs text-[#0D0D0C] font-bold">
+                        <Zap className="w-4 h-4 text-[#1F5A3A]" />
+                        <span>
+                          {activeProvider === 'upi_qr'
+                            ? 'UPI Payment & UTR Verification'
+                            : 'Manual Invoice / Bank Transfer Verification'}
+                        </span>
                       </div>
+                      {activeProvider === 'upi_qr' && (
+                        <div className="bg-white p-3 rounded-lg border border-[#DCD8CB] space-y-1.5 text-left text-xs">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#6B675C]">UPI ID / VPA:</span>
+                            <span className="font-bold text-[#0D0D0C] select-all">
+                              {billingConfig?.upi?.vpa || 'Contact support for UPI VPA'}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#6B675C]">Payee:</span>
+                            <span className="font-semibold text-[#0D0D0C]">
+                              {billingConfig?.upi?.payeeName || siteConfig.company}
+                            </span>
+                          </div>
+                          {previewUpiUrl && (
+                            <div className="pt-1.5 border-t border-[#DCD8CB]/60">
+                              <a
+                                href={previewUpiUrl}
+                                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#1F5A3A] hover:underline"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                <span>Open UPI Payment App</span>
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div>
                         <label className="text-[11px] font-mono text-[#0D0D0C] font-bold block mb-1">
-                          12-Digit UPI UTR / Reference No. *
+                          {activeProvider === 'upi_qr'
+                            ? '12-Digit UPI UTR / Reference No. *'
+                            : 'Transaction Reference / Receipt ID *'}
                         </label>
                         <input
                           type="text"
                           value={utrReference}
                           onChange={(e) => setUtrReference(e.target.value)}
-                          placeholder="e.g. 431518920411"
+                          placeholder={
+                            activeProvider === 'upi_qr'
+                              ? 'e.g. 431518920411'
+                              : 'Enter transfer or invoice reference'
+                          }
                           className="w-full text-xs font-mono bg-white px-3 py-2 rounded-lg border border-[#0D0D0C] text-[#0D0D0C] focus:outline-none"
                         />
                       </div>
                       <p className="text-[11px] text-[#6B675C] text-center">
-                        Pay via GPay, PhonePe, Paytm, or BHIM and enter your 12-digit UTR for verification.
+                        {activeProvider === 'upi_qr'
+                          ? 'Pay via GPay, PhonePe, Paytm, or BHIM and submit your 12-digit UTR for verification.'
+                          : `Submit your bank or wire reference after completing transfer. Need help? Contact ${supportEmail}.`}
                       </p>
                     </div>
                   )}
@@ -832,24 +1139,38 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                       <span>Back</span>
                     </Button>
 
-                    <Button
-                      variant="primary"
-                      onClick={handleConfirmUpgrade}
-                      disabled={isUpgrading}
-                      className="flex-1 text-xs py-2.5 px-4 font-mono uppercase tracking-wider font-bold flex items-center justify-center gap-2"
-                    >
-                      {isUpgrading ? (
-                        <>
-                          <div className="w-3.5 h-3.5 border-2 border-[#0D0D0C] border-t-transparent rounded-full animate-spin" />
-                          <span>Submitting Verification...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Submit &amp; Verify {activeSelectedPlan.name}</span>
-                        </>
-                      )}
-                    </Button>
+                    {paymentsEnabled && (
+                      <Button
+                        variant="primary"
+                        onClick={handleConfirmUpgrade}
+                        disabled={isUpgrading}
+                        className="flex-1 text-xs py-2.5 px-4 font-mono uppercase tracking-wider font-bold flex items-center justify-center gap-2"
+                      >
+                        {isUpgrading ? (
+                          <>
+                            <div className="w-3.5 h-3.5 border-2 border-[#0D0D0C] border-t-transparent rounded-full animate-spin" />
+                            <span>
+                              {activeProvider === 'stripe'
+                                ? 'Redirecting to Stripe...'
+                                : activeProvider === 'razorpay'
+                                ? 'Initializing Razorpay...'
+                                : 'Submitting Verification...'}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>
+                              {activeProvider === 'razorpay'
+                                ? `Pay ${formatPlanCurrency(selectedFinalTotal, checkoutCurrency)} via Razorpay`
+                                : activeProvider === 'stripe'
+                                ? `Continue to Stripe (${formatPlanCurrency(selectedFinalTotal, checkoutCurrency)})`
+                                : `Submit & Verify ${activeSelectedPlan.name}`}
+                            </span>
+                          </>
+                        )}
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>

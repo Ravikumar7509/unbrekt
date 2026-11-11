@@ -1,6 +1,6 @@
 {
   "name": "unbrekt-monorepo",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "private": true,
   "workspaces": [
     "packages/*",
@@ -10,9 +10,13 @@
     "dev:api": "npm --workspace=apps/api run dev",
     "dev:frontend": "npm --prefix unbrekt-frontend run dev",
     "build:core": "npm --workspace=packages/core run build",
+    "build:sdk": "npm --workspace=packages/sdk run build",
     "build:api": "npm --workspace=apps/api run build",
     "build:frontend": "npm --prefix unbrekt-frontend run build",
-    "build": "npm run build:core && npm run build:api && npm run build:frontend",
+    "build": "npm run build:core && npm run build:sdk && npm run build:api && npm run build:frontend",
+    "lint": "npm --prefix unbrekt-frontend run lint",
+    "test": "npm --workspace=packages/core test && npm --workspace=packages/sdk test && npm --workspace=packages/cli test && npm --workspace=apps/api test",
+    "preflight": "node scripts/preflight-check.mjs",
     "start:api": "npm --workspace=apps/api run start"
   }
 }

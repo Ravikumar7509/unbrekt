@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../auth/AuthContext';
+import { triggerSync, useApi } from '../hooks/useApi';
 import { 
   Settings, 
   Sparkles, 
@@ -15,8 +16,17 @@ import { UpgradeModal } from './UpgradeModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { siteConfig } from '../../config/site';
 
+interface PlanQuotaResponse {
+  plan: string;
+  limits: {
+    maxProjects: number;
+    maxDependencies: number;
+  };
+}
+
 export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
   const { user, logout } = useAuth();
+  const { data: planData } = useApi<PlanQuotaResponse>('/plan');
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
@@ -24,8 +34,8 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const email = user?.email || `developer@${siteConfig.name.toLowerCase()}.dev`;
-  const plan = (user?.plan || 'free').toUpperCase();
-  const isSuperAdmin = user?.role === 'admin' || email.toLowerCase() === 'satyaravi612@gmail.com';
+  const plan = (planData?.plan || user?.plan || 'free').toUpperCase();
+  const isSuperAdmin = user?.role === 'admin';
   const displayName = user?.name?.trim() || (
     email.split('@')[0]
       .replace(/[._-]/g, ' ')
@@ -79,7 +89,7 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
               className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-white ${
                 hasAlerts ? 'bg-[#D8341B] animate-pulse' : 'bg-[#1F5A3A]'
               }`}
-              title={hasAlerts ? 'Active drift alerts detected' : 'All systems operational'}
+              title={hasAlerts ? 'Active drift alerts detected' : 'No active drift alerts'}
             />
           </div>
 
@@ -130,7 +140,13 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
                 <div className="pt-2 border-t border-[#DCD8CB]/70 flex items-center justify-between text-[11px] font-mono">
                   <span className="text-[#6B675C]">Plan Quota:</span>
                   <span className="font-bold text-[#0D0D0C]">
-                    {plan === 'FREE'
+                    {planData?.limits
+                      ? plan === 'ENTERPRISE'
+                        ? 'Custom Capacity'
+                        : `${planData.limits.maxProjects} ${
+                            planData.limits.maxProjects === 1 ? 'Project' : 'Projects'
+                          } · ${planData.limits.maxDependencies} Dependencies`
+                      : plan === 'FREE'
                       ? '1 Project · 3 Dependencies'
                       : plan === 'DEVELOPER'
                       ? '5 Projects · 20 Dependencies'
@@ -138,7 +154,7 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
                       ? '20 Projects · 100 Dependencies'
                       : plan === 'PRO'
                       ? '100 Projects · 500 Dependencies'
-                      : 'Unlimited Dependencies'}
+                      : 'Custom Capacity'}
                   </span>
                 </div>
               </div>
@@ -227,7 +243,10 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
       {/* Upgrade Modal Triggered from Menu */}
       <UpgradeModal
         isOpen={upgradeModalOpen}
-        onClose={() => setUpgradeModalOpen(false)}
+        onClose={() => {
+          setUpgradeModalOpen(false);
+          triggerSync();
+        }}
       />
 
       {/* Sign Out Confirmation Modal */}

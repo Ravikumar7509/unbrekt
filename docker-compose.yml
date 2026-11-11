@@ -7,10 +7,18 @@ services:
     restart: always
     environment:
       MONGO_INITDB_DATABASE: unbrekt
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-unbrekt_admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?MONGO_INITDB_ROOT_PASSWORD environment variable must be provided}
     ports:
       - '127.0.0.1:27017:27017'
     volumes:
       - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD-SHELL', 'mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand(''ping'').ok" | grep -q 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - unbrekt-net
 
@@ -23,12 +31,14 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4730
-      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/unbrekt}
+      MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_INITDB_ROOT_USERNAME:-unbrekt_admin}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/unbrekt?authSource=admin}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET environment variable must be provided}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      ADMIN_JWT_EXPIRES_IN: ${ADMIN_JWT_EXPIRES_IN:-1d}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY environment variable must be provided}
       API_URL: ${API_URL:-https://api.unbrekt.com}
       APP_URL: ${APP_URL:-https://unbrekt.com}
-      SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-satyaravi612@gmail.com}
+      SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
       ADMIN_UPGRADE_SECRET: ${ADMIN_UPGRADE_SECRET:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -37,17 +47,41 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
-      EMAIL_FROM: ${EMAIL_FROM:-alerts@unbrekt.com}
+      EMAIL_FROM: ${EMAIL_FROM:-Unbrekt <alerts@unbrekt.com>}
+      EMAIL_NOREPLY_FROM: ${EMAIL_NOREPLY_FROM:-Unbrekt <noreply@unbrekt.com>}
+      EMAIL_SUPPORT_FROM: ${EMAIL_SUPPORT_FROM:-Unbrekt <support@unbrekt.com>}
+      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-support@unbrekt.com}
       PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-upi_qr}
-      UPI_VPA: ${UPI_VPA:-satyaravi612@gmail.com}
-      UPI_PAYEE_NAME: ${UPI_PAYEE_NAME:-Unbrekt Technologies}
+      UPI_VPA: ${UPI_VPA:-}
+      UPI_PAYEE_NAME: ${UPI_PAYEE_NAME:-Unbrekt}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      TURNSTILE_ENABLED: ${TURNSTILE_ENABLED:-auto}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      TURNSTILE_SECONDARY_SECRET_KEY: ${TURNSTILE_SECONDARY_SECRET_KEY:-}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-auto}
+      ENABLE_PUBLIC_SIGNUP: ${ENABLE_PUBLIC_SIGNUP:-true}
+      ENABLE_GOOGLE_AUTH: ${ENABLE_GOOGLE_AUTH:-true}
+      ENABLE_GITHUB_AUTH: ${ENABLE_GITHUB_AUTH:-true}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@unbrekt.com}
+      APP_TAGLINE: ${APP_TAGLINE:-Nothing breaks in production.}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      GITHUB_APP_WEBHOOK_SECRET: ${GITHUB_APP_WEBHOOK_SECRET:-}
+      ERROR_WEBHOOK_URL: ${ERROR_WEBHOOK_URL:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
     ports:
-      - '4730:4730'
+      - '127.0.0.1:4730:4730'
     depends_on:
-      - mongodb
+      mongodb:
+        condition: service_healthy
     networks:
       - unbrekt-net
 
@@ -60,10 +94,11 @@ services:
         VITE_APP_URL: ${VITE_APP_URL:-https://unbrekt.com}
         VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
         VITE_GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+        VITE_TURNSTILE_SITE_KEY: ${VITE_TURNSTILE_SITE_KEY:-}
     container_name: unbrekt-web
     restart: always
     ports:
-      - '7509:7509'
+      - '127.0.0.1:7509:7509'
     depends_on:
       - api
     networks:

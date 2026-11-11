@@ -1,26 +1,41 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Button } from '../../shared/ui/Button';
 import { api } from '../../shared/lib/api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { Bot, Plus, Trash2, X, Check, Save, AlertCircle } from 'lucide-react';
+import { Bot, Plus, Trash2, X, Check, Save, AlertCircle, GitBranch, Search, Sparkles } from 'lucide-react';
 
 export interface AgentMapping {
   name: string;
   tools: string[];
 }
 
+interface DiscoveredAgentCandidate {
+  name: string;
+  tools: string[];
+  sourceFiles: string[];
+  confidence: number;
+  kind: 'mcp_config' | 'agent_code';
+}
+
 interface AgentsTabProps {
   projectId: string;
   initialAgents?: AgentMapping[];
+  defaultGithubRepo?: string;
+  callerRole?: 'owner' | 'admin' | 'editor' | 'viewer';
   onSaved?: () => void;
 }
 
 export default function AgentsTab({
   projectId,
   initialAgents = [],
+  defaultGithubRepo = '',
+  callerRole = 'owner',
   onSaved
 }: AgentsTabProps) {
-  const [agents, setAgents] = useState<AgentMapping[]>(initialAgents);
+  const canEditAgents = callerRole !== 'viewer';
+  const [agentsDraft, setAgentsDraft] = useState<AgentMapping[] | null>(null);
+  const agents = agentsDraft ?? initialAgents;
+  const setAgents = (next: AgentMapping[]) => setAgentsDraft(next);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -28,9 +43,24 @@ export default function AgentsTab({
   // Per-agent tool input state
   const [toolInputs, setToolInputs] = useState<Record<number, string>>({});
 
-  useEffect(() => {
-    setAgents(initialAgents || []);
-  }, [initialAgents]);
+  // Opt-in GitHub Repo Discovery state
+  const [discoveryOpen, setDiscoveryOpen] = useState(false);
+  const [repoSlugDraft, setRepoSlugDraft] = useState<string | null>(null);
+  const repoSlugInput = repoSlugDraft ?? defaultGithubRepo;
+  const setRepoSlugInput = (val: string) => setRepoSlugDraft(val);
+  const [discovering, setDiscovering] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState('');
+  const [discoveryResult, setDiscoveryResult] = useState<{
+    repo: string;
+    defaultBranch: string;
+    scannedFiles: string[];
+    discoveredAgents: DiscoveredAgentCandidate[];
+    rateLimited?: boolean;
+    authRequired?: boolean;
+    warning?: string;
+  } | null>(null);
+  const [selectedDiscovered, setSelectedDiscovered] = useState<Record<string, boolean>>({});
+  const [importNotice, setImportNotice] = useState('');
 
   const [agentToRemoveIdx, setAgentToRemoveIdx] = useState<number | null>(null);
 
@@ -101,7 +131,9 @@ export default function AgentsTab({
         body: { agents: validAgents }
       });
 
+      setAgentsDraft(null);
       setSaveSuccess(true);
+      setImportNotice('');
       setTimeout(() => setSaveSuccess(false), 3000);
       if (onSaved) onSaved();
     } catch (err: any) {
@@ -109,6 +141,70 @@ export default function AgentsTab({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleDiscoverFromGithub = async () => {
+    try {
+      setDiscovering(true);
+      setDiscoveryError('');
+      setImportNotice('');
+      const trimmedRepo = repoSlugInput.trim();
+      const res = await api<{
+        repo: string;
+        defaultBranch: string;
+        scannedFiles: string[];
+        discoveredAgents: DiscoveredAgentCandidate[];
+        rateLimited?: boolean;
+        authRequired?: boolean;
+        warning?: string;
+      }>(`/projects/${projectId}/discover-agents`, {
+        method: 'POST',
+        body: trimmedRepo ? { githubRepo: trimmedRepo } : {}
+      });
+      setDiscoveryResult(res);
+      const initialChecks: Record<string, boolean> = {};
+      for (const cand of res.discoveredAgents || []) {
+        initialChecks[cand.name] = true;
+      }
+      setSelectedDiscovered(initialChecks);
+    } catch (err: any) {
+      setDiscoveryError(err?.message || 'Failed to scan GitHub repository for agents.');
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const handleImportDiscovered = () => {
+    if (!discoveryResult?.discoveredAgents?.length) return;
+    const chosen = discoveryResult.discoveredAgents.filter(
+      (cand) => selectedDiscovered[cand.name] !== false
+    );
+    if (chosen.length === 0) return;
+
+    const merged = agents.map((a) => ({ name: a.name, tools: [...a.tools] }));
+    let importedCount = 0;
+
+    for (const cand of chosen) {
+      const existing = merged.find(
+        (a) => a.name.trim().toLowerCase() === cand.name.trim().toLowerCase()
+      );
+      if (existing) {
+        for (const tool of cand.tools) {
+          if (!existing.tools.includes(tool)) {
+            existing.tools.push(tool);
+          }
+        }
+      } else {
+        merged.push({ name: cand.name, tools: [...cand.tools] });
+      }
+      importedCount++;
+    }
+
+    setAgents(merged);
+    setImportNotice(
+      `Imported ${importedCount} discovered agent(s) into your draft mappings. Click "Save Mappings" to persist.`
+    );
+    setDiscoveryOpen(false);
   };
 
   return (
@@ -124,27 +220,191 @@ export default function AgentsTab({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
-          <Button
-            variant="outline"
-            onClick={handleAddAgent}
-            className="text-xs py-2 px-3.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4 mr-1.5" />
-            <span>Add Agent</span>
-          </Button>
+        {canEditAgents && (
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDiscoveryOpen((v) => !v);
+                setDiscoveryError('');
+              }}
+              className="text-xs py-2 px-3.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap"
+            >
+              <GitBranch className="w-3.5 h-3.5 mr-1.5 text-[#1F5A3A]" />
+              <span>Discover from GitHub</span>
+            </Button>
 
-          <Button
-            variant="primary"
-            loading={saving}
-            onClick={handleSave}
-            className="text-xs py-2 px-4 font-mono uppercase tracking-wider whitespace-nowrap"
-          >
-            <Save className="w-3.5 h-3.5 mr-1.5" />
-            <span>Save Mappings</span>
-          </Button>
-        </div>
+            <Button
+              variant="outline"
+              onClick={handleAddAgent}
+              className="text-xs py-2 px-3.5 border-[#DCD8CB] hover:bg-[#F3F1EA] whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4 mr-1.5" />
+              <span>Add Agent</span>
+            </Button>
+
+            <Button
+              variant="primary"
+              loading={saving}
+              onClick={handleSave}
+              className="text-xs py-2 px-4 font-mono uppercase tracking-wider whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5 mr-1.5" />
+              <span>Save Mappings</span>
+            </Button>
+          </div>
+        )}
       </div>
+
+      {/* Opt-In GitHub Auto-Discovery Panel */}
+      {discoveryOpen && (
+        <div className="rounded-xl border border-[#0D0D0C]/25 bg-white p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCD8CB] pb-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#1F5A3A]" />
+              <h3 className="font-mono font-bold text-xs uppercase tracking-wider text-[#0D0D0C]">
+                Opt-In GitHub Repository Agent Discovery
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDiscoveryOpen(false)}
+              className="p-1 text-[#6B675C] hover:text-[#0D0D0C] cursor-pointer"
+              aria-label="Close discovery panel"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <p className="text-xs font-mono text-[#6B675C] leading-relaxed">
+            Read-only AST &amp; MCP config scanner inspects <code className="text-[#0D0D0C]">mcp.json</code>,{' '}
+            <code className="text-[#0D0D0C]">claude_desktop_config.json</code>, and agent source files using your configured Project PAT (if set in Integrations) or public GitHub read access.
+          </p>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={repoSlugInput}
+              onChange={(e) => setRepoSlugInput(e.target.value)}
+              placeholder="owner/repository (defaults to project repo in Integrations)"
+              className="flex-1 px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] font-mono text-xs text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
+            />
+            <Button
+              type="button"
+              variant="primary"
+              loading={discovering}
+              onClick={handleDiscoverFromGithub}
+              className="text-xs py-2 px-4 font-mono gap-1.5 shrink-0"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>{discovering ? 'Scanning Repo...' : 'Scan Repository'}</span>
+            </Button>
+          </div>
+
+          {discoveryError && (
+            <div className="p-3 rounded-lg bg-[#FDE7E2] border border-[#D8341B]/30 flex items-center gap-2 text-xs font-mono text-[#D8341B]">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{discoveryError}</span>
+            </div>
+          )}
+
+          {discoveryResult && (
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#6B675C] bg-[#F3F1EA] px-3 py-2 rounded-lg">
+                <span>
+                  Repo: <strong className="text-[#0D0D0C]">{discoveryResult.repo}</strong> ({discoveryResult.defaultBranch})
+                </span>
+                <span>
+                  Inspected <strong className="text-[#0D0D0C]">{discoveryResult.scannedFiles.length}</strong> files · Found{' '}
+                  <strong className="text-[#1F5A3A]">{discoveryResult.discoveredAgents.length}</strong> agent(s)
+                </span>
+              </div>
+
+              {discoveryResult.warning && (
+                <div className="p-3 rounded-lg bg-[#FFF8E1] border border-[#A66E00]/30 text-xs font-mono text-[#7A5200]">
+                  {discoveryResult.warning}
+                </div>
+              )}
+
+              {discoveryResult.discoveredAgents.length > 0 && (
+                <div className="space-y-2.5">
+                  {discoveryResult.discoveredAgents.map((cand) => {
+                    const checked = selectedDiscovered[cand.name] !== false;
+                    return (
+                      <label
+                        key={cand.name}
+                        className="flex items-start gap-3 p-3.5 rounded-xl border border-[#DCD8CB] bg-[#FAF9F5] hover:border-[#0D0D0C]/40 cursor-pointer transition-colors"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setSelectedDiscovered({ ...selectedDiscovered, [cand.name]: e.target.checked })
+                          }
+                          className="mt-1 rounded border-[#DCD8CB] accent-[#0D0D0C]"
+                        />
+                        <div className="flex-1 min-w-0 space-y-1.5 font-mono">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[#0D0D0C]">{cand.name}</span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A]">
+                                {cand.kind === 'mcp_config' ? 'MCP Config' : 'Agent Code'}
+                              </span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C]">
+                                {cand.confidence}% confidence
+                              </span>
+                            </div>
+                          </div>
+                          {cand.sourceFiles.length > 0 && (
+                            <div className="text-[10px] text-[#6B675C] truncate">
+                              Sources: {cand.sourceFiles.join(', ')}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap gap-1.5">
+                            {cand.tools.map((t) => (
+                              <span
+                                key={t}
+                                className="px-2 py-0.5 rounded text-[10px] bg-white border border-[#DCD8CB] text-[#0D0D0C]"
+                              >
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      onClick={handleImportDiscovered}
+                      className="text-xs py-2 px-4 font-mono uppercase tracking-wider"
+                    >
+                      <Check className="w-3.5 h-3.5 mr-1.5" />
+                      <span>Import Selected Agents</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {importNotice && (
+        <div className="p-3.5 rounded-xl bg-[#FFF8E1] border border-[#A66E00]/30 flex items-center justify-between gap-2.5 text-xs font-mono text-[#7A5200]">
+          <span>{importNotice}</span>
+          <button
+            type="button"
+            onClick={() => setImportNotice('')}
+            className="p-0.5 hover:opacity-75 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Save Alerts */}
       {saveSuccess && (

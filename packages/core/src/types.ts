@@ -2,6 +2,8 @@ export type RiskLevel = 'none' | 'low' | 'medium' | 'high' | 'critical';
 
 export type ChangeSeverity = 'low' | 'medium' | 'high' | 'critical';
 
+export type ChangeCategory = 'schema' | 'security';
+
 export type ChangeKind =
   | 'tool_removed'
   | 'tool_added'
@@ -9,19 +11,40 @@ export type ChangeKind =
   | 'param_removed'
   | 'param_type_changed'
   | 'description_changed'
-  | 'schema_modified';
+  | 'schema_modified'
+  | 'enum_changed'
+  | 'union_changed'
+  | 'output_schema_changed'
+  | 'strict_mode_changed'
+  | 'tool_poisoning_suspected';
 
 export interface MCPToolProperty {
-  type?: string;
+  type?: string | string[];
   description?: string;
   enum?: any[];
+  properties?: Record<string, MCPToolProperty>;
+  required?: string[];
+  items?: MCPToolProperty | MCPToolProperty[];
+  anyOf?: MCPToolProperty[];
+  oneOf?: MCPToolProperty[];
+  allOf?: MCPToolProperty[];
+  additionalProperties?: boolean | MCPToolProperty;
+  default?: any;
+  format?: string;
+  pattern?: string;
+  nullable?: boolean;
   [key: string]: any;
 }
 
 export interface MCPToolInputSchema {
-  type: string;
+  type?: string | string[];
   properties?: Record<string, MCPToolProperty>;
   required?: string[];
+  items?: MCPToolProperty | MCPToolProperty[];
+  anyOf?: MCPToolProperty[];
+  oneOf?: MCPToolProperty[];
+  allOf?: MCPToolProperty[];
+  additionalProperties?: boolean | MCPToolProperty;
   [key: string]: any;
 }
 
@@ -29,6 +52,9 @@ export interface MCPTool {
   name: string;
   description?: string;
   inputSchema?: MCPToolInputSchema;
+  outputSchema?: MCPToolInputSchema;
+  annotations?: Record<string, any>;
+  strict?: boolean;
   [key: string]: any;
 }
 
@@ -37,18 +63,62 @@ export interface SnapshotData {
   hash: string;
 }
 
+export interface SecurityFinding {
+  tool: string;
+  severity: ChangeSeverity;
+  ruleId: string;
+  location: string;
+  detail: string;
+  evidence?: string;
+}
+
 export interface ChangeItem {
   severity: ChangeSeverity;
   tool: string;
   kind: ChangeKind;
   detail: string;
+  category?: ChangeCategory;
+  path?: string;
+  evidence?: string[];
 }
 
 export interface DiffResult {
   hasChanges: boolean;
   risk: RiskLevel;
   confidence: number;
+  category?: ChangeCategory | 'mixed';
   changes: ChangeItem[];
+  securityFindings?: SecurityFinding[];
 }
 
 export type ScanStatus = 'first_snapshot' | 'unchanged' | 'changed' | 'error';
+
+export type DependencyTransport = 'http' | 'stdio' | 'inline';
+
+export type CanaryStatus = 'never' | 'passed' | 'failed' | 'blocked_security' | 'skipped';
+
+export interface StdioCommandOptions {
+  command: string;
+  timeoutMs?: number;
+  cwd?: string;
+  env?: Record<string, string | undefined>;
+  maxOutputBytes?: number;
+}
+
+export interface CanaryExecutionOptions {
+  url: string;
+  tools: MCPTool[];
+  authToken?: string;
+  canaryTool?: string;
+  canaryArgsJson?: string;
+  timeoutMs?: number;
+}
+
+export interface CanaryExecutionResult {
+  status: Exclude<CanaryStatus, 'never'>;
+  tool?: string;
+  latencyMs?: number;
+  checkedAt: string;
+  error?: string;
+  outputSchemaValid?: boolean;
+}

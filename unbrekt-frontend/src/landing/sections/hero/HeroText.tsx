@@ -36,7 +36,7 @@ export default function HeroText() {
         transition={{ duration: 0.6, delay: 0.2, ease: 'easeOut' }}
         className="text-[#6B675C] text-sm sm:text-lg md:text-xl max-w-xl sm:max-w-2xl mx-auto leading-relaxed mb-6 sm:mb-10 font-normal"
       >
-        {siteConfig.name} continuously monitors upstream MCP tools and API schemas in real time—instantly flagging breaking changes and calculating blast radius across your agent fleet.
+        {siteConfig.name} is the MCP Security Firewall &amp; Contract Drift Guard—scanning remote HTTP/SSE and local CLI stdio tool schemas, blocking hidden tool-poisoning rug-pulls at runtime, and opening verified fixes via GitHub PRs.
       </motion.p>
 
       {/* Action Buttons */}
@@ -57,10 +57,10 @@ export default function HeroText() {
 
         <div className="w-full sm:w-auto">
           <a
-            href="#how"
+            href="#playground"
             className="w-full sm:w-auto inline-flex items-center justify-center whitespace-nowrap px-6 sm:px-7 py-3 sm:py-3.5 rounded-md bg-transparent hover:bg-white text-[#0D0D0C] border border-[#DCD8CB] hover:border-[#1F5A3A] font-semibold text-sm transition-colors duration-150 font-sans"
           >
-            See how it works
+            Try Live Scanner
           </a>
         </div>
       </motion.div>

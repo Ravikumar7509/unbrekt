@@ -18,9 +18,9 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
-import { useApi } from '../hooks/useApi';
+import { triggerSync, useApi } from '../hooks/useApi';
 import { UpgradeModal } from './UpgradeModal';
-import { logoImg } from '../../shared/ui/BrandLogo';
+import logoImg from '../../assets/Neon Lime U Logo Icon.png';
 import type { ProjectData } from './ProjectCard';
 
 interface SidebarProps {
@@ -44,6 +44,15 @@ interface OverviewQuick {
   serversMonitored: number;
 }
 
+interface PlanQuota {
+  plan: string;
+  limits: {
+    maxProjects: number;
+    maxDependencies: number;
+    scanIntervalMinutes: number;
+  };
+}
+
 export const Sidebar: FC<SidebarProps> = ({
   mobileOpen,
   onClose,
@@ -57,6 +66,7 @@ export const Sidebar: FC<SidebarProps> = ({
 
   const { data: overviewData } = useApi<OverviewQuick>('/overview');
   const { data: projects } = useApi<ProjectData[]>('/projects');
+  const { data: planData } = useApi<PlanQuota>('/plan');
 
   // Determine currently selected project from URL pathname for drawer switcher
   const activeProjectId = location.pathname.startsWith('/app/projects/')
@@ -67,10 +77,12 @@ export const Sidebar: FC<SidebarProps> = ({
     ? activeProjectId
     : 'all';
 
-  const plan = (user?.plan || 'free').toLowerCase();
-  const isSuperAdmin = user?.role === 'admin' || user?.email?.toLowerCase() === 'satyaravi612@gmail.com';
+  const plan = (planData?.plan || user?.plan || 'free').toLowerCase();
+  const isSuperAdmin = user?.role === 'admin';
   const serversMonitored = overviewData?.serversMonitored ?? 0;
-  const maxServers = plan === 'free' ? 3 : plan === 'developer' ? 20 : 100;
+  const fallbackMaxServers =
+    plan === 'free' ? 3 : plan === 'developer' ? 20 : plan === 'team' ? 100 : 500;
+  const maxServers = planData?.limits?.maxDependencies ?? fallbackMaxServers;
   const openRisks = overviewData?.openRisks ?? 0;
 
   const navItems: NavItem[] = [
@@ -292,9 +304,10 @@ export const Sidebar: FC<SidebarProps> = ({
               <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#C8F031] ring-2 ring-white" />
             </button>
           ) : (
-            <div
+            <button
+              type="button"
               onClick={() => setUpgradeOpen(true)}
-              className="p-3 rounded-xl border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] transition-colors cursor-pointer space-y-2 group shadow-2xs"
+              className="w-full text-left p-3 rounded-xl border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] transition-colors cursor-pointer space-y-2 group shadow-2xs"
             >
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#0D0D0C] flex items-center gap-1">
@@ -320,15 +333,21 @@ export const Sidebar: FC<SidebarProps> = ({
                 <div
                   className="bg-[#0D0D0C] h-full transition-all duration-300"
                   style={{
-                    width: `${Math.min(100, Math.round((serversMonitored / maxServers) * 100))}%`
+                    width: `${Math.min(100, Math.round((serversMonitored / Math.max(1, maxServers)) * 100))}%`
                   }}
                 />
               </div>
-            </div>
+            </button>
           )}
         </div>
 
-        <UpgradeModal isOpen={upgradeOpen} onClose={() => setUpgradeOpen(false)} />
+        <UpgradeModal
+          isOpen={upgradeOpen}
+          onClose={() => {
+            setUpgradeOpen(false);
+            triggerSync();
+          }}
+        />
       </div>
     );
   };

@@ -6,6 +6,7 @@ import SystemTopologySection from './sections/topology/SystemTopologySection';
 import GapSection from './sections/gap/GapSection';
 import ImpactSection from './sections/impact/ImpactSection';
 import GetStarted from './sections/get-started/GetStarted';
+import LivePlaygroundSection from './sections/playground/LivePlaygroundSection';
 import PricingSection from './sections/pricing/PricingSection';
 import ContactSection from './sections/contact/ContactSection';
 import FinalCta from './sections/final-cta/FinalCta';
@@ -46,6 +47,9 @@ export default function LandingPage() {
 
         {/* 5. Get Started CLI Scanner & Trust Points */}
         <GetStarted />
+
+        {/* 6. Live No-Signup Security & Schema Playground */}
+        <LivePlaygroundSection />
 
         {/* 10. Pricing Plans with Toggle */}
         <PricingSection />

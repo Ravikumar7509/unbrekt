@@ -3,6 +3,7 @@ import mongoose, { Schema, Document, Types } from 'mongoose';
 export interface IAlertSetting extends Document {
   userId: Types.ObjectId;
   minRiskLevel: 'low' | 'medium' | 'high' | 'critical';
+  alwaysAlertOnSecurity: boolean;
   emailEnabled: boolean;
   emailRecipient?: string;
   slackEnabled: boolean;
@@ -19,6 +20,7 @@ const AlertSettingSchema = new Schema<IAlertSetting>(
       enum: ['low', 'medium', 'high', 'critical'],
       default: 'high'
     },
+    alwaysAlertOnSecurity: { type: Boolean, default: true },
     emailEnabled: { type: Boolean, default: true },
     emailRecipient: { type: String, trim: true },
     slackEnabled: { type: Boolean, default: false },
