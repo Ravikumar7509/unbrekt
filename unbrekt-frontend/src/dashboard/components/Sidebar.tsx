@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { FC } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
@@ -18,8 +17,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
-import { triggerSync, useApi } from '../hooks/useApi';
-import { UpgradeModal } from './UpgradeModal';
+import { useApi } from '../hooks/useApi';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
 import type { ProjectData } from './ProjectCard';
 
@@ -62,7 +60,6 @@ export const Sidebar: FC<SidebarProps> = ({
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const { data: overviewData } = useApi<OverviewQuick>('/overview');
   const { data: projects } = useApi<ProjectData[]>('/projects');
@@ -284,20 +281,20 @@ export const Sidebar: FC<SidebarProps> = ({
         {/* Bottom Part: Plan Usage Widget & Upgrade Trigger */}
         <div className={`border-t border-[#DCD8CB] bg-[#F3F1EA]/40 ${isCollapsed ? 'p-2 flex justify-center' : 'p-3.5'}`}>
           {isCollapsed ? (
-            <button
-              type="button"
-              onClick={() => setUpgradeOpen(true)}
+            <Link
+              to="/app/billing"
+              onClick={onClose}
               className="p-2.5 rounded-xl border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] transition-colors cursor-pointer shadow-2xs text-[#0D0D0C] relative group"
               title={`${plan.toUpperCase()} PLAN · ${serversMonitored}/${maxServers} Endpoints (Click to Upgrade)`}
             >
               <Layers className="w-4 h-4 text-[#0D0D0C]" />
               <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#C8F031] ring-2 ring-white" />
-            </button>
+            </Link>
           ) : (
-            <button
-              type="button"
-              onClick={() => setUpgradeOpen(true)}
-              className="w-full text-left p-3 rounded-xl border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] transition-colors cursor-pointer space-y-2 group shadow-2xs"
+            <Link
+              to="/app/billing"
+              onClick={onClose}
+              className="block w-full text-left p-3 rounded-xl border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] transition-colors cursor-pointer space-y-2 group shadow-2xs"
             >
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#0D0D0C] flex items-center gap-1">
@@ -327,17 +324,9 @@ export const Sidebar: FC<SidebarProps> = ({
                   }}
                 />
               </div>
-            </button>
+            </Link>
           )}
         </div>
-
-        <UpgradeModal
-          isOpen={upgradeOpen}
-          onClose={() => {
-            setUpgradeOpen(false);
-            triggerSync();
-          }}
-        />
       </div>
     );
   };

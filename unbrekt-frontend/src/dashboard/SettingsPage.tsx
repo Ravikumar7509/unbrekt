@@ -6,7 +6,6 @@ import { api } from '../shared/lib/api';
 import { Button } from '../shared/ui/Button';
 import { useToast } from '../shared/ui/useToast';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { UpgradeModal } from './components/UpgradeModal';
 import { siteConfig } from '../config/site';
 import {
   User,
@@ -65,7 +64,6 @@ export default function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: planData, reload: reloadPlan } = useApi<PlanResponse>('/plan');
 
-  const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const nameInput = nameDraft ?? (user?.name || '');
   const setNameInput = (val: string) => setNameDraft(val);
@@ -926,7 +924,7 @@ export default function SettingsPage() {
               </button>
             )}
 
-            <Button onClick={() => setIsUpgradeModalOpen(true)} className="gap-2">
+            <Button onClick={() => navigate('/app/billing')} className="gap-2">
               <Sparkles className="w-3.5 h-3.5" />
               <span>
                 {(planData?.plan || user?.plan || 'free').toLowerCase() === 'enterprise'
@@ -1270,16 +1268,6 @@ export default function SettingsPage() {
         loading={cancelingSub}
         onConfirm={handleCancelSubscription}
         onCancel={() => setCancelSubConfirmOpen(false)}
-      />
-
-      <UpgradeModal
-        isOpen={isUpgradeModalOpen}
-        onClose={() => {
-          setIsUpgradeModalOpen(false);
-          reloadPlan();
-          refreshUser().catch(() => {});
-          triggerSync();
-        }}
       />
     </div>
   );

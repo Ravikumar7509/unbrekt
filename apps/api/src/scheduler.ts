@@ -4,6 +4,7 @@ import { Dependency } from './models/Dependency.js';
 import { Project } from './models/Project.js';
 import { User } from './models/User.js';
 import { SystemConfig, getSystemConfig } from './models/SystemConfig.js';
+import { getEffectiveRuntimeConfig } from './services/runtimeConfig.js';
 import { getDynamicPlanLimits, type PlanConfig } from './lib/plans.js';
 import { runDependencyScan } from './services/scan.js';
 
@@ -53,8 +54,8 @@ export function startScheduler(): void {
     let acquiredDistributedLock = false;
 
     try {
-      const sys = await getSystemConfig();
-      if (!sys.scanEnabled) {
+      const [sys, runtime] = await Promise.all([getSystemConfig(), getEffectiveRuntimeConfig()]);
+      if (!runtime.scanEnabled) {
         return;
       }
 

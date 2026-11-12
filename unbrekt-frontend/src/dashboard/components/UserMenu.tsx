@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../auth/AuthContext';
-import { triggerSync, useApi } from '../hooks/useApi';
+import { useApi } from '../hooks/useApi';
 import { 
   Settings, 
   Sparkles, 
@@ -12,7 +12,6 @@ import {
   LifeBuoy,
   ShieldCheck
 } from 'lucide-react';
-import { UpgradeModal } from './UpgradeModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { siteConfig } from '../../config/site';
 
@@ -29,7 +28,6 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
   const { data: planData } = useApi<PlanQuotaResponse>('/plan');
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
-  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -204,12 +202,9 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
                   <span>Help &amp; Support</span>
                 </Link>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsOpen(false);
-                    setUpgradeModalOpen(true);
-                  }}
+                <Link
+                  to="/app/billing"
+                  onClick={() => setIsOpen(false)}
                   className="w-full flex items-center justify-between px-3 py-2 text-xs font-mono font-bold rounded-lg text-[#0D0D0C] hover:bg-[#C8F031]/20 transition-colors text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5">
@@ -221,7 +216,7 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
                   <span className="text-[10px] bg-[#C8F031] text-[#0D0D0C] px-1.5 py-0.2 rounded font-bold uppercase">
                     {plan}
                   </span>
-                </button>
+                </Link>
               </div>
 
               {/* Sign Out Action */}
@@ -239,15 +234,6 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
           )}
         </AnimatePresence>
       </div>
-
-      {/* Upgrade Modal Triggered from Menu */}
-      <UpgradeModal
-        isOpen={upgradeModalOpen}
-        onClose={() => {
-          setUpgradeModalOpen(false);
-          triggerSync();
-        }}
-      />
 
       {/* Sign Out Confirmation Modal */}
       <ConfirmDialog

@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { config, isSuperAdminEmail, normalizeJwtDuration } from '../config.js';
+import { isSuperAdminEmail, normalizeJwtDuration } from '../config.js';
 import { requireAuth, requireInteractiveSession } from '../middleware/auth.js';
 import { requireAdmin } from '../middleware/admin.js';
 import { User } from '../models/User.js';
@@ -21,18 +21,14 @@ import { rowsToCsv } from '../lib/exportFormatters.js';
 import {
   SystemConfig,
   getPlanRank,
-  getSystemConfig,
   invalidateSystemConfigCache,
   sanitizePlanTiers
 } from '../models/SystemConfig.js';
-import { encryptToken } from '../lib/crypto.js';
 import { isValidObjectId, maskAlertRecipient, safeErrorMessage } from '../lib/security.js';
 import { runDependencyScan } from '../services/scan.js';
 import { dispatchEmail, dispatchEmailDetailed } from '../services/notify.js';
 import { extractClientIp } from '../services/turnstile.js';
 import {
-  SECRET_FIELD_MAP,
-  type SecretFieldName,
   getEffectiveRuntimeConfig,
   getSanitizedAdminConfig
 } from '../services/runtimeConfig.js';
@@ -405,7 +401,7 @@ adminRouter.delete('/users/:id', async (req: Request, res: Response): Promise<vo
   }
 });
 
-/** Returns sanitized SystemConfig (Pricing, Plan Quotas, Payment Gateways, Turnstile, Email & Masked Secrets) */
+/** Returns sanitized SystemConfig (Operational switches, .env readiness status, warnings, pricing & quotas) */
 adminRouter.get('/system-config', async (_req: Request, res: Response): Promise<void> => {
   try {
     const sanitized = await getSanitizedAdminConfig(true);
@@ -415,109 +411,94 @@ adminRouter.get('/system-config', async (_req: Request, res: Response): Promise<
   }
 });
 
-/** Helper converting tri-state admin mode ('inherit' | 'on' | 'off') to DB nullable boolean. */
-function parseTriStateMode(mode: unknown): boolean | null | undefined {
-  if (mode === 'inherit' || mode === null) return null;
-  if (mode === 'on' || mode === true) return true;
-  if (mode === 'off' || mode === false) return false;
-  return undefined;
-}
-
-/** Strips CR/LF characters from email header strings to prevent header injection. */
-function cleanHeaderString(val: unknown, maxLen = 200): string | undefined {
-  if (typeof val !== 'string') return undefined;
-  return val.replace(/[\r\n]/g, '').trim().slice(0, maxLen);
-}
-
-/** Updates dynamic SystemConfig from Super-Admin Panel with AES-256-GCM secret encryption. */
+/** Updates operational Super-Admin switches & plan pricing while keeping all API keys/secrets strictly in .env. */
 adminRouter.put('/system-config', async (req: Request, res: Response): Promise<void> => {
   try {
     const {
+      paymentsAdminEnabled,
       paymentsEnabled,
       paymentProvider,
-      upiVpa,
-      upiPayeeName,
-      razorpayKeyId,
-      stripePublishableKey,
-      turnstileMode,
-      turnstileSiteKey,
-      emailProviderMode,
-      emailFrom,
-      emailNoreplyFrom,
-      emailSupportFrom,
-      emailReplyTo,
-      smtpUser,
-      enablePublicSignupMode,
-      enableGoogleAuthMode,
-      enableGithubAuthMode,
-      googleClientId,
-      githubClientId,
-      supportEmail,
-      appTagline,
+      turnstileAdminEnabled,
+      turnstileEnabled,
+      emailProvider,
+      enablePublicSignupAdmin,
+      enablePublicSignup,
+      enableGoogleAuthAdmin,
+      enableGoogleAuth,
+      enableGithubAuthAdmin,
+      enableGithubAuth,
       jwtExpiresIn,
       adminJwtExpiresIn,
+      scanAdminEnabled,
       scanEnabled,
       scanTimeoutMs,
       maxConcurrentScans,
       maintenanceMode,
       maintenanceMessage,
-      plans,
-      secretUpdates,
-      clearSecrets
-    } = req.body;
-
-    const existingDoc = await SystemConfig.findOne({ key: 'global' });
+      plans
+    } = req.body || {};
 
     const updateFields: Record<string, any> = {
       updatedBy: req.user?.email || 'admin'
     };
 
-    if (typeof paymentsEnabled === 'boolean') updateFields.paymentsEnabled = paymentsEnabled;
+    const nextPaymentsAdmin =
+      typeof paymentsAdminEnabled === 'boolean'
+        ? paymentsAdminEnabled
+        : typeof paymentsEnabled === 'boolean'
+        ? paymentsEnabled
+        : undefined;
+    if (nextPaymentsAdmin !== undefined) {
+      updateFields.paymentsEnabled = nextPaymentsAdmin;
+    }
+
     if (['upi_qr', 'razorpay', 'stripe', 'manual'].includes(paymentProvider)) {
       updateFields.paymentProvider = paymentProvider;
     }
-    if (typeof upiVpa === 'string') updateFields.upiVpa = upiVpa.trim();
-    if (typeof upiPayeeName === 'string') updateFields.upiPayeeName = upiPayeeName.trim();
-    if (typeof razorpayKeyId === 'string') updateFields.razorpayKeyId = razorpayKeyId.trim();
-    if (typeof stripePublishableKey === 'string') {
-      updateFields.stripePublishableKey = stripePublishableKey.trim();
+
+    const nextTurnstileAdmin =
+      typeof turnstileAdminEnabled === 'boolean'
+        ? turnstileAdminEnabled
+        : typeof turnstileEnabled === 'boolean'
+        ? turnstileEnabled
+        : undefined;
+    if (nextTurnstileAdmin !== undefined) {
+      updateFields.turnstileEnabled = nextTurnstileAdmin;
     }
 
-    const parsedTurnstile = parseTriStateMode(turnstileMode);
-    if (parsedTurnstile !== undefined) updateFields.turnstileEnabled = parsedTurnstile;
-    if (typeof turnstileSiteKey === 'string') {
-      updateFields.turnstileSiteKey = turnstileSiteKey.trim();
+    if (['auto', 'resend_only', 'smtp_only', 'disabled'].includes(emailProvider)) {
+      updateFields.emailProvider = emailProvider;
     }
 
-    if (emailProviderMode === 'inherit' || emailProviderMode === null) {
-      updateFields.emailProvider = null;
-    } else if (['auto', 'resend_only', 'smtp_only', 'disabled'].includes(emailProviderMode)) {
-      updateFields.emailProvider = emailProviderMode;
+    const nextSignupAdmin =
+      typeof enablePublicSignupAdmin === 'boolean'
+        ? enablePublicSignupAdmin
+        : typeof enablePublicSignup === 'boolean'
+        ? enablePublicSignup
+        : undefined;
+    if (nextSignupAdmin !== undefined) {
+      updateFields.enablePublicSignup = nextSignupAdmin;
     }
 
-    const cleanFrom = cleanHeaderString(emailFrom);
-    if (cleanFrom !== undefined) updateFields.emailFrom = cleanFrom;
-    const cleanNoreply = cleanHeaderString(emailNoreplyFrom);
-    if (cleanNoreply !== undefined) updateFields.emailNoreplyFrom = cleanNoreply;
-    const cleanSupportFrom = cleanHeaderString(emailSupportFrom);
-    if (cleanSupportFrom !== undefined) updateFields.emailSupportFrom = cleanSupportFrom;
-    const cleanReplyTo = cleanHeaderString(emailReplyTo);
-    if (cleanReplyTo !== undefined) updateFields.emailReplyTo = cleanReplyTo;
-    const cleanSmtpUser = cleanHeaderString(smtpUser);
-    if (cleanSmtpUser !== undefined) updateFields.smtpUser = cleanSmtpUser;
+    const nextGoogleAdmin =
+      typeof enableGoogleAuthAdmin === 'boolean'
+        ? enableGoogleAuthAdmin
+        : typeof enableGoogleAuth === 'boolean'
+        ? enableGoogleAuth
+        : undefined;
+    if (nextGoogleAdmin !== undefined) {
+      updateFields.enableGoogleAuth = nextGoogleAdmin;
+    }
 
-    const parsedSignup = parseTriStateMode(enablePublicSignupMode);
-    if (parsedSignup !== undefined) updateFields.enablePublicSignup = parsedSignup;
-    const parsedGoogle = parseTriStateMode(enableGoogleAuthMode);
-    if (parsedGoogle !== undefined) updateFields.enableGoogleAuth = parsedGoogle;
-    const parsedGithub = parseTriStateMode(enableGithubAuthMode);
-    if (parsedGithub !== undefined) updateFields.enableGithubAuth = parsedGithub;
-
-    if (typeof googleClientId === 'string') updateFields.googleClientId = googleClientId.trim();
-    if (typeof githubClientId === 'string') updateFields.githubClientId = githubClientId.trim();
-    const cleanSupportEmail = cleanHeaderString(supportEmail);
-    if (cleanSupportEmail !== undefined) updateFields.supportEmail = cleanSupportEmail;
-    if (typeof appTagline === 'string') updateFields.appTagline = appTagline.trim().slice(0, 200);
+    const nextGithubAdmin =
+      typeof enableGithubAuthAdmin === 'boolean'
+        ? enableGithubAuthAdmin
+        : typeof enableGithubAuth === 'boolean'
+        ? enableGithubAuth
+        : undefined;
+    if (nextGithubAdmin !== undefined) {
+      updateFields.enableGithubAuth = nextGithubAdmin;
+    }
 
     if (typeof jwtExpiresIn === 'string') {
       const trimmed = jwtExpiresIn.trim().toLowerCase();
@@ -551,7 +532,16 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       }
     }
 
-    if (typeof scanEnabled === 'boolean') updateFields.scanEnabled = scanEnabled;
+    const nextScanAdmin =
+      typeof scanAdminEnabled === 'boolean'
+        ? scanAdminEnabled
+        : typeof scanEnabled === 'boolean'
+        ? scanEnabled
+        : undefined;
+    if (nextScanAdmin !== undefined) {
+      updateFields.scanEnabled = nextScanAdmin;
+    }
+
     if (typeof scanTimeoutMs === 'number' && scanTimeoutMs >= 3000 && scanTimeoutMs <= 60000) {
       updateFields.scanTimeoutMs = scanTimeoutMs;
     }
@@ -570,60 +560,6 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       updateFields.plans = sanitizePlanTiers(plans);
     }
 
-    // Apply explicit clears first, then encrypt newly submitted secrets
-    const clearedSet = new Set<string>();
-    if (Array.isArray(clearSecrets)) {
-      for (const rawKey of clearSecrets) {
-        if (typeof rawKey === 'string' && rawKey in SECRET_FIELD_MAP) {
-          const dbField = SECRET_FIELD_MAP[rawKey as SecretFieldName];
-          updateFields[dbField] = '';
-          clearedSet.add(rawKey);
-        }
-      }
-    }
-
-    if (secretUpdates && typeof secretUpdates === 'object' && !Array.isArray(secretUpdates)) {
-      for (const [key, rawVal] of Object.entries(secretUpdates)) {
-        if (!(key in SECRET_FIELD_MAP)) {
-          res.status(400).json({ error: `Unsupported secret field: ${key}` });
-          return;
-        }
-        if (typeof rawVal === 'string' && rawVal.trim()) {
-          const dbField = SECRET_FIELD_MAP[key as SecretFieldName];
-          updateFields[dbField] = encryptToken(rawVal.trim());
-          clearedSet.delete(key);
-        }
-      }
-    }
-
-    // Lockout prevention: prevent forcing Turnstile ON without configured Site Key & Secret Key
-    if (updateFields.turnstileEnabled === true) {
-      const nextSiteKey =
-        (updateFields.turnstileSiteKey !== undefined
-          ? updateFields.turnstileSiteKey
-          : existingDoc?.turnstileSiteKey || ''
-        ).trim() || (config.TURNSTILE_SITE_KEY || '').trim();
-
-      const hasPrimary =
-        Boolean(updateFields.encryptedTurnstileSecretKey) ||
-        (!clearedSet.has('turnstileSecretKey') && Boolean(existingDoc?.encryptedTurnstileSecretKey)) ||
-        Boolean(config.TURNSTILE_SECRET_KEY?.trim());
-
-      const hasSecondary =
-        Boolean(updateFields.encryptedTurnstileSecondarySecretKey) ||
-        (!clearedSet.has('turnstileSecondarySecretKey') &&
-          Boolean(existingDoc?.encryptedTurnstileSecondarySecretKey)) ||
-        Boolean(config.TURNSTILE_SECONDARY_SECRET_KEY?.trim());
-
-      if (!nextSiteKey || (!hasPrimary && !hasSecondary)) {
-        res.status(400).json({
-          error:
-            'Configure both Cloudflare Turnstile Site Key and Secret Key (in Admin Panel or .env) before forcing Turnstile ON.'
-        });
-        return;
-      }
-    }
-
     await SystemConfig.findOneAndUpdate(
       { key: 'global' },
       { $set: updateFields },
@@ -635,7 +571,10 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       updatedFields: Object.keys(updateFields).filter((k) => k !== 'updatedBy')
     });
     const sanitized = await getSanitizedAdminConfig(true);
-    res.status(200).json({ success: true, config: sanitized });
+    const activeWarnings = Object.values(sanitized.warnings).filter(
+      (msg): msg is string => typeof msg === 'string' && msg.trim().length > 0
+    );
+    res.status(200).json({ success: true, warnings: activeWarnings, config: sanitized });
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to update system configuration') });
   }

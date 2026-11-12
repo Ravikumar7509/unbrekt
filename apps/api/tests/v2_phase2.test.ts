@@ -32,7 +32,9 @@ const { Snapshot } = await import('../src/models/Snapshot.js');
 const { ChangeEvent } = await import('../src/models/ChangeEvent.js');
 const { AlertSetting } = await import('../src/models/AlertSetting.js');
 const { PaymentTransaction } = await import('../src/models/PaymentTransaction.js');
-const { DEFAULT_PLAN_TIERS, invalidateSystemConfigCache } = await import('../src/models/SystemConfig.js');
+const { DEFAULT_PLAN_TIERS, SystemConfig, invalidateSystemConfigCache } = await import('../src/models/SystemConfig.js');
+const { getEffectiveRuntimeConfig } = await import('../src/services/runtimeConfig.js');
+const { AdminAuditLog } = await import('../src/models/AdminAuditLog.js');
 const { runDependencyScan } = await import('../src/services/scan.js');
 const { createGitHubPR } = await import('../src/services/github.js');
 const { sanitizeProjectForResponse } = await import('../src/lib/security.js');
@@ -593,13 +595,24 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
     };
 
     const txStore: any[] = [];
+    let activeProvider: 'stripe' | 'razorpay' = 'stripe';
+    const prevPayEnabled = config.PAYMENTS_ENABLED;
+    const prevPayProvider = config.PAYMENT_PROVIDER;
+    const prevStripeSecret = config.STRIPE_SECRET_KEY;
+    const prevRzpKeyId = config.RAZORPAY_KEY_ID;
+    const prevRzpSecret = config.RAZORPAY_KEY_SECRET;
+    (config as any).PAYMENTS_ENABLED = true;
+    (config as any).PAYMENT_PROVIDER = 'stripe';
+    (config as any).STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY;
+    (config as any).RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
+    (config as any).RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
     invalidateSystemConfigCache();
 
     const sysStub = mock.method((await import('../src/models/SystemConfig.js')).SystemConfig, 'findOne', () =>
       makeQueryStub({
         key: 'global',
         paymentsEnabled: true,
-        paymentProvider: 'stripe',
+        paymentProvider: activeProvider,
         plans: DEFAULT_PLAN_TIERS,
         maintenanceMode: false
       })
@@ -659,6 +672,17 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
       if (url.includes('/v1/subscriptions/sub_stripe_001')) {
         return new Response(
           JSON.stringify({ id: 'sub_stripe_001', cancel_at_period_end: true, current_period_end: Math.floor(Date.now() / 1000) + 86400 * 30 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url === 'https://api.razorpay.com/v1/orders') {
+        const body = JSON.parse(String(init?.body || '{}')) as { amount?: number; currency?: string };
+        return new Response(
+          JSON.stringify({
+            id: 'order_rzp_one_001',
+            amount: body.amount ?? 49900,
+            currency: body.currency || 'INR'
+          }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
@@ -801,7 +825,62 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
       assert.equal(rzpHookRes.status, 200);
       assert.equal(mutableUser.subscriptionStatus, 'canceled');
       assert.equal(mutableUser.plan, 'free');
+
+      // 6. Razorpay one-time order creation + signature mismatch rejection + valid HMAC verification
+      txStore.length = 0;
+      activeProvider = 'razorpay';
+      invalidateSystemConfigCache();
+
+      const rzpOneOrderRes = await nativeFetch(`${baseUrl}/api/billing/create-order`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${jwtToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan: 'developer', billingCycle: 'monthly', currency: 'INR', billingMode: 'one_time' })
+      });
+      assert.equal(rzpOneOrderRes.status, 200);
+      const rzpOneOrderJson = (await rzpOneOrderRes.json()) as {
+        orderId: string;
+        razorpayOrderId: string;
+        razorpayKeyId: string;
+        amount: number;
+      };
+      assert.equal(rzpOneOrderJson.razorpayOrderId, 'order_rzp_one_001');
+      assert.equal(rzpOneOrderJson.razorpayKeyId, process.env.RAZORPAY_KEY_ID);
+      assert.ok(Math.round(rzpOneOrderJson.amount * 100) >= 100);
+
+      const badRzpVerifyRes = await nativeFetch(`${baseUrl}/api/billing/verify`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${jwtToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: rzpOneOrderJson.orderId,
+          paymentId: 'pay_rzp_bad_001',
+          signature: '0'.repeat(64)
+        })
+      });
+      assert.equal(badRzpVerifyRes.status, 400);
+      assert.equal(mutableUser.plan, 'free');
+
+      const validOneTimeSig = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET!)
+        .update(`${rzpOneOrderJson.razorpayOrderId}|pay_rzp_one_001`)
+        .digest('hex');
+
+      const okRzpVerifyRes = await nativeFetch(`${baseUrl}/api/billing/verify`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${jwtToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: rzpOneOrderJson.orderId,
+          paymentId: 'pay_rzp_one_001',
+          signature: validOneTimeSig
+        })
+      });
+      assert.equal(okRzpVerifyRes.status, 200);
+      assert.equal(mutableUser.plan, 'developer');
     } finally {
+      (config as any).PAYMENTS_ENABLED = prevPayEnabled;
+      (config as any).PAYMENT_PROVIDER = prevPayProvider;
+      (config as any).STRIPE_SECRET_KEY = prevStripeSecret;
+      (config as any).RAZORPAY_KEY_ID = prevRzpKeyId;
+      (config as any).RAZORPAY_KEY_SECRET = prevRzpSecret;
       fetchStub.mock.restore();
       sysStub.mock.restore();
       userFindByIdStub.mock.restore();
@@ -811,6 +890,296 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
       txFindByIdStub.mock.restore();
       txFindStub.mock.restore();
       txFindOneAndUpdateStub.mock.restore();
+      invalidateSystemConfigCache();
+    }
+  });
+
+  it('enforces .env as master gate over operational-only admin toggles, surfaces gate warnings, and blocks legacy secret/import-env writes', async () => {
+    const prevPayEnabled = config.PAYMENTS_ENABLED;
+    const prevPayProvider = config.PAYMENT_PROVIDER;
+    const prevRzpKeyId = config.RAZORPAY_KEY_ID;
+    const prevRzpSecret = config.RAZORPAY_KEY_SECRET;
+    const prevStripeSecret = config.STRIPE_SECRET_KEY;
+    const prevScanEnabled = config.SCAN_ENABLED;
+    const prevTurnstileEnabled = config.TURNSTILE_ENABLED;
+    const prevTurnstileSite = config.TURNSTILE_SITE_KEY;
+    const prevTurnstileSecret = config.TURNSTILE_SECRET_KEY;
+
+    (config as any).PAYMENTS_ENABLED = true;
+    (config as any).PAYMENT_PROVIDER = 'razorpay';
+    (config as any).RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
+    (config as any).RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
+    (config as any).STRIPE_SECRET_KEY = '';
+    (config as any).SCAN_ENABLED = true;
+    (config as any).TURNSTILE_ENABLED = 'auto';
+    (config as any).TURNSTILE_SITE_KEY = '0x4AAAA_test_site_key';
+    (config as any).TURNSTILE_SECRET_KEY = '0x4AAAA_test_secret_key';
+    invalidateSystemConfigCache();
+
+    let dbConfigDoc: Record<string, any> = {
+      key: 'global',
+      paymentsEnabled: null,
+      paymentProvider: null,
+      turnstileEnabled: null,
+      scanEnabled: true,
+      plans: DEFAULT_PLAN_TIERS,
+      maintenanceMode: false
+    };
+
+    const mutableUser: any = {
+      _id: TEST_USER_ID,
+      name: 'Env Master User',
+      email: 'usd-user@unbrekt.com',
+      plan: 'free',
+      role: 'user',
+      status: 'active',
+      tokenVersion: 0,
+      save: async () => mutableUser
+    };
+    const txStore: any[] = [];
+    const auditLogs: any[] = [];
+    const capturedRzpBodies: Array<{ amount: number; currency: string }> = [];
+
+    const sysFindStub = mock.method(SystemConfig, 'findOne', () => makeQueryStub(dbConfigDoc));
+    const sysUpdateStub = mock.method(
+      SystemConfig,
+      'findOneAndUpdate',
+      (_filter: any, update: any) => {
+        dbConfigDoc = { ...dbConfigDoc, ...(update?.$set || {}) };
+        return Promise.resolve(dbConfigDoc);
+      }
+    );
+    const auditStub = mock.method(AdminAuditLog, 'create', (entry: any) => {
+      auditLogs.push(entry);
+      return Promise.resolve(entry);
+    });
+    const userFindByIdStub = mock.method(User, 'findById', () => makeQueryStub(mutableUser));
+    const txCreateStub = mock.method(PaymentTransaction, 'create', (doc: any) => {
+      const saved = { _id: `507f1f77bcf86cd799439${300 + txStore.length}`, ...doc, save: async () => saved };
+      txStore.push(saved);
+      return Promise.resolve(saved);
+    });
+    const txFindOneStub = mock.method(PaymentTransaction, 'findOne', (q: any) =>
+      makeQueryStub(txStore.find((row) => row.orderId === q?.orderId) || null)
+    );
+    const txFindByIdStub = mock.method(PaymentTransaction, 'findById', (id: any) =>
+      makeQueryStub(txStore.find((t) => String(t._id) === String(id)) || null)
+    );
+    const txFindOneAndUpdateStub = mock.method(PaymentTransaction, 'findOneAndUpdate', (filter: any, update: any) => {
+      const match = txStore.find((t) => String(t._id) === String(filter._id));
+      if (!match) return Promise.resolve(null);
+      Object.assign(match, update.$set || {});
+      return Promise.resolve(match);
+    });
+
+    const fetchStub = mock.method(globalThis, 'fetch', async (input: any, init?: any) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.startsWith(baseUrl)) {
+        return nativeFetch(input, init);
+      }
+      if (url === 'https://api.razorpay.com/v1/orders') {
+        const body = JSON.parse(String(init?.body || '{}')) as { amount: number; currency: string };
+        capturedRzpBodies.push({ amount: body.amount, currency: body.currency });
+        return new Response(
+          JSON.stringify({
+            id: 'order_rzp_usd_001',
+            amount: body.amount,
+            currency: body.currency
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    try {
+      const userJwt = jwt.sign(
+        { id: TEST_USER_ID, email: 'usd-user@unbrekt.com', plan: 'free', role: 'user', tv: 0 },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1h' }
+      );
+      const adminJwt = jwt.sign(
+        { id: TEST_USER_ID, email: 'admin@unbrekt.com', plan: 'enterprise', role: 'admin', tv: 0 },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1h' }
+      );
+
+      // 1. Billing config works purely from .env when admin toggles are unset (null => default ON)
+      const cfgRes = await nativeFetch(`${baseUrl}/api/billing/config`, {
+        headers: { Authorization: `Bearer ${userJwt}` }
+      });
+      assert.equal(cfgRes.status, 200);
+      const cfgJson = (await cfgRes.json()) as {
+        paymentsEnabled: boolean;
+        provider: string;
+        razorpayKeyId: string | null;
+      };
+      assert.equal(cfgJson.paymentsEnabled, true);
+      assert.equal(cfgJson.provider, 'razorpay');
+      assert.equal(cfgJson.razorpayKeyId, process.env.RAZORPAY_KEY_ID);
+
+      // 2. USD Razorpay order creation (minor unit cents >= 100) & verification
+      const usdOrderRes = await nativeFetch(`${baseUrl}/api/billing/create-order`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userJwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ plan: 'team', billingCycle: 'monthly', currency: 'USD', billingMode: 'one_time' })
+      });
+      assert.equal(usdOrderRes.status, 200);
+      const usdOrderJson = (await usdOrderRes.json()) as {
+        orderId: string;
+        razorpayOrderId: string;
+        amount: number;
+        currency: string;
+      };
+      assert.equal(usdOrderJson.currency, 'USD');
+      assert.equal(usdOrderJson.razorpayOrderId, 'order_rzp_usd_001');
+      assert.equal(capturedRzpBodies[0]?.currency, 'USD');
+      assert.ok((capturedRzpBodies[0]?.amount ?? 0) >= 100);
+
+      const usdSig = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET!)
+        .update(`${usdOrderJson.razorpayOrderId}|pay_rzp_usd_001`)
+        .digest('hex');
+
+      const usdVerifyRes = await nativeFetch(`${baseUrl}/api/billing/verify`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userJwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: usdOrderJson.orderId,
+          paymentId: 'pay_rzp_usd_001',
+          signature: usdSig
+        })
+      });
+      assert.equal(usdVerifyRes.status, 200);
+      assert.equal(mutableUser.plan, 'team');
+
+      // 3. Removed /import-env endpoint no longer exists (404)
+      mutableUser.role = 'admin';
+      const removedImportRes = await nativeFetch(`${baseUrl}/api/admin/system-config/import-env`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminJwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'payments' })
+      });
+      assert.equal(removedImportRes.status, 404);
+
+      // 4. .env=true + Admin=OFF => Live checkout turns OFF
+      const disableRes = await nativeFetch(`${baseUrl}/api/admin/system-config`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${adminJwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentsAdminEnabled: false })
+      });
+      assert.equal(disableRes.status, 200);
+      const disableJson = (await disableRes.json()) as {
+        success: boolean;
+        warnings: string[];
+        config: { paymentsAdminEnabled: boolean; paymentsEnabled: boolean };
+      };
+      assert.equal(disableJson.config.paymentsAdminEnabled, false);
+      assert.equal(disableJson.config.paymentsEnabled, false);
+
+      const offCfgRes = await nativeFetch(`${baseUrl}/api/billing/config`, {
+        headers: { Authorization: `Bearer ${userJwt}` }
+      });
+      assert.equal(((await offCfgRes.json()) as { paymentsEnabled: boolean }).paymentsEnabled, false);
+
+      // 5. .env=false + Admin=ON => Warning returned AND Live checkout remains OFF (cannot override .env)
+      (config as any).PAYMENTS_ENABLED = false;
+      (config as any).SCAN_ENABLED = false;
+      (config as any).TURNSTILE_ENABLED = 'false';
+      invalidateSystemConfigCache();
+
+      const blockedRes = await nativeFetch(`${baseUrl}/api/admin/system-config`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${adminJwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paymentsAdminEnabled: true,
+          turnstileAdminEnabled: true,
+          scanAdminEnabled: true,
+          // Attempted legacy secret fields must be ignored completely
+          razorpayKeySecret: 'evil_override_attempt',
+          secretUpdates: { razorpayKeySecret: 'evil_override_attempt' }
+        })
+      });
+      assert.equal(blockedRes.status, 200);
+      const blockedJson = (await blockedRes.json()) as {
+        success: boolean;
+        warnings: string[];
+        config: {
+          paymentsAdminEnabled: boolean;
+          paymentsEnabled: boolean;
+          turnstileEnabledEffective: boolean;
+          scanEnabledEffective: boolean;
+          warnings: { payments: string | null; turnstile: string | null; scanner: string | null };
+        };
+      };
+      assert.equal(blockedJson.config.paymentsAdminEnabled, true);
+      assert.equal(blockedJson.config.paymentsEnabled, false);
+      assert.equal(blockedJson.config.turnstileEnabledEffective, false);
+      assert.equal(blockedJson.config.scanEnabledEffective, false);
+      assert.ok(blockedJson.config.warnings.payments);
+      assert.ok(blockedJson.config.warnings.turnstile);
+      assert.ok(blockedJson.config.warnings.scanner);
+      assert.ok(blockedJson.warnings.length >= 3);
+      assert.equal(config.RAZORPAY_KEY_SECRET, process.env.RAZORPAY_KEY_SECRET);
+
+      const stillOffRes = await nativeFetch(`${baseUrl}/api/billing/config`, {
+        headers: { Authorization: `Bearer ${userJwt}` }
+      });
+      assert.equal(((await stillOffRes.json()) as { paymentsEnabled: boolean }).paymentsEnabled, false);
+
+      const effectiveRuntime = await getEffectiveRuntimeConfig(true);
+      assert.equal(effectiveRuntime.scanEnabled, false);
+      assert.equal(effectiveRuntime.paymentsEnabled, false);
+      assert.equal(effectiveRuntime.turnstileEnabled, false);
+
+      const pubRes = await nativeFetch(`${baseUrl}/api/auth/public-config`);
+      assert.equal(((await pubRes.json()) as { turnstileEnabled: boolean }).turnstileEnabled, false);
+
+      // 6. .env PAYMENTS_ENABLED=true, but Admin switches to unconfigured method ('stripe') => Warning & stays OFF
+      (config as any).PAYMENTS_ENABLED = true;
+      invalidateSystemConfigCache();
+
+      const missingMethodRes = await nativeFetch(`${baseUrl}/api/admin/system-config`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${adminJwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paymentsAdminEnabled: true,
+          paymentProvider: 'stripe'
+        })
+      });
+      assert.equal(missingMethodRes.status, 200);
+      const missingMethodJson = (await missingMethodRes.json()) as {
+        warnings: string[];
+        config: {
+          paymentProvider: string;
+          paymentsEnabled: boolean;
+          warnings: { payments: string | null };
+        };
+      };
+      assert.equal(missingMethodJson.config.paymentProvider, 'stripe');
+      assert.equal(missingMethodJson.config.paymentsEnabled, false);
+      assert.ok(missingMethodJson.config.warnings.payments?.includes('STRIPE'));
+      assert.ok(auditLogs.some((log) => log.action === 'system_config.update'));
+    } finally {
+      (config as any).PAYMENTS_ENABLED = prevPayEnabled;
+      (config as any).PAYMENT_PROVIDER = prevPayProvider;
+      (config as any).RAZORPAY_KEY_ID = prevRzpKeyId;
+      (config as any).RAZORPAY_KEY_SECRET = prevRzpSecret;
+      (config as any).STRIPE_SECRET_KEY = prevStripeSecret;
+      (config as any).SCAN_ENABLED = prevScanEnabled;
+      (config as any).TURNSTILE_ENABLED = prevTurnstileEnabled;
+      (config as any).TURNSTILE_SITE_KEY = prevTurnstileSite;
+      (config as any).TURNSTILE_SECRET_KEY = prevTurnstileSecret;
+      fetchStub.mock.restore();
+      sysFindStub.mock.restore();
+      sysUpdateStub.mock.restore();
+      auditStub.mock.restore();
+      userFindByIdStub.mock.restore();
+      txCreateStub.mock.restore();
+      txFindOneStub.mock.restore();
+      txFindByIdStub.mock.restore();
+      txFindOneAndUpdateStub.mock.restore();
+      invalidateSystemConfigCache();
     }
   });
 });

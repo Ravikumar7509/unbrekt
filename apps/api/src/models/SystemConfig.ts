@@ -112,10 +112,12 @@ export function sanitizePlanTiers(rawPlans: any[]): IDynamicPlanTier[] {
 
 export type EmailProviderMode = 'auto' | 'resend_only' | 'smtp_only' | 'disabled';
 
+export type PaymentProviderType = 'upi_qr' | 'razorpay' | 'stripe' | 'manual';
+
 export interface ISystemConfig extends Document {
   key: string;
-  paymentsEnabled: boolean;
-  paymentProvider: 'upi_qr' | 'razorpay' | 'stripe' | 'manual';
+  paymentsEnabled?: boolean | null;
+  paymentProvider?: PaymentProviderType | null;
   upiVpa: string;
   upiPayeeName: string;
   razorpayKeyId?: string;
@@ -296,14 +298,14 @@ const PlanTierSchema = new Schema<IDynamicPlanTier>(
 const SystemConfigSchema = new Schema<ISystemConfig>(
   {
     key: { type: String, required: true, unique: true, default: 'global' },
-    paymentsEnabled: { type: Boolean, default: config.PAYMENTS_ENABLED },
+    paymentsEnabled: { type: Boolean, default: null },
     paymentProvider: {
       type: String,
       enum: ['upi_qr', 'razorpay', 'stripe', 'manual'],
-      default: config.PAYMENT_PROVIDER
+      default: null
     },
-    upiVpa: { type: String, default: config.UPI_VPA },
-    upiPayeeName: { type: String, default: config.UPI_PAYEE_NAME },
+    upiVpa: { type: String, default: '' },
+    upiPayeeName: { type: String, default: '' },
     razorpayKeyId: { type: String, default: '' },
     encryptedRazorpayKeySecret: { type: String, default: '' },
     encryptedRazorpayWebhookSecret: { type: String, default: '' },
@@ -444,18 +446,27 @@ export async function getSystemConfig(forceRefresh = false): Promise<ISystemConf
   if (!doc) {
     doc = await SystemConfig.create({
       key: 'global',
-      paymentsEnabled: config.PAYMENTS_ENABLED,
-      paymentProvider: config.PAYMENT_PROVIDER,
-      upiVpa: config.UPI_VPA,
-      upiPayeeName: config.UPI_PAYEE_NAME,
+      paymentsEnabled: null,
+      paymentProvider: null,
+      upiVpa: '',
+      upiPayeeName: '',
       scanEnabled: config.SCAN_ENABLED,
       scanTimeoutMs: config.SCAN_TIMEOUT_MS,
       maxConcurrentScans: config.MAX_CONCURRENT_SCANS,
       maintenanceMode: false,
       plans: DEFAULT_PLAN_TIERS
     });
-  } else {
+  } else if (
+    typeof (doc as any).save === 'function' &&
+    typeof (doc as any).markModified === 'function'
+  ) {
     let migrated = false;
+    // Untouched legacy seed documents clear accidental hard-coded overrides so .env acts as default
+    if (!doc.updatedBy && (typeof doc.paymentsEnabled === 'boolean' || doc.paymentProvider)) {
+      doc.paymentsEnabled = null;
+      doc.paymentProvider = null;
+      migrated = true;
+    }
     if (doc.upiPayeeName === 'Unbrekt Technologies') {
       doc.upiPayeeName = 'Unbrekt';
       migrated = true;

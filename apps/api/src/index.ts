@@ -12,7 +12,7 @@ import {
   SESSION_COOKIE_NAME,
   verifyDoubleSubmitCsrf
 } from './lib/authCookies.js';
-import { getSystemConfig } from './models/SystemConfig.js';
+import { getEffectiveRuntimeConfig } from './services/runtimeConfig.js';
 import authRouter from './routes/auth.js';
 import projectsRouter from './routes/projects.js';
 import overviewRouter from './routes/overview.js';
@@ -227,21 +227,21 @@ app.get('/health', async (_req: Request, res: Response) => {
   }
 
   try {
-    const sys = await getSystemConfig();
-    const status = sys.maintenanceMode
+    const runtime = await getEffectiveRuntimeConfig();
+    const status = runtime.maintenanceMode
       ? 'maintenance'
-      : sys.scanEnabled
+      : runtime.scanEnabled
       ? 'operational'
       : 'degraded';
 
     res.status(200).json({
-      ok: !sys.maintenanceMode,
+      ok: !runtime.maintenanceMode,
       status,
       database: 'connected',
-      scanEnabled: sys.scanEnabled,
-      maintenanceMode: sys.maintenanceMode,
-      ...(sys.maintenanceMode && sys.maintenanceMessage
-        ? { maintenanceMessage: sys.maintenanceMessage }
+      scanEnabled: runtime.scanEnabled,
+      maintenanceMode: runtime.maintenanceMode,
+      ...(runtime.maintenanceMode && runtime.maintenanceMessage
+        ? { maintenanceMessage: runtime.maintenanceMessage }
         : {}),
       environment: config.NODE_ENV,
       domain: config.API_URL

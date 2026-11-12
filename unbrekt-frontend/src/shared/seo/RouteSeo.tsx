@@ -158,6 +158,8 @@ function resolveRouteMetadata(
       sectionTitle = 'Alerts & Webhooks';
     } else if (normalized === '/app/settings') {
       sectionTitle = 'Workspace Settings';
+    } else if (normalized === '/app/billing') {
+      sectionTitle = 'Plans & Billing';
     } else if (normalized === '/app/support') {
       sectionTitle = 'Support';
     }

@@ -25,6 +25,7 @@ import ChangesPage from './dashboard/ChangesPage';
 import ChangeDetailPage from './dashboard/ChangeDetailPage';
 import AlertsPage from './dashboard/AlertsPage';
 import SettingsPage from './dashboard/SettingsPage';
+import BillingPage from './dashboard/BillingPage';
 import SupportPage from './dashboard/SupportPage';
 import WelcomePage from './dashboard/WelcomePage';
 import { CookieConsentBanner } from './shared/ui/CookieConsentBanner';
@@ -86,6 +87,7 @@ export default function App() {
             <Route path="changes/:id" element={<ChangeDetailPage />} />
             <Route path="alerts" element={<AlertsPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="billing" element={<BillingPage />} />
             <Route path="support" element={<SupportPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

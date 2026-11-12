@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -163,12 +163,22 @@ const planCadenceRows = [
 export default function DocumentationPage() {
   const { isLoggedIn } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+  const hasPreviousRouteRef = useRef(location.key !== 'default');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const initialHashId = location.hash.replace(/^#/, '');
   const [activeSectionId, setActiveSectionId] = useState<string>(
     tocSections.some((s) => s.id === initialHashId) ? initialHashId : tocSections[0].id
   );
   const clickLockUntilRef = useRef<number>(0);
+
+  const handleBack = () => {
+    if (hasPreviousRouteRef.current) {
+      navigate(-1);
+    } else {
+      navigate(isLoggedIn ? '/app' : '/');
+    }
+  };
 
   useEffect(() => {
     if (location.hash) {
@@ -293,15 +303,8 @@ jobs:
             </span>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-            <Link
-              to={isLoggedIn ? '/app' : '/'}
-              className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors whitespace-nowrap"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Home</span>
-            </Link>
-            {!isLoggedIn && (
+          {!isLoggedIn && (
+            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
               <Link
                 to="/signup"
                 className="inline-flex items-center gap-1.5 rounded-md py-2 px-3.5 bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold font-mono uppercase tracking-wider transition-colors whitespace-nowrap"
@@ -309,8 +312,8 @@ jobs:
                 <span>Start free</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </header>
 
@@ -319,6 +322,16 @@ jobs:
         {/* Left Sticky Navigation */}
         <aside className="lg:col-span-3">
           <div className="lg:sticky lg:top-24 rounded-xl border border-[#DCD8CB] bg-white p-5 shadow-2xs space-y-4">
+            <div className="pb-3 border-b border-[#DCD8CB]">
+              <button
+                type="button"
+                onClick={handleBack}
+                className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back</span>
+              </button>
+            </div>
             <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#0D0D0C]">
               <BookOpen className="w-3.5 h-3.5 text-[#1F5A3A]" />
               <span>Documentation</span>
@@ -330,9 +343,15 @@ jobs:
                   <a
                     key={item.id}
                     href={`#${item.id}`}
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.preventDefault();
                       clickLockUntilRef.current = Date.now() + 700;
                       setActiveSectionId(item.id);
+                      navigate({ hash: `#${item.id}` }, { replace: true });
+                      document.getElementById(item.id)?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start'
+                      });
                     }}
                     className={`px-2.5 py-1.5 rounded-md text-xs font-mono transition-colors ${
                       isActive

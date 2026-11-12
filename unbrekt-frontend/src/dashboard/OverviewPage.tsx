@@ -6,7 +6,6 @@ import { TimeAgo } from './components/TimeAgo';
 import { Spinner } from './components/Spinner';
 import { ErrorBox } from './components/ErrorBox';
 import { Button } from '../shared/ui/Button';
-import { UpgradeModal } from './components/UpgradeModal';
 import { siteConfig } from '../config/site';
 import {
   ShieldAlert,
@@ -62,7 +61,6 @@ export default function OverviewPage() {
   const navigate = useNavigate();
   const { data: metrics, error, loading, reload } = useApi<OverviewMetrics>('/overview');
   const [refreshing, setRefreshing] = useState(false);
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -440,8 +438,6 @@ export default function OverviewPage() {
           </div>
         </>
       )}
-
-      <UpgradeModal isOpen={upgradeOpen} onClose={() => setUpgradeOpen(false)} />
     </div>
   );
 }

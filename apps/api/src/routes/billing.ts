@@ -291,12 +291,12 @@ billingRouter.get('/config', async (req: Request, res: Response) => {
       };
     });
 
-    const effectiveUpiVpa = (sys.upiVpa || config.UPI_VPA || '').trim();
-    const effectivePayee = (sys.upiPayeeName || config.UPI_PAYEE_NAME || 'Unbrekt').trim();
+    const effectiveUpiVpa = runtime.upiVpa;
+    const effectivePayee = runtime.upiPayeeName || 'Unbrekt';
 
     res.json({
-      paymentsEnabled: sys.paymentsEnabled,
-      provider: sys.paymentProvider,
+      paymentsEnabled: runtime.paymentsEnabled,
+      provider: runtime.paymentProvider,
       upi: {
         vpa: canViewUpiVpa ? effectiveUpiVpa : '',
         payeeName: effectivePayee,
@@ -306,8 +306,8 @@ billingRouter.get('/config', async (req: Request, res: Response) => {
       stripePublishableKey: runtime.stripePublishableKey || null,
       prices: pricesMap,
       plans: normalizedPlans,
-      maintenanceMode: sys.maintenanceMode,
-      maintenanceMessage: sys.maintenanceMessage
+      maintenanceMode: runtime.maintenanceMode,
+      maintenanceMessage: runtime.maintenanceMessage
     });
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to load billing configuration.') });
@@ -371,11 +371,11 @@ billingRouter.post(
       const baseAmount = billingCycle === 'annual' ? basePerMonthAmount * 12 : basePerMonthAmount;
       const amount = billingCycle === 'annual' ? perMonthAmount * 12 : perMonthAmount;
 
-      if (!sys.paymentsEnabled) {
+      if (!runtime.paymentsEnabled) {
         res.status(200).json({
           enabled: false,
           message:
-            'Online checkout is currently invitation-only. Submit a payment request or contact the Unbrekt administrator for tier activation.',
+            'Online checkout is currently invitation-only. Submit a payment request or contact support for tier activation.',
           plan,
           baseAmount,
           discountPercent,
@@ -386,29 +386,41 @@ billingRouter.post(
         return;
       }
 
-      if (billingMode === 'recurring' && (sys.paymentProvider === 'upi_qr' || sys.paymentProvider === 'manual')) {
+      const activeProvider = runtime.paymentProvider;
+
+      if (billingMode === 'recurring' && (activeProvider === 'upi_qr' || activeProvider === 'manual')) {
         res.status(400).json({
           error: 'Recurring auto-renew billing requires Stripe or Razorpay. Select One-Time checkout for UPI QR.'
         });
         return;
       }
 
-      const effectiveUpiVpa = (sys.upiVpa || config.UPI_VPA || '').trim();
-      if (sys.paymentProvider === 'upi_qr' && !effectiveUpiVpa) {
+      const effectiveUpiVpa = runtime.upiVpa;
+      if (activeProvider === 'upi_qr' && !effectiveUpiVpa) {
         res.status(400).json({
           error: 'UPI payment VPA is not configured on the server. Please contact support.'
         });
         return;
       }
 
-      if (sys.paymentProvider === 'razorpay' && (!runtime.razorpayKeyId || !runtime.razorpayKeySecret)) {
+      if (activeProvider === 'razorpay' && (!runtime.razorpayKeyId || !runtime.razorpayKeySecret)) {
         res.status(400).json({
           error: 'Razorpay credentials are not configured on the server. Please contact support.'
         });
         return;
       }
 
-      if (sys.paymentProvider === 'stripe' && !runtime.stripeSecretKey) {
+      if (
+        (activeProvider === 'razorpay' || activeProvider === 'stripe') &&
+        Math.round(amount * 100) < 100
+      ) {
+        res.status(400).json({
+          error: 'Order amount must be at least 100 paise (1.00 unit) for online card/UPI checkout.'
+        });
+        return;
+      }
+
+      if (activeProvider === 'stripe' && !runtime.stripeSecretKey) {
         res.status(400).json({
           error: 'Stripe secret key is not configured on the server. Please contact support.'
         });
@@ -423,7 +435,7 @@ billingRouter.post(
       let providerSubscriptionId: string | undefined;
       let stripeCheckoutUrl: string | undefined;
 
-      if (sys.paymentProvider === 'razorpay') {
+      if (activeProvider === 'razorpay') {
         const auth = Buffer.from(
           `${runtime.razorpayKeyId}:${runtime.razorpayKeySecret}`,
           'utf8'
@@ -509,7 +521,7 @@ billingRouter.post(
           }
           providerOrderId = String(rzpData.id);
         }
-      } else if (sys.paymentProvider === 'stripe') {
+      } else if (activeProvider === 'stripe') {
         const isRecurring = billingMode === 'recurring';
         const params = new URLSearchParams({
           mode: isRecurring ? 'subscription' : 'payment',
@@ -568,13 +580,13 @@ billingRouter.post(
         billingMode,
         amount,
         currency,
-        provider: sys.paymentProvider,
+        provider: activeProvider,
         status: 'pending'
       });
 
-      const payee = (sys.upiPayeeName || config.UPI_PAYEE_NAME || 'Unbrekt').trim();
+      const payee = runtime.upiPayeeName || 'Unbrekt';
       let upiUrl = '';
-      if (sys.paymentProvider === 'upi_qr' && currency === 'INR' && effectiveUpiVpa) {
+      if (activeProvider === 'upi_qr' && currency === 'INR' && effectiveUpiVpa) {
         const note = `Unbrekt ${plan.toUpperCase()} ${orderId}`;
         upiUrl = `upi://pay?pa=${encodeURIComponent(effectiveUpiVpa)}&pn=${encodeURIComponent(payee)}&am=${amount}&tn=${encodeURIComponent(note)}&cu=INR`;
       }
@@ -594,7 +606,7 @@ billingRouter.post(
         perMonthAmount,
         amount,
         currency,
-        provider: sys.paymentProvider,
+        provider: activeProvider,
         upiUrl,
         upiVpa: effectiveUpiVpa,
         upiPayeeName: payee,

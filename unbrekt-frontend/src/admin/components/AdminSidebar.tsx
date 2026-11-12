@@ -9,7 +9,7 @@ import {
   Mail,
   CreditCard,
   Sliders,
-  KeyRound,
+  ToggleRight,
   History,
   X,
   ChevronLeft,
@@ -98,7 +98,7 @@ export const AdminSidebar: FC<AdminSidebarProps> = ({
     {
       id: 'controls',
       label: 'Live Controls',
-      icon: KeyRound
+      icon: ToggleRight
     },
     {
       id: 'audit',

@@ -18,12 +18,19 @@ import { useToast } from '../shared/ui/useToast';
 import { UserMenu } from '../dashboard/components/UserMenu';
 import {
   LiveControlsPanel,
-  type AdminDynamicPlanTier,
-  type SecretFieldName,
-  type SystemConfigData
+  EnvReadyPill,
+  EnvWarningBanner
 } from './components/LiveControlsPanel';
 import { AdminSidebar } from './components/AdminSidebar';
-import { ADMIN_TAB_META, type AdminMetrics, type AdminTab } from './adminTypes';
+import {
+  ADMIN_TAB_META,
+  evaluateClientGatePreview,
+  type AdminDynamicPlanTier,
+  type AdminMetrics,
+  type AdminTab,
+  type PaymentProviderType,
+  type SystemConfigData
+} from './adminTypes';
 import { ConfirmDialog } from '../dashboard/components/ConfirmDialog';
 import {
   Users,
@@ -298,8 +305,6 @@ export default function AdminPage() {
 
   // System Config state for Pricing & Live Controls sections
   const [sysDraft, setSysDraft] = useState<SystemConfigData | null>(null);
-  const [secretDrafts, setSecretDrafts] = useState<Partial<Record<SecretFieldName, string>>>({});
-  const [clearSecrets, setClearSecrets] = useState<SecretFieldName[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
 
   // APIs
@@ -324,10 +329,15 @@ export default function AdminPage() {
     data: sysConfigData,
     loading: loadingSysConfig,
     error: sysConfigError,
-    reload: reloadSysConfig
+    reload: reloadSysConfig,
+    setData: setSysConfigData
   } = useApi<SystemConfigData>('/admin/system-config');
 
   const sysForm = sysDraft ?? sysConfigData ?? null;
+  const gatePreview = useMemo(
+    () => (sysForm ? evaluateClientGatePreview(sysForm) : null),
+    [sysForm]
+  );
   const setSysForm: Dispatch<SetStateAction<SystemConfigData | null>> = (updater) => {
     setSysDraft((prev) => {
       const current = prev ?? sysConfigData ?? null;
@@ -480,17 +490,21 @@ export default function AdminPage() {
     if (!sysForm) return;
     try {
       setSavingConfig(true);
-      const nonEmptySecretUpdates: Partial<Record<SecretFieldName, string>> = {};
-      for (const [k, v] of Object.entries(secretDrafts)) {
-        if (typeof v === 'string' && v.trim()) {
-          nonEmptySecretUpdates[k as SecretFieldName] = v.trim();
-        }
-      }
-
-      const sanitizedSysForm: SystemConfigData = {
-        ...sysForm,
+      const payload = {
+        paymentsAdminEnabled: sysForm.paymentsAdminEnabled,
+        paymentProvider: sysForm.paymentProvider,
+        turnstileAdminEnabled: sysForm.turnstileAdminEnabled,
+        emailProvider: sysForm.emailProvider,
+        enablePublicSignupAdmin: sysForm.enablePublicSignupAdmin,
+        enableGoogleAuthAdmin: sysForm.enableGoogleAuthAdmin,
+        enableGithubAuthAdmin: sysForm.enableGithubAuthAdmin,
+        jwtExpiresIn: sysForm.jwtExpiresIn,
+        adminJwtExpiresIn: sysForm.adminJwtExpiresIn,
+        scanAdminEnabled: sysForm.scanAdminEnabled,
         scanTimeoutMs: Math.min(60000, Math.max(3000, sysForm.scanTimeoutMs || 20000)),
         maxConcurrentScans: Math.min(50, Math.max(1, sysForm.maxConcurrentScans || 5)),
+        maintenanceMode: sysForm.maintenanceMode,
+        maintenanceMessage: sysForm.maintenanceMessage,
         plans: sysForm.plans.map((tier) => ({
           ...tier,
           maxProjects: Math.max(1, tier.maxProjects || 1),
@@ -499,24 +513,23 @@ export default function AdminPage() {
         }))
       };
 
-      const payload = {
-        ...sanitizedSysForm,
-        ...(Object.keys(nonEmptySecretUpdates).length > 0
-          ? { secretUpdates: nonEmptySecretUpdates }
-          : {}),
-        ...(clearSecrets.length > 0 ? { clearSecrets } : {})
-      };
-
-      const res = await api<{ success: boolean; config?: SystemConfigData }>('/admin/system-config', {
+      const res = await api<{
+        success: boolean;
+        warnings?: string[];
+        config?: SystemConfigData;
+      }>('/admin/system-config', {
         method: 'PUT',
         body: payload
       });
       if (res?.config) {
-        setSysDraft(null);
+        setSysConfigData(res.config);
       }
-      setSecretDrafts({});
-      setClearSecrets([]);
-      showNotification('Live pricing, security keys, and platform controls saved!');
+      setSysDraft(null);
+      if (Array.isArray(res?.warnings) && res.warnings.length > 0) {
+        toast.warning(res.warnings[0]);
+      } else {
+        showNotification('Operational controls and pricing configuration saved!');
+      }
       await Promise.all([reloadSysConfig(), reloadMetrics(), refreshPublicConfig()]);
       setSysDraft(null);
     } catch (err: any) {
@@ -1129,73 +1142,109 @@ export default function AdminPage() {
                   </div>
                 ) : sysConfigError && !sysForm ? (
                   <ErrorBox message={sysConfigError} />
-                ) : sysForm ? (
+                ) : sysForm && gatePreview ? (
                 <form onSubmit={handleSaveSystemConfig} className="space-y-6">
                   {/* Payment Gateway & Scanner Master Controls */}
                   <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                    {/* Billing & UPI Gateway Box */}
+                    {/* Billing & Payment Method Operations Box */}
                     <div className="bg-white rounded-xl border border-[#DCD8CB] p-5 sm:p-6 space-y-4 shadow-2xs">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
                         <div className="min-w-0 flex-1">
                           <h3 className="font-sans font-extrabold text-base text-[#0D0D0C] truncate">
-                            Payment Gateway &amp; UPI Controls
+                            Payment Checkout &amp; Method
                           </h3>
                           <p className="text-xs font-mono text-[#6B675C]">
-                            Control checkout availability and UPI merchant VPA live
+                            Turn checkout ON/OFF or switch payment method. Keys &amp; credentials stay locked in server <code className="px-1 bg-[#F3F1EA] rounded">.env</code>.
                           </p>
                         </div>
-                        <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0">
-                          <input
-                            type="checkbox"
-                            checked={sysForm.paymentsEnabled}
-                            onChange={(e) =>
-                              setSysForm({ ...sysForm, paymentsEnabled: e.target.checked })
-                            }
-                            className="w-4 h-4 accent-[#0D0D0C]"
-                          />
-                          <span className="font-mono text-xs font-bold uppercase">
-                            {sysForm.paymentsEnabled ? 'Checkout ON' : 'Checkout OFF'}
-                          </span>
-                        </label>
+                        <div className="inline-flex rounded-md border border-[#DCD8CB] bg-[#F3F1EA] p-0.5 font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 self-start sm:self-auto">
+                          <button
+                            type="button"
+                            onClick={() => setSysForm({ ...sysForm, paymentsAdminEnabled: true })}
+                            className={`px-3 py-1 rounded transition-colors cursor-pointer ${
+                              sysForm.paymentsAdminEnabled
+                                ? sysForm.envStatus?.paymentsEnvEnabled &&
+                                  sysForm.envStatus?.providersConfigured?.[sysForm.paymentProvider]
+                                  ? 'bg-[#0D0D0C] text-[#C8F031]'
+                                  : 'bg-amber-600 text-white'
+                                : 'text-[#6B675C] hover:text-[#0D0D0C]'
+                            }`}
+                          >
+                            ON
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSysForm({ ...sysForm, paymentsAdminEnabled: false })}
+                            className={`px-3 py-1 rounded transition-colors cursor-pointer ${
+                              !sysForm.paymentsAdminEnabled
+                                ? 'bg-[#0D0D0C] text-white'
+                                : 'text-[#6B675C] hover:text-[#0D0D0C]'
+                            }`}
+                          >
+                            OFF
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
-                        <div>
-                          <label className="block text-[11px] text-[#6B675C] mb-1">Active Provider</label>
-                          <select
-                            value={sysForm.paymentProvider}
-                            onChange={(e) =>
-                              setSysForm({
-                                ...sysForm,
-                                paymentProvider: e.target.value as any
-                              })
-                            }
-                            className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-                          >
-                            <option value="upi_qr">UPI QR + UTR</option>
-                            <option value="razorpay">Razorpay</option>
-                            <option value="stripe">Stripe</option>
-                            <option value="manual">Manual Invoice</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[11px] text-[#6B675C] mb-1">Merchant UPI VPA</label>
-                          <input
-                            type="text"
-                            value={sysForm.upiVpa}
-                            onChange={(e) => setSysForm({ ...sysForm, upiVpa: e.target.value })}
-                            className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
+                      <div className="space-y-2 font-mono text-xs">
+                        <label htmlFor="pricing-payment-method-select" className="block text-[11px] text-[#6B675C]">
+                          Active Payment Method
+                        </label>
+                        <select
+                          id="pricing-payment-method-select"
+                          value={sysForm.paymentProvider}
+                          onChange={(e) =>
+                            setSysForm({
+                              ...sysForm,
+                              paymentProvider: e.target.value as PaymentProviderType
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
+                        >
+                          <option value="razorpay">Razorpay (Cards, UPI, NetBanking)</option>
+                          <option value="stripe">Stripe Checkout</option>
+                          <option value="upi_qr">Direct UPI QR + UTR Verification</option>
+                          <option value="manual">Manual Invoice Only</option>
+                        </select>
+                      </div>
+
+                      <EnvWarningBanner message={gatePreview.paymentsWarning} />
+
+                      <div className="pt-2 border-t border-[#DCD8CB]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[#6B675C]">
+                            Live:{' '}
+                            <strong
+                              className={
+                                gatePreview.paymentsEffective ? 'text-[#1F5A3A]' : 'text-[#D8341B]'
+                              }
+                            >
+                              {gatePreview.paymentsEffective ? 'ON' : 'OFF'}
+                            </strong>{' '}
+                            ({sysForm.paymentProvider})
+                          </span>
+                          <EnvReadyPill
+                            label=".env PAYMENTS_ENABLED"
+                            ok={Boolean(sysForm.envStatus?.paymentsEnvEnabled)}
+                            okText="true"
+                            failText="false"
+                          />
+                          <EnvReadyPill
+                            label={`${sysForm.paymentProvider.toUpperCase()} (.env)`}
+                            ok={Boolean(
+                              sysForm.envStatus?.providersConfigured?.[sysForm.paymentProvider]
+                            )}
+                            okText="Ready"
+                            failText="Missing Keys"
                           />
                         </div>
-                        <div>
-                          <label className="block text-[11px] text-[#6B675C] mb-1">UPI Payee Name</label>
-                          <input
-                            type="text"
-                            value={sysForm.upiPayeeName}
-                            onChange={(e) => setSysForm({ ...sysForm, upiPayeeName: e.target.value })}
-                            className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-                          />
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('controls')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0D0D0C] text-[#C8F031] hover:bg-[#262522] font-bold uppercase cursor-pointer transition-colors"
+                        >
+                          <span>All Live Controls →</span>
+                        </button>
                       </div>
                     </div>
 
@@ -1214,9 +1263,9 @@ export default function AdminPage() {
                           <label className="inline-flex items-center gap-1.5 cursor-pointer">
                             <input
                               type="checkbox"
-                              checked={sysForm.scanEnabled}
+                              checked={sysForm.scanAdminEnabled}
                               onChange={(e) =>
-                                setSysForm({ ...sysForm, scanEnabled: e.target.checked })
+                                setSysForm({ ...sysForm, scanAdminEnabled: e.target.checked })
                               }
                               className="w-4 h-4 accent-[#0D0D0C]"
                             />
@@ -1265,6 +1314,27 @@ export default function AdminPage() {
                             className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
                           />
                         </div>
+                      </div>
+
+                      <EnvWarningBanner message={gatePreview.scannerWarning} />
+
+                      <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                        <span className="text-[#6B675C]">
+                          Live Scanner:{' '}
+                          <strong
+                            className={
+                              gatePreview.scannerEffective ? 'text-[#1F5A3A]' : 'text-[#D8341B]'
+                            }
+                          >
+                            {gatePreview.scannerEffective ? 'ON' : 'OFF'}
+                          </strong>
+                        </span>
+                        <EnvReadyPill
+                          label=".env SCAN_ENABLED"
+                          ok={Boolean(sysForm.envStatus?.scanEnvEnabled)}
+                          okText="true"
+                          failText="false"
+                        />
                       </div>
                     </div>
                   </div>
@@ -1678,10 +1748,6 @@ export default function AdminPage() {
                   <LiveControlsPanel
                     sysForm={sysForm}
                     setSysForm={setSysForm}
-                    secretDrafts={secretDrafts}
-                    setSecretDrafts={setSecretDrafts}
-                    clearSecrets={clearSecrets}
-                    setClearSecrets={setClearSecrets}
                     savingConfig={savingConfig}
                     onSave={handleSaveSystemConfig}
                     defaultTestEmail={user?.email || ''}

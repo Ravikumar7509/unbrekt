@@ -10,7 +10,6 @@ import { Button } from '../shared/ui/Button';
 import { Input } from '../shared/ui/Input';
 import { api } from '../shared/lib/api';
 import { useToast } from '../shared/ui/useToast';
-import { UpgradeModal } from './components/UpgradeModal';
 import {
   Plus,
   Box,
@@ -132,7 +131,6 @@ export default function ProjectsPage() {
   };
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
   const [selectedTemplate, setSelectedTemplate] = useState<StarterTemplate | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -400,7 +398,7 @@ export default function ProjectsPage() {
         <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
           <Button
             variant="outline"
-            onClick={() => setUpgradeModalOpen(true)}
+            onClick={() => navigate('/app/billing')}
             className="font-mono text-xs uppercase tracking-wider py-2.5 px-3.5 border-[#DCD8CB] hover:bg-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#1F5A3A]" />
@@ -768,12 +766,6 @@ export default function ProjectsPage() {
         </div>,
         document.body
       )}
-
-      {/* 5. Subscription Upgrade Modal */}
-      <UpgradeModal
-        isOpen={upgradeModalOpen}
-        onClose={() => setUpgradeModalOpen(false)}
-      />
     </div>
   );
 }

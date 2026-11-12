@@ -4,254 +4,138 @@ import {
   Mail,
   CreditCard,
   Lock,
-  Eye,
-  EyeOff,
   Save,
   Send,
-  RotateCcw,
-  Server
+  Server,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle
 } from 'lucide-react';
 import { api } from '../../shared/lib/api';
 import { useToast } from '../../shared/ui/useToast';
-import { siteConfig } from '../../config/site';
+import {
+  evaluateClientGatePreview,
+  type EmailProviderMode,
+  type PaymentProviderType,
+  type SystemConfigData
+} from '../adminTypes';
 
-const supportEmailDomain = siteConfig.supportEmail.includes('@')
-  ? siteConfig.supportEmail.split('@')[1]
-  : 'unbrekt.com';
-
-export type SecretFieldName =
-  | 'resendApiKey'
-  | 'smtpPass'
-  | 'turnstileSecretKey'
-  | 'turnstileSecondarySecretKey'
-  | 'razorpayKeySecret'
-  | 'razorpayWebhookSecret'
-  | 'stripeSecretKey'
-  | 'stripeWebhookSecret'
-  | 'googleClientSecret'
-  | 'githubClientSecret';
-
-export interface SecretStatusSummary {
-  configured: boolean;
-  source: 'admin' | 'env' | 'none';
-  mask: string | null;
+interface EnvWarningBannerProps {
+  message: string | null;
 }
 
-export type TriStateMode = 'inherit' | 'on' | 'off';
-export type EmailProviderMode = 'auto' | 'resend_only' | 'smtp_only' | 'disabled';
-
-export interface AdminDynamicPlanTier {
-  id: 'free' | 'developer' | 'team' | 'pro' | 'enterprise';
-  name: string;
-  maxProjects: number;
-  maxDependencies: number;
-  scanIntervalMinutes: number;
-  limitsText: string;
-  features: string[];
-  isPick: boolean;
-  monthlyDiscountPercent?: number;
-  annualDiscountPercent?: number;
-  pricing: {
-    inr: { monthly: number; annual: number };
-    usd: { monthly: number; annual: number };
-  };
-}
-
-export interface SystemConfigData {
-  paymentsEnabled: boolean;
-  paymentProvider: 'upi_qr' | 'razorpay' | 'stripe' | 'manual';
-  upiVpa: string;
-  upiPayeeName: string;
-  razorpayKeyId: string;
-  stripePublishableKey: string;
-
-  turnstileMode: TriStateMode;
-  turnstileEnabledEffective: boolean;
-  turnstileSiteKey: string;
-
-  emailProviderMode: 'inherit' | EmailProviderMode;
-  emailProviderEffective: EmailProviderMode;
-  emailFrom: string;
-  emailNoreplyFrom: string;
-  emailSupportFrom: string;
-  emailReplyTo: string;
-  smtpUser: string;
-
-  enablePublicSignupMode: TriStateMode;
-  enablePublicSignupEffective: boolean;
-  enableGoogleAuthMode: TriStateMode;
-  enableGoogleAuthEffective: boolean;
-  enableGithubAuthMode: TriStateMode;
-  enableGithubAuthEffective: boolean;
-  googleClientId: string;
-  githubClientId: string;
-  supportEmail: string;
-  appTagline: string;
-  jwtExpiresIn: string;
-  jwtExpiresInEffective: string;
-  adminJwtExpiresIn: string;
-  adminJwtExpiresInEffective: string;
-
-  scanEnabled: boolean;
-  scanTimeoutMs: number;
-  maxConcurrentScans: number;
-  maintenanceMode: boolean;
-  maintenanceMessage: string;
-  plans: AdminDynamicPlanTier[];
-
-  secrets?: Record<SecretFieldName, SecretStatusSummary>;
-  envFallbackHints?: {
-    turnstileEnabledEnv: string;
-    turnstileSiteKeySet: boolean;
-    emailProviderEnv: EmailProviderMode;
-    emailFrom: string;
-    emailNoreplyFrom: string;
-    emailSupportFrom: string;
-    emailReplyTo: string;
-    smtpUser: string;
-    razorpayKeyId: string;
-    stripePublishableKey: string;
-    enablePublicSignupEnv: boolean;
-    enableGoogleAuthEnv: boolean;
-    enableGithubAuthEnv: boolean;
-    googleClientIdSet: boolean;
-    githubClientIdSet: boolean;
-    supportEmail: string;
-    appTagline: string;
-    jwtExpiresInEnv: string;
-    adminJwtExpiresInEnv: string;
-  };
-  bootstrapStatus?: {
-    nodeEnv: string;
-    appUrl: string;
-    apiUrl: string;
-    jwtConfigured: boolean;
-    encryptionConfigured: boolean;
-    superAdminCount: number;
-  };
-  updatedBy?: string;
-}
-
-interface TriStateSwitchProps {
-  label: string;
-  value: TriStateMode;
-  envLabel: string;
-  effective: boolean;
-  onChange: (next: TriStateMode) => void;
-}
-
-function TriStateSwitch({ label, value, envLabel, effective, onChange }: TriStateSwitchProps) {
+export function EnvWarningBanner({ message }: EnvWarningBannerProps) {
+  if (!message) return null;
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-lg bg-[#F3F1EA]/70 border border-[#DCD8CB]">
-      <div className="min-w-0 flex-1">
-        <div className="font-mono text-xs font-bold text-[#0D0D0C] truncate">{label}</div>
-        <div className="font-mono text-[10px] text-[#6B675C]">
-          Live: <strong className={effective ? 'text-[#1F5A3A]' : 'text-[#D8341B]'}>{effective ? 'ON' : 'OFF'}</strong> · .env default: {envLabel}
-        </div>
-      </div>
-      <div className="inline-flex rounded-md border border-[#DCD8CB] bg-white p-0.5 font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 self-start sm:self-auto">
-        {(['inherit', 'on', 'off'] as TriStateMode[]).map((option) => (
-          <button
-            key={option}
-            type="button"
-            onClick={() => onChange(option)}
-            className={`px-2.5 py-1 rounded transition-colors cursor-pointer whitespace-nowrap ${
-              value === option
-                ? 'bg-[#0D0D0C] text-[#C8F031]'
-                : 'text-[#6B675C] hover:text-[#0D0D0C]'
-            }`}
-          >
-            {option === 'inherit' ? 'Auto (.env)' : option === 'on' ? 'ON' : 'OFF'}
-          </button>
-        ))}
+    <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-mono text-amber-900">
+      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+      <div className="leading-relaxed">
+        <strong>Blocked by server .env:</strong> {message}
       </div>
     </div>
   );
 }
 
-interface SecretInputRowProps {
+interface EnvReadyPillProps {
   label: string;
-  field: SecretFieldName;
-  summary?: SecretStatusSummary;
-  draftValue: string;
-  markedForClear: boolean;
-  placeholder?: string;
-  onDraftChange: (val: string) => void;
-  onToggleClear: () => void;
+  ok: boolean;
+  okText?: string;
+  failText?: string;
 }
 
-function SecretInputRow({
+export function EnvReadyPill({
   label,
-  summary,
-  draftValue,
-  markedForClear,
-  placeholder,
-  onDraftChange,
-  onToggleClear
-}: SecretInputRowProps) {
-  const [reveal, setReveal] = useState(false);
-
-  const badge = markedForClear ? (
-    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-      Clearing override on save
-    </span>
-  ) : summary?.source === 'admin' ? (
-    <span className="px-1.5 py-0.5 rounded bg-[#C8F031] text-[#0D0D0C] text-[10px] font-bold">
-      Admin Encrypted ({summary.mask})
-    </span>
-  ) : summary?.source === 'env' ? (
-    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-      From .env ({summary.mask})
-    </span>
-  ) : (
-    <span className="px-1.5 py-0.5 rounded bg-[#F3F1EA] text-[#6B675C] text-[10px] font-bold">
-      Not configured
+  ok,
+  okText = 'Configured in .env',
+  failText = 'Missing / Off in .env'
+}: EnvReadyPillProps) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] font-bold ${
+        ok
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          : 'bg-amber-50 border-amber-200 text-amber-800'
+      }`}
+    >
+      {ok ? (
+        <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+      ) : (
+        <XCircle className="w-3 h-3 text-amber-600 shrink-0" />
+      )}
+      <span>
+        {label}: {ok ? okText : failText}
+      </span>
     </span>
   );
+}
 
+interface OperationalSwitchProps {
+  label: string;
+  adminValue: boolean;
+  envReady: boolean;
+  envSummary: string;
+  effective: boolean;
+  warning: string | null;
+  onChange: (next: boolean) => void;
+}
+
+function OperationalSwitch({
+  label,
+  adminValue,
+  envReady,
+  envSummary,
+  effective,
+  warning,
+  onChange
+}: OperationalSwitchProps) {
   return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <label className="text-[11px] font-mono text-[#6B675C]">{label}</label>
-        <div className="flex items-center gap-1.5">
-          {badge}
-          {summary?.source === 'admin' && (
-            <button
-              type="button"
-              onClick={onToggleClear}
-              className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-[#D8341B] hover:underline cursor-pointer"
-              title="Clear Admin override and revert to .env fallback"
-            >
-              <RotateCcw className="w-2.5 h-2.5" />
-              <span>{markedForClear ? 'Undo' : 'Revert .env'}</span>
-            </button>
-          )}
+    <div className="space-y-2 p-3 rounded-lg bg-[#F3F1EA]/70 border border-[#DCD8CB]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="font-mono text-xs font-bold text-[#0D0D0C] truncate">{label}</div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-[#6B675C]">
+            <span>
+              Live:{' '}
+              <strong className={effective ? 'text-[#1F5A3A]' : 'text-[#D8341B]'}>
+                {effective ? 'ON' : 'OFF'}
+              </strong>
+            </span>
+            <span>·</span>
+            <span className={envReady ? 'text-emerald-700' : 'text-amber-700'}>
+              .env Master: <strong>{envSummary}</strong>
+            </span>
+          </div>
+        </div>
+
+        <div className="inline-flex rounded-md border border-[#DCD8CB] bg-white p-0.5 font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => onChange(true)}
+            className={`px-3 py-1 rounded transition-colors cursor-pointer ${
+              adminValue
+                ? envReady
+                  ? 'bg-[#0D0D0C] text-[#C8F031]'
+                  : 'bg-amber-600 text-white'
+                : 'text-[#6B675C] hover:text-[#0D0D0C]'
+            }`}
+          >
+            ON
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange(false)}
+            className={`px-3 py-1 rounded transition-colors cursor-pointer ${
+              !adminValue
+                ? 'bg-[#0D0D0C] text-white'
+                : 'text-[#6B675C] hover:text-[#0D0D0C]'
+            }`}
+          >
+            OFF
+          </button>
         </div>
       </div>
 
-      <div className="relative flex items-center">
-        <input
-          type={reveal ? 'text' : 'password'}
-          autoComplete="new-password"
-          value={draftValue}
-          disabled={markedForClear}
-          onChange={(e) => onDraftChange(e.target.value)}
-          placeholder={
-            markedForClear
-              ? 'Will clear Admin DB key on save...'
-              : placeholder || 'Leave blank to keep existing key'
-          }
-          className="w-full px-3 py-2 pr-9 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA] text-xs font-mono text-[#0D0D0C] focus:outline-none focus:border-[#0D0D0C] disabled:opacity-50"
-        />
-        <button
-          type="button"
-          onClick={() => setReveal((r) => !r)}
-          className="absolute right-2.5 text-[#6B675C] hover:text-[#0D0D0C] cursor-pointer"
-          title={reveal ? 'Hide' : 'Show'}
-        >
-          {reveal ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-        </button>
-      </div>
+      <EnvWarningBanner message={warning} />
     </div>
   );
 }
@@ -259,10 +143,6 @@ function SecretInputRow({
 interface LiveControlsPanelProps {
   sysForm: SystemConfigData;
   setSysForm: React.Dispatch<React.SetStateAction<SystemConfigData | null>>;
-  secretDrafts: Partial<Record<SecretFieldName, string>>;
-  setSecretDrafts: React.Dispatch<React.SetStateAction<Partial<Record<SecretFieldName, string>>>>;
-  clearSecrets: SecretFieldName[];
-  setClearSecrets: React.Dispatch<React.SetStateAction<SecretFieldName[]>>;
   savingConfig: boolean;
   onSave: (e: React.FormEvent) => void;
   defaultTestEmail: string;
@@ -271,10 +151,6 @@ interface LiveControlsPanelProps {
 export function LiveControlsPanel({
   sysForm,
   setSysForm,
-  secretDrafts,
-  setSecretDrafts,
-  clearSecrets,
-  setClearSecrets,
   savingConfig,
   onSave,
   defaultTestEmail
@@ -283,22 +159,8 @@ export function LiveControlsPanel({
   const [testEmailTo, setTestEmailTo] = useState(defaultTestEmail);
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
 
-  const hints = sysForm.envFallbackHints;
-  const secrets = sysForm.secrets;
-
-  const setDraft = (field: SecretFieldName, val: string) => {
-    setSecretDrafts((prev) => ({ ...prev, [field]: val }));
-    if (val.trim() && clearSecrets.includes(field)) {
-      setClearSecrets((prev) => prev.filter((k) => k !== field));
-    }
-  };
-
-  const toggleClear = (field: SecretFieldName) => {
-    setClearSecrets((prev) =>
-      prev.includes(field) ? prev.filter((k) => k !== field) : [...prev, field]
-    );
-    setSecretDrafts((prev) => ({ ...prev, [field]: '' }));
-  };
+  const env = sysForm.envStatus;
+  const preview = evaluateClientGatePreview(sysForm);
 
   const handleSendTestEmail = async () => {
     if (!testEmailTo.trim()) {
@@ -323,21 +185,21 @@ export function LiveControlsPanel({
     <form onSubmit={onSave} className="space-y-6">
       {/* Top Action Bar */}
       <div className="bg-white rounded-xl border border-[#DCD8CB] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 space-y-1">
           <h2 className="font-sans font-extrabold text-base text-[#0D0D0C] truncate">
-            Live Environment, Security &amp; API Controls
+            Live Operational Controls (.env Master Gated)
           </h2>
           <p className="text-xs font-mono text-[#6B675C]">
-            Operate Cloudflare Turnstile, Email APIs, Payment Secrets &amp; Auth toggles live from Admin. All API secrets saved here are AES-256-GCM encrypted in MongoDB and fall back to <code className="px-1 bg-[#F3F1EA] rounded">.env</code> when cleared.
+            All API keys, secrets &amp; credentials stay securely in server <code className="px-1 bg-[#F3F1EA] rounded">.env</code>. Use these switches to turn features ON/OFF or switch methods. Formula: <strong>Live = (.env TRUE + keys) AND (Admin ON)</strong>.
           </p>
         </div>
         <button
           type="submit"
           disabled={savingConfig}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
         >
           <Save className="w-4 h-4" />
-          <span>{savingConfig ? 'Saving...' : 'Save Live Controls'}</span>
+          <span>{savingConfig ? 'Saving...' : 'Save Operational Controls'}</span>
         </button>
       </div>
 
@@ -354,70 +216,52 @@ export function LiveControlsPanel({
                   Cloudflare Turnstile Protection
                 </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
-                  Bot check on Login · Signup OTP · Forgot Password · Contact
+                  Bot verification on Login · Signup OTP · Forgot Password · Contact
                 </p>
               </div>
             </div>
             <span
               className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
-                sysForm.turnstileEnabledEffective
+                preview.turnstileEffective
                   ? 'bg-[#C8F031] text-[#0D0D0C]'
                   : 'bg-[#F3F1EA] text-[#6B675C]'
               }`}
             >
-              {sysForm.turnstileEnabledEffective ? 'Active' : 'Off'}
+              {preview.turnstileEffective ? 'Live ON' : 'Live OFF'}
             </span>
           </div>
 
-          <TriStateSwitch
+          <OperationalSwitch
             label="Turnstile Verification"
-            value={sysForm.turnstileMode}
-            envLabel={hints?.turnstileEnabledEnv || 'auto'}
-            effective={sysForm.turnstileEnabledEffective}
-            onChange={(next) => setSysForm({ ...sysForm, turnstileMode: next })}
+            adminValue={sysForm.turnstileAdminEnabled}
+            envReady={Boolean(env?.turnstileEnvReady)}
+            envSummary={
+              env
+                ? `TURNSTILE_ENABLED=${env.turnstileEnvMode}${env.turnstileEnvReady ? ' (Keys Ready)' : ' (Keys Missing / Off)'}`
+                : 'unknown'
+            }
+            effective={preview.turnstileEffective}
+            warning={preview.turnstileWarning}
+            onChange={(next) => setSysForm({ ...sysForm, turnstileAdminEnabled: next })}
           />
 
-          <div className="space-y-1">
-            <label className="block text-[11px] font-mono text-[#6B675C]">
-              Turnstile Site Key (Public Widget Key)
-            </label>
-            <input
-              type="text"
-              value={sysForm.turnstileSiteKey}
-              onChange={(e) => setSysForm({ ...sysForm, turnstileSiteKey: e.target.value })}
-              placeholder={
-                hints?.turnstileSiteKeySet
-                  ? 'Inherited from .env (TURNSTILE_SITE_KEY)'
-                  : 'Paste Cloudflare Site Key (e.g. 0x4AAAAAAA...)'
-              }
-              className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA] text-xs font-mono"
+          <div className="flex flex-wrap gap-2 pt-1">
+            <EnvReadyPill
+              label="TURNSTILE_ENABLED"
+              ok={env?.turnstileEnvMode !== 'false'}
+              okText={env?.turnstileEnvMode || 'auto'}
+              failText="false"
+            />
+            <EnvReadyPill
+              label="Site & Secret Keys"
+              ok={Boolean(env?.turnstileEnvReady)}
+              okText="Configured in .env"
+              failText="Missing in .env"
             />
           </div>
-
-          <SecretInputRow
-            label="Primary Secret Key (Server siteverify)"
-            field="turnstileSecretKey"
-            summary={secrets?.turnstileSecretKey}
-            draftValue={secretDrafts.turnstileSecretKey || ''}
-            markedForClear={clearSecrets.includes('turnstileSecretKey')}
-            placeholder="Paste Cloudflare Secret Key (server-side)"
-            onDraftChange={(v) => setDraft('turnstileSecretKey', v)}
-            onToggleClear={() => toggleClear('turnstileSecretKey')}
-          />
-
-          <SecretInputRow
-            label="Secondary Secret Key (Optional during key rotation)"
-            field="turnstileSecondarySecretKey"
-            summary={secrets?.turnstileSecondarySecretKey}
-            draftValue={secretDrafts.turnstileSecondarySecretKey || ''}
-            markedForClear={clearSecrets.includes('turnstileSecondarySecretKey')}
-            placeholder="Optional 2nd Secret Key if Cloudflare shows two"
-            onDraftChange={(v) => setDraft('turnstileSecondarySecretKey', v)}
-            onToggleClear={() => toggleClear('turnstileSecondarySecretKey')}
-          />
         </div>
 
-        {/* CARD 2: EMAIL ENGINE & SENDER ROUTING */}
+        {/* CARD 2: EMAIL DELIVERY OPERATIONS */}
         <div className="bg-white rounded-xl border border-[#DCD8CB] p-6 space-y-4 shadow-2xs">
           <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -426,123 +270,66 @@ export function LiveControlsPanel({
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
-                  Email Engine &amp; API Routing
+                  Email Delivery Method
                 </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
-                  Switch Resend API Key, SMTP fallback &amp; From headers live
+                  Select live transport priority; API keys &amp; sender headers stay in <code className="px-1 bg-[#F3F1EA] rounded">.env</code>
                 </p>
               </div>
             </div>
             <span className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
-              {sysForm.emailProviderEffective}
+              Live: {preview.emailEffective}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
-            <div>
-              <label className="block text-[11px] text-[#6B675C] mb-1">Provider Mode</label>
-              <select
-                value={sysForm.emailProviderMode}
-                onChange={(e) =>
-                  setSysForm({
-                    ...sysForm,
-                    emailProviderMode: e.target.value as 'inherit' | EmailProviderMode
-                  })
-                }
-                className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-              >
-                <option value="inherit">Auto (.env: {hints?.emailProviderEnv || 'auto'})</option>
-                <option value="auto">Resend Primary → SMTP Fallback</option>
-                <option value="resend_only">Resend API Only</option>
-                <option value="smtp_only">Gmail SMTP Only</option>
-                <option value="disabled">Disabled</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-[#6B675C] mb-1">Reply-To Address</label>
-              <input
-                type="text"
-                value={sysForm.emailReplyTo}
-                onChange={(e) => setSysForm({ ...sysForm, emailReplyTo: e.target.value })}
-                placeholder={hints?.emailReplyTo || siteConfig.supportEmail}
-                className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-              />
-            </div>
+          <div className="font-mono text-xs space-y-1.5">
+            <label htmlFor="admin-email-provider-select" className="block text-[11px] text-[#6B675C]">
+              Delivery Routing Method
+            </label>
+            <select
+              id="admin-email-provider-select"
+              value={sysForm.emailProvider}
+              onChange={(e) =>
+                setSysForm({
+                  ...sysForm,
+                  emailProvider: e.target.value as EmailProviderMode
+                })
+              }
+              className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
+            >
+              <option value="auto">Resend Primary → SMTP Fallback</option>
+              <option value="resend_only">Resend API Only</option>
+              <option value="smtp_only">SMTP Relay Only</option>
+              <option value="disabled">Disabled (Email OFF)</option>
+            </select>
           </div>
 
-          <SecretInputRow
-            label="Resend API Key"
-            field="resendApiKey"
-            summary={secrets?.resendApiKey}
-            draftValue={secretDrafts.resendApiKey || ''}
-            markedForClear={clearSecrets.includes('resendApiKey')}
-            placeholder="Paste re_... key to override .env RESEND_API_KEY"
-            onDraftChange={(v) => setDraft('resendApiKey', v)}
-            onToggleClear={() => toggleClear('resendApiKey')}
-          />
+          <EnvWarningBanner message={preview.emailWarning} />
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono text-xs">
-            <div>
-              <label className="block text-[10px] text-[#6B675C] uppercase mb-1">Alerts From</label>
-              <input
-                type="text"
-                value={sysForm.emailFrom}
-                onChange={(e) => setSysForm({ ...sysForm, emailFrom: e.target.value })}
-                placeholder={hints?.emailFrom || `${siteConfig.name} <alerts@${supportEmailDomain}>`}
-                className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] text-[#6B675C] uppercase mb-1">
-                No-Reply From
-              </label>
-              <input
-                type="text"
-                value={sysForm.emailNoreplyFrom}
-                onChange={(e) => setSysForm({ ...sysForm, emailNoreplyFrom: e.target.value })}
-                placeholder={hints?.emailNoreplyFrom || `${siteConfig.name} <noreply@${supportEmailDomain}>`}
-                className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] text-[#6B675C] uppercase mb-1">Support From</label>
-              <input
-                type="text"
-                value={sysForm.emailSupportFrom}
-                onChange={(e) => setSysForm({ ...sysForm, emailSupportFrom: e.target.value })}
-                placeholder={hints?.emailSupportFrom || `${siteConfig.name} <${siteConfig.supportEmail}>`}
-                className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
-            <div>
-              <label className="block text-[11px] text-[#6B675C] mb-1">
-                Gmail SMTP User (Fallback)
-              </label>
-              <input
-                type="text"
-                value={sysForm.smtpUser}
-                onChange={(e) => setSysForm({ ...sysForm, smtpUser: e.target.value })}
-                placeholder={hints?.smtpUser || 'you@gmail.com'}
-                className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-              />
-            </div>
-            <SecretInputRow
-              label="Gmail SMTP App Password"
-              field="smtpPass"
-              summary={secrets?.smtpPass}
-              draftValue={secretDrafts.smtpPass || ''}
-              markedForClear={clearSecrets.includes('smtpPass')}
-              placeholder="16-char App Password"
-              onDraftChange={(v) => setDraft('smtpPass', v)}
-              onToggleClear={() => toggleClear('smtpPass')}
+          <div className="flex flex-wrap gap-2">
+            <EnvReadyPill
+              label="EMAIL_PROVIDER"
+              ok={env?.emailProviderEnv !== 'disabled'}
+              okText={env?.emailProviderEnv || 'auto'}
+              failText="disabled"
             />
+            <EnvReadyPill label="Resend Key" ok={Boolean(env?.resendConfigured)} />
+            <EnvReadyPill label="SMTP Credentials" ok={Boolean(env?.smtpConfigured)} />
           </div>
+
+          {env && (
+            <div className="rounded-lg bg-[#F3F1EA]/70 border border-[#DCD8CB] px-3 py-2 font-mono text-[10px] text-[#6B675C] space-y-0.5">
+              <div className="truncate">
+                <strong>Alerts From (.env):</strong> {env.emailFromEnv}
+              </div>
+              <div className="truncate">
+                <strong>Reply-To (.env):</strong> {env.emailReplyToEnv || '(none)'}
+              </div>
+            </div>
+          )}
 
           {/* Send Test Email */}
-          <div className="pt-2 border-t border-[#DCD8CB] space-y-2">
+          <div className="pt-2 border-t border-[#DCD8CB] space-y-1.5">
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="email"
@@ -561,13 +348,10 @@ export function LiveControlsPanel({
                 <span>{sendingTestEmail ? 'Sending...' : 'Send Test Email'}</span>
               </button>
             </div>
-            <p className="text-[10px] font-mono text-[#6B675C]">
-              Save changes before testing if you edited the Resend key or SMTP settings above.
-            </p>
           </div>
         </div>
 
-        {/* CARD 3: PAYMENT GATEWAY KEYS & SECRETS */}
+        {/* CARD 3: PAYMENT GATEWAY OPERATIONS */}
         <div className="bg-white rounded-xl border border-[#DCD8CB] p-6 space-y-4 shadow-2xs">
           <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -576,135 +360,95 @@ export function LiveControlsPanel({
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
-                  Payment Gateway API Keys
+                  Payment Checkout &amp; Method
                 </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
-                  UPI VPA, Razorpay &amp; Stripe encrypted keys
+                  Toggle online checkout ON/OFF or switch payment method (<code className="px-1 bg-[#F3F1EA] rounded">.env</code> keys locked on server)
                 </p>
               </div>
             </div>
-            <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0">
-              <input
-                type="checkbox"
-                checked={sysForm.paymentsEnabled}
-                onChange={(e) => setSysForm({ ...sysForm, paymentsEnabled: e.target.checked })}
-                className="w-4 h-4 accent-[#0D0D0C]"
-              />
-              <span className="font-mono text-xs font-bold uppercase">
-                {sysForm.paymentsEnabled ? 'Checkout ON' : 'Checkout OFF'}
-              </span>
+            <span
+              className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
+                preview.paymentsEffective
+                  ? 'bg-[#C8F031] text-[#0D0D0C]'
+                  : 'bg-[#F3F1EA] text-[#6B675C]'
+              }`}
+            >
+              {preview.paymentsEffective ? 'Live ON' : 'Live OFF'}
+            </span>
+          </div>
+
+          <OperationalSwitch
+            label="Online Checkout Availability"
+            adminValue={sysForm.paymentsAdminEnabled}
+            envReady={
+              Boolean(env?.paymentsEnvEnabled) &&
+              Boolean(env?.providersConfigured?.[sysForm.paymentProvider])
+            }
+            envSummary={
+              env
+                ? `PAYMENTS_ENABLED=${env.paymentsEnvEnabled ? 'true' : 'false'}${
+                    env.paymentsEnvEnabled
+                      ? env.providersConfigured?.[sysForm.paymentProvider]
+                        ? ` · ${sysForm.paymentProvider.toUpperCase()} Ready`
+                        : ` · ${sysForm.paymentProvider.toUpperCase()} Keys Missing`
+                      : ''
+                  }`
+                : 'unknown'
+            }
+            effective={preview.paymentsEffective}
+            warning={preview.paymentsWarning}
+            onChange={(next) => setSysForm({ ...sysForm, paymentsAdminEnabled: next })}
+          />
+
+          <div className="font-mono text-xs space-y-1.5">
+            <label htmlFor="admin-payment-method-select" className="block text-[11px] text-[#6B675C]">
+              Active Payment Method
             </label>
+            <select
+              id="admin-payment-method-select"
+              value={sysForm.paymentProvider}
+              onChange={(e) =>
+                setSysForm({
+                  ...sysForm,
+                  paymentProvider: e.target.value as PaymentProviderType
+                })
+              }
+              className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
+            >
+              <option value="razorpay">Razorpay (Cards, UPI, NetBanking)</option>
+              <option value="stripe">Stripe Checkout</option>
+              <option value="upi_qr">Direct UPI QR + UTR Verification</option>
+              <option value="manual">Manual Invoice Only</option>
+            </select>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
-            <div>
-              <label className="block text-[11px] text-[#6B675C] mb-1">Provider</label>
-              <select
-                value={sysForm.paymentProvider}
-                onChange={(e) =>
-                  setSysForm({
-                    ...sysForm,
-                    paymentProvider: e.target.value as SystemConfigData['paymentProvider']
-                  })
+          {/* Read-only server .env gateway readiness badges */}
+          <div className="space-y-1.5 pt-1">
+            <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#6B675C]">
+              Server .env Gateway Readiness (Read-Only)
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <EnvReadyPill
+                label="PAYMENTS_ENABLED"
+                ok={Boolean(env?.paymentsEnvEnabled)}
+                okText="true"
+                failText="false"
+              />
+              <EnvReadyPill
+                label="Razorpay Keys"
+                ok={Boolean(env?.providersConfigured?.razorpay)}
+                okText={
+                  env?.razorpayKeyIdPreview ? `Ready (${env.razorpayKeyIdPreview})` : 'Ready'
                 }
-                className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-              >
-                <option value="upi_qr">UPI QR + UTR</option>
-                <option value="razorpay">Razorpay</option>
-                <option value="stripe">Stripe</option>
-                <option value="manual">Manual Invoice</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-[#6B675C] mb-1">UPI VPA</label>
-              <input
-                type="text"
-                value={sysForm.upiVpa}
-                onChange={(e) => setSysForm({ ...sysForm, upiVpa: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
               />
+              <EnvReadyPill label="Stripe Key" ok={Boolean(env?.providersConfigured?.stripe)} />
+              <EnvReadyPill label="UPI VPA" ok={Boolean(env?.providersConfigured?.upi_qr)} />
             </div>
-            <div>
-              <label className="block text-[11px] text-[#6B675C] mb-1">UPI Payee Name</label>
-              <input
-                type="text"
-                value={sysForm.upiPayeeName}
-                onChange={(e) => setSysForm({ ...sysForm, upiPayeeName: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-              />
-            </div>
-          </div>
-
-          <div className="pt-2 border-t border-[#DCD8CB] space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
-              <div>
-                <label className="block text-[11px] text-[#6B675C] mb-1">Razorpay Key ID</label>
-                <input
-                  type="text"
-                  value={sysForm.razorpayKeyId}
-                  onChange={(e) => setSysForm({ ...sysForm, razorpayKeyId: e.target.value })}
-                  placeholder={hints?.razorpayKeyId || 'rzp_live_... or .env'}
-                  className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-                />
-              </div>
-              <SecretInputRow
-                label="Razorpay Key Secret"
-                field="razorpayKeySecret"
-                summary={secrets?.razorpayKeySecret}
-                draftValue={secretDrafts.razorpayKeySecret || ''}
-                markedForClear={clearSecrets.includes('razorpayKeySecret')}
-                onDraftChange={(v) => setDraft('razorpayKeySecret', v)}
-                onToggleClear={() => toggleClear('razorpayKeySecret')}
-              />
-            </div>
-
-            <SecretInputRow
-              label="Razorpay Webhook Secret"
-              field="razorpayWebhookSecret"
-              summary={secrets?.razorpayWebhookSecret}
-              draftValue={secretDrafts.razorpayWebhookSecret || ''}
-              markedForClear={clearSecrets.includes('razorpayWebhookSecret')}
-              onDraftChange={(v) => setDraft('razorpayWebhookSecret', v)}
-              onToggleClear={() => toggleClear('razorpayWebhookSecret')}
-            />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs pt-2 border-t border-dashed border-[#DCD8CB]">
-              <div>
-                <label className="block text-[11px] text-[#6B675C] mb-1">
-                  Stripe Publishable Key
-                </label>
-                <input
-                  type="text"
-                  value={sysForm.stripePublishableKey}
-                  onChange={(e) => setSysForm({ ...sysForm, stripePublishableKey: e.target.value })}
-                  placeholder={hints?.stripePublishableKey || 'pk_live_... or .env'}
-                  className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-                />
-              </div>
-              <SecretInputRow
-                label="Stripe Secret Key"
-                field="stripeSecretKey"
-                summary={secrets?.stripeSecretKey}
-                draftValue={secretDrafts.stripeSecretKey || ''}
-                markedForClear={clearSecrets.includes('stripeSecretKey')}
-                onDraftChange={(v) => setDraft('stripeSecretKey', v)}
-                onToggleClear={() => toggleClear('stripeSecretKey')}
-              />
-            </div>
-
-            <SecretInputRow
-              label="Stripe Webhook Secret"
-              field="stripeWebhookSecret"
-              summary={secrets?.stripeWebhookSecret}
-              draftValue={secretDrafts.stripeWebhookSecret || ''}
-              markedForClear={clearSecrets.includes('stripeWebhookSecret')}
-              onDraftChange={(v) => setDraft('stripeWebhookSecret', v)}
-              onToggleClear={() => toggleClear('stripeWebhookSecret')}
-            />
           </div>
         </div>
 
-        {/* CARD 4: AUTH FEATURE FLAGS, OAUTH SECRETS & BRAND CONTROLS */}
+        {/* CARD 4: AUTH ACCESS, SESSIONS & MAINTENANCE */}
         <div className="bg-white rounded-xl border border-[#DCD8CB] p-6 space-y-4 shadow-2xs">
           <div className="flex items-center justify-between gap-3 border-b border-[#DCD8CB] pb-3">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -713,60 +457,55 @@ export function LiveControlsPanel({
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
-                  Auth Providers &amp; Public Site Controls
+                  Auth Access, Sessions &amp; Maintenance
                 </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
-                  Toggle signups, OAuth logins, support email &amp; maintenance notice
+                  Toggle Signups, OAuth Sign-In, Session Expiry &amp; Maintenance Mode
                 </p>
               </div>
             </div>
           </div>
 
           <div className="space-y-2.5">
-            <TriStateSwitch
+            <OperationalSwitch
               label="Public Account Signups"
-              value={sysForm.enablePublicSignupMode}
-              envLabel={hints?.enablePublicSignupEnv ? 'true' : 'false'}
-              effective={sysForm.enablePublicSignupEffective}
-              onChange={(next) => setSysForm({ ...sysForm, enablePublicSignupMode: next })}
+              adminValue={sysForm.enablePublicSignupAdmin}
+              envReady={Boolean(env?.publicSignupEnvEnabled)}
+              envSummary={`ENABLE_PUBLIC_SIGNUP=${env?.publicSignupEnvEnabled ? 'true' : 'false'}`}
+              effective={preview.publicSignupEffective}
+              warning={preview.publicSignupWarning}
+              onChange={(next) => setSysForm({ ...sysForm, enablePublicSignupAdmin: next })}
             />
-            <TriStateSwitch
+            <OperationalSwitch
               label="Google OAuth Sign-In"
-              value={sysForm.enableGoogleAuthMode}
-              envLabel={hints?.enableGoogleAuthEnv ? 'true' : 'false'}
-              effective={sysForm.enableGoogleAuthEffective}
-              onChange={(next) => setSysForm({ ...sysForm, enableGoogleAuthMode: next })}
+              adminValue={sysForm.enableGoogleAuthAdmin}
+              envReady={Boolean(env?.googleEnvReady)}
+              envSummary={
+                env
+                  ? `ENABLE_GOOGLE_AUTH=${env.googleAuthEnvFlag ? 'true' : 'false'}${
+                      env.googleEnvReady ? ' (Keys Ready)' : ' (Off / Keys Missing)'
+                    }`
+                  : 'unknown'
+              }
+              effective={preview.googleAuthEffective}
+              warning={preview.googleAuthWarning}
+              onChange={(next) => setSysForm({ ...sysForm, enableGoogleAuthAdmin: next })}
             />
-            <TriStateSwitch
+            <OperationalSwitch
               label="GitHub OAuth Sign-In"
-              value={sysForm.enableGithubAuthMode}
-              envLabel={hints?.enableGithubAuthEnv ? 'true' : 'false'}
-              effective={sysForm.enableGithubAuthEffective}
-              onChange={(next) => setSysForm({ ...sysForm, enableGithubAuthMode: next })}
+              adminValue={sysForm.enableGithubAuthAdmin}
+              envReady={Boolean(env?.githubEnvReady)}
+              envSummary={
+                env
+                  ? `ENABLE_GITHUB_AUTH=${env.githubAuthEnvFlag ? 'true' : 'false'}${
+                      env.githubEnvReady ? ' (Keys Ready)' : ' (Off / Keys Missing)'
+                    }`
+                  : 'unknown'
+              }
+              effective={preview.githubAuthEffective}
+              warning={preview.githubAuthWarning}
+              onChange={(next) => setSysForm({ ...sysForm, enableGithubAuthAdmin: next })}
             />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
-            <div>
-              <label className="block text-[11px] text-[#6B675C] mb-1">Public Support Email</label>
-              <input
-                type="email"
-                value={sysForm.supportEmail}
-                onChange={(e) => setSysForm({ ...sysForm, supportEmail: e.target.value })}
-                placeholder={hints?.supportEmail || siteConfig.supportEmail}
-                className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-[#6B675C] mb-1">Auth Page Tagline</label>
-              <input
-                type="text"
-                value={sysForm.appTagline}
-                onChange={(e) => setSysForm({ ...sysForm, appTagline: e.target.value })}
-                placeholder={hints?.appTagline || siteConfig.tagline}
-                className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
-              />
-            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs pt-1">
@@ -782,7 +521,7 @@ export function LiveControlsPanel({
                 onChange={(e) => setSysForm({ ...sysForm, jwtExpiresIn: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
               >
-                <option value="">Auto (.env: {hints?.jwtExpiresInEnv || '7d'})</option>
+                <option value="">Server .env default ({env?.jwtExpiresInEnv || '7d'})</option>
                 <option value="1h">1 Hour (1h)</option>
                 <option value="12h">12 Hours (12h)</option>
                 <option value="1d">1 Day / 24h (1d)</option>
@@ -809,7 +548,7 @@ export function LiveControlsPanel({
                 onChange={(e) => setSysForm({ ...sysForm, adminJwtExpiresIn: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
               >
-                <option value="">Auto (.env: {hints?.adminJwtExpiresInEnv || '1d'})</option>
+                <option value="">Server .env default ({env?.adminJwtExpiresInEnv || '1d'})</option>
                 <option value="1h">1 Hour (1h)</option>
                 <option value="6h">6 Hours (6h)</option>
                 <option value="12h">12 Hours (12h)</option>
@@ -825,12 +564,22 @@ export function LiveControlsPanel({
               </select>
             </div>
           </div>
-          <p className="text-[10px] font-mono text-[#6B675C] -mt-2">
-            Applies to all newly issued login/OAuth tokens. Admin defaults to 1d for tighter security; Users default to 7d.
-          </p>
 
-          <div className="space-y-1.5 font-mono text-xs">
-            <label className="block text-[11px] text-[#6B675C]">Maintenance Banner Message</label>
+          <div className="space-y-1.5 font-mono text-xs pt-1 border-t border-[#DCD8CB]">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11px] text-[#6B675C]">Maintenance Banner Message</label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sysForm.maintenanceMode}
+                  onChange={(e) => setSysForm({ ...sysForm, maintenanceMode: e.target.checked })}
+                  className="w-3.5 h-3.5 accent-[#D8341B]"
+                />
+                <span className="text-[10px] font-bold uppercase text-[#D8341B]">
+                  Maintenance Mode
+                </span>
+              </label>
+            </div>
             <input
               type="text"
               value={sysForm.maintenanceMessage}
@@ -839,55 +588,16 @@ export function LiveControlsPanel({
             />
           </div>
 
-          <details className="rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]/40 p-3">
-            <summary className="cursor-pointer font-mono text-xs font-bold text-[#0D0D0C]">
-              OAuth Client Credentials (Google &amp; GitHub Override)
-            </summary>
-            <div className="mt-3 space-y-3 font-mono text-xs">
-              <div>
-                <label className="block text-[11px] text-[#6B675C] mb-1">Google Client ID</label>
-                <input
-                  type="text"
-                  value={sysForm.googleClientId}
-                  onChange={(e) => setSysForm({ ...sysForm, googleClientId: e.target.value })}
-                  placeholder={
-                    hints?.googleClientIdSet ? 'Inherited from .env' : 'Google Client ID'
-                  }
-                  className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white"
-                />
+          {env && (
+            <div className="rounded-lg bg-[#F3F1EA]/70 border border-[#DCD8CB] px-3 py-2 font-mono text-[10px] text-[#6B675C] space-y-0.5">
+              <div className="truncate">
+                <strong>Support Email (.env):</strong> {env.supportEmailEnv}
               </div>
-              <SecretInputRow
-                label="Google Client Secret"
-                field="googleClientSecret"
-                summary={secrets?.googleClientSecret}
-                draftValue={secretDrafts.googleClientSecret || ''}
-                markedForClear={clearSecrets.includes('googleClientSecret')}
-                onDraftChange={(v) => setDraft('googleClientSecret', v)}
-                onToggleClear={() => toggleClear('googleClientSecret')}
-              />
-              <div>
-                <label className="block text-[11px] text-[#6B675C] mb-1">GitHub Client ID</label>
-                <input
-                  type="text"
-                  value={sysForm.githubClientId}
-                  onChange={(e) => setSysForm({ ...sysForm, githubClientId: e.target.value })}
-                  placeholder={
-                    hints?.githubClientIdSet ? 'Inherited from .env' : 'GitHub Client ID'
-                  }
-                  className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white"
-                />
+              <div className="truncate">
+                <strong>Auth Tagline (.env):</strong> {env.appTaglineEnv}
               </div>
-              <SecretInputRow
-                label="GitHub Client Secret"
-                field="githubClientSecret"
-                summary={secrets?.githubClientSecret}
-                draftValue={secretDrafts.githubClientSecret || ''}
-                markedForClear={clearSecrets.includes('githubClientSecret')}
-                onDraftChange={(v) => setDraft('githubClientSecret', v)}
-                onToggleClear={() => toggleClear('githubClientSecret')}
-              />
             </div>
-          </details>
+          )}
         </div>
       </div>
 
@@ -897,7 +607,7 @@ export function LiveControlsPanel({
           <div className="flex items-center gap-2 min-w-0">
             <Server className="w-4 h-4 text-[#1F5A3A] shrink-0" />
             <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
-              Bootstrap Infrastructure (.env Only — Locked for Security)
+              Server .env Infrastructure (Read-Only)
             </h3>
           </div>
           <div className="flex flex-wrap gap-2 font-mono text-[11px]">
@@ -911,11 +621,10 @@ export function LiveControlsPanel({
               API_URL: <strong>{sysForm.bootstrapStatus.apiUrl}</strong>
             </span>
             <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 max-w-full">
-              JWT Secret: {sysForm.bootstrapStatus.jwtConfigured ? 'Configured' : 'Missing'}
+              JWT_SECRET: {sysForm.bootstrapStatus.jwtConfigured ? 'Configured' : 'Missing'}
             </span>
             <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 max-w-full">
-              DB Secret Encryption (AES-256-GCM):{' '}
-              {sysForm.bootstrapStatus.encryptionConfigured ? 'Active' : 'Missing'}
+              ENCRYPTION_KEY: {sysForm.bootstrapStatus.encryptionConfigured ? 'Configured' : 'Missing'}
             </span>
             <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] max-w-full">
               Super-Admins: <strong>{sysForm.bootstrapStatus.superAdminCount}</strong>
@@ -932,7 +641,7 @@ export function LiveControlsPanel({
           className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap"
         >
           <Save className="w-4 h-4 shrink-0" />
-          <span>{savingConfig ? 'Saving...' : 'Save Live Controls'}</span>
+          <span>{savingConfig ? 'Saving...' : 'Save Operational Controls'}</span>
         </button>
       </div>
     </form>
