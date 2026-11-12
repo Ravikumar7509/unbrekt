@@ -33,7 +33,7 @@ export default function GetStarted() {
               {/* Category Pill */}
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#DCD8CB] text-xs font-mono text-[#0D0D0C] shadow-2xs mb-4">
                 <span className="w-2 h-2 rounded-full bg-[#1F5A3A]" />
-                <span className="font-semibold">Security & Privacy</span>
+                <span className="font-semibold">Security</span>
               </div>
 
               <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans leading-[1.12]">

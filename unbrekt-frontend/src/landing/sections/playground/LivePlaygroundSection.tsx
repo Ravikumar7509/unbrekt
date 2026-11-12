@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../../shared/lib/api';
 import { useToast } from '../../../shared/ui/useToast';
+import { siteConfig } from '../../../config/site';
 
 interface PlaygroundFinding {
   tool: string;
@@ -318,7 +319,7 @@ export default function LivePlaygroundSection() {
                 <ShieldCheck className="w-10 h-10 text-[#C8F031]" />
                 <div className="text-sm font-bold text-white">Ready to verify your agent contract</div>
                 <p className="text-xs max-w-md leading-relaxed">
-                  Click <strong className="text-[#C8F031]">Run Firewall Scan</strong> on the default rug-pull scenario to watch Unbrekt flag hidden Unicode/prompt overrides, exfiltration instructions, smuggling parameters, and breaking required-field drift in milliseconds.
+                  Click <strong className="text-[#C8F031]">Run Firewall Scan</strong> on the default rug-pull scenario to watch {siteConfig.name} flag hidden Unicode/prompt overrides, exfiltration instructions, smuggling parameters, and breaking required-field drift in milliseconds.
                 </p>
               </div>
             ) : (

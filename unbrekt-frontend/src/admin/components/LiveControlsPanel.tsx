@@ -13,6 +13,11 @@ import {
 } from 'lucide-react';
 import { api } from '../../shared/lib/api';
 import { useToast } from '../../shared/ui/useToast';
+import { siteConfig } from '../../config/site';
+
+const supportEmailDomain = siteConfig.supportEmail.includes('@')
+  ? siteConfig.supportEmail.split('@')[1]
+  : 'unbrekt.com';
 
 export type SecretFieldName =
   | 'resendApiKey'
@@ -459,7 +464,7 @@ export function LiveControlsPanel({
                 type="text"
                 value={sysForm.emailReplyTo}
                 onChange={(e) => setSysForm({ ...sysForm, emailReplyTo: e.target.value })}
-                placeholder={hints?.emailReplyTo || 'support@unbrekt.com'}
+                placeholder={hints?.emailReplyTo || siteConfig.supportEmail}
                 className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
               />
             </div>
@@ -483,7 +488,7 @@ export function LiveControlsPanel({
                 type="text"
                 value={sysForm.emailFrom}
                 onChange={(e) => setSysForm({ ...sysForm, emailFrom: e.target.value })}
-                placeholder={hints?.emailFrom || 'Unbrekt <alerts@unbrekt.com>'}
+                placeholder={hints?.emailFrom || `${siteConfig.name} <alerts@${supportEmailDomain}>`}
                 className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
               />
             </div>
@@ -495,7 +500,7 @@ export function LiveControlsPanel({
                 type="text"
                 value={sysForm.emailNoreplyFrom}
                 onChange={(e) => setSysForm({ ...sysForm, emailNoreplyFrom: e.target.value })}
-                placeholder={hints?.emailNoreplyFrom || 'Unbrekt <noreply@unbrekt.com>'}
+                placeholder={hints?.emailNoreplyFrom || `${siteConfig.name} <noreply@${supportEmailDomain}>`}
                 className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
               />
             </div>
@@ -505,7 +510,7 @@ export function LiveControlsPanel({
                 type="text"
                 value={sysForm.emailSupportFrom}
                 onChange={(e) => setSysForm({ ...sysForm, emailSupportFrom: e.target.value })}
-                placeholder={hints?.emailSupportFrom || 'Unbrekt <support@unbrekt.com>'}
+                placeholder={hints?.emailSupportFrom || `${siteConfig.name} <${siteConfig.supportEmail}>`}
                 className="w-full px-2.5 py-1.5 rounded border border-[#DCD8CB] bg-[#F3F1EA]"
               />
             </div>
@@ -748,7 +753,7 @@ export function LiveControlsPanel({
                 type="email"
                 value={sysForm.supportEmail}
                 onChange={(e) => setSysForm({ ...sysForm, supportEmail: e.target.value })}
-                placeholder={hints?.supportEmail || 'support@unbrekt.com'}
+                placeholder={hints?.supportEmail || siteConfig.supportEmail}
                 className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
               />
             </div>
@@ -758,7 +763,7 @@ export function LiveControlsPanel({
                 type="text"
                 value={sysForm.appTagline}
                 onChange={(e) => setSysForm({ ...sysForm, appTagline: e.target.value })}
-                placeholder={hints?.appTagline || 'Nothing breaks in production.'}
+                placeholder={hints?.appTagline || siteConfig.tagline}
                 className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
               />
             </div>

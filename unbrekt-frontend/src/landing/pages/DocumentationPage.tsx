@@ -252,7 +252,7 @@ export default function DocumentationPage() {
   const cliUsageExample = `# 1. Scan an MCP endpoint (JSON-RPC, Streamable SSE, or Legacy /sse) with poisoning checks
 unbrekt scan https://mcp.example.com/mcp --type mcp --token YOUR_BEARER_TOKEN --fail-on-breaking
 
-# 2. Inspect a local MCP stdio server (shell: false) & push snapshots cleanly to Unbrekt Cloud
+# 2. Inspect a local MCP stdio server (shell: false) & push snapshots cleanly to ${siteConfig.name} Cloud
 unbrekt scan --stdio "npx -y @modelcontextprotocol/server-filesystem ." --push --api-key ubk_... --project prod-agents --dep local-fs --fail-on-breaking
 
 # 3. Export a canonical tool schema snapshot locally
@@ -347,13 +347,13 @@ jobs:
             </nav>
             <div className="pt-3 border-t border-[#DCD8CB] space-y-2">
               <div className="text-[11px] font-mono text-[#6B675C]">
-                Need endpoint onboarding help?
+                Need help getting started?
               </div>
               <Link
-                to={isLoggedIn ? '/app/support' : '/#contact'}
+                to={isLoggedIn ? '/app/support' : '/contact'}
                 className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-[#1F5A3A] hover:underline"
               >
-                <span>Contact Engineering</span>
+                <span>Contact Support</span>
                 <ArrowRight className="w-3 h-3" />
               </Link>
             </div>
@@ -366,13 +366,13 @@ jobs:
           <section className="rounded-xl border border-[#DCD8CB] bg-white p-6 sm:p-10 shadow-sm">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#E3EFE7] border border-[#1F5A3A]/20 text-[11px] font-mono font-bold uppercase tracking-wider text-[#1F5A3A] mb-4">
               <Layers className="w-3.5 h-3.5" />
-              <span>Platform Reference</span>
+              <span>Platform Guide</span>
             </div>
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-3">
               {siteConfig.name} Documentation
             </h1>
             <p className="text-sm sm:text-base text-[#6B675C] leading-relaxed max-w-2xl">
-              Learn how to monitor remote HTTP/SSE MCP servers, local CLI stdio processes, OpenAI tool schemas, and REST APIs—sync snapshots cleanly from CI/CD, auto-discover GitHub agent mappings, run guarded read-only canaries, and open multi-file remediation PRs.
+              Connect your MCP servers, OpenAI tools, or REST APIs—catch breaking changes early, spot security risks, and alert your team before agents break.
             </p>
           </section>
 
@@ -388,24 +388,24 @@ jobs:
               <div className="p-4 rounded-lg bg-[#F3F1EA] border border-[#DCD8CB] space-y-2">
                 <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 1 · CREATE PROJECT</div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Create a project workspace in <Link to="/app/projects" className="text-[#1F5A3A] underline font-semibold">/app/projects</Link> and map agent names manually or via opt-in <strong className="text-[#0D0D0C]">Discover from GitHub</strong>.
+                  Create a project in <Link to="/app/projects" className="text-[#1F5A3A] underline font-semibold">Projects</Link> and add your AI agents manually or import them from GitHub.
                 </p>
               </div>
               <div className="p-4 rounded-lg bg-[#F3F1EA] border border-[#DCD8CB] space-y-2">
-                <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 2 · CONNECT OR PUSH</div>
+                <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 2 · CONNECT A SERVER</div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Register a remote URL (<code className="text-[#0D0D0C]">mcp</code>, <code className="text-[#0D0D0C]">openai</code>, or <code className="text-[#0D0D0C]">api</code>) or run local <code className="text-[#0D0D0C]">unbrekt scan --stdio &quot;...&quot; --push</code> with a scoped <code className="text-[#0D0D0C]">ubk_</code> API key.
+                  Add your server URL, or connect a local server using your CLI API key (<code className="text-[#0D0D0C]">unbrekt scan --stdio &quot;...&quot; --push</code>).
                 </p>
               </div>
               <div className="p-4 rounded-lg bg-[#F3F1EA] border border-[#DCD8CB] space-y-2">
-                <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 3 · ALERTS, CANARIES &amp; PRS</div>
+                <div className="font-mono text-xs font-bold text-[#0D0D0C]">STEP 3 · TURN ON ALERTS</div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Configure email or Slack webhooks in <Link to="/app/alerts" className="text-[#1F5A3A] underline font-semibold">/app/alerts</Link>, optionally enable read-only canary probes, and review multi-file GitHub PR patches.
+                  Set up Email or Slack notifications in <Link to="/app/alerts" className="text-[#1F5A3A] underline font-semibold">Alerts</Link>, enable optional health checks, and get automatic fix PRs on GitHub.
                 </p>
               </div>
             </div>
             <div className="p-4 rounded-lg bg-[#E3EFE7]/60 border border-[#1F5A3A]/20 text-xs text-[#3A3832] leading-relaxed">
-              <strong className="text-[#0D0D0C] font-mono uppercase">Blast-Radius Tip:</strong> Mapping agents to tools (for example <code className="bg-white px-1 py-0.5 rounded border border-[#DCD8CB] font-mono text-[#0D0D0C]">triage-agent → [&quot;create_issue&quot;, &quot;assign_owner&quot;]</code>)—either in AgentsTab or inferred from repo <code className="bg-white px-1 py-0.5 rounded border border-[#DCD8CB] font-mono text-[#0D0D0C]">mcp.json</code>/source files—lets Unbrekt pinpoint which agents break when schemas drift.
+              <strong className="text-[#0D0D0C] font-mono uppercase">Tip:</strong> Connect each agent to the tools it uses (for example, <code className="bg-white px-1 py-0.5 rounded border border-[#DCD8CB] font-mono text-[#0D0D0C]">triage-agent → create_issue</code>) in the <strong className="text-[#0D0D0C]">Agents</strong> tab or via GitHub—so {siteConfig.name} shows which agents are affected when a tool changes.
             </div>
           </section>
 
@@ -420,7 +420,7 @@ jobs:
                 MCP (HTTP, SSE &amp; CLI Stdio), OpenAI &amp; REST APIs
               </h2>
               <p className="text-sm text-[#6B675C]">
-                Every scan resolves remote HTTP/HTTPS JSON definitions or local CLI <code className="font-mono text-xs bg-[#F3F1EA] px-1.5 py-0.5 rounded border border-[#DCD8CB] text-[#0D0D0C]">stdio</code> handshakes into canonical <code className="font-mono text-xs bg-[#F3F1EA] px-1.5 py-0.5 rounded border border-[#DCD8CB] text-[#0D0D0C]">MCPTool</code> contracts with a 20-second timeout, 2 MB response ceiling, and 250-tool cap per dependency.
+                Scans support both remote URLs and local CLI <code className="font-mono text-xs bg-[#F3F1EA] px-1.5 py-0.5 rounded border border-[#DCD8CB] text-[#0D0D0C]">stdio</code> servers, tracking up to 250 tools per server cleanly in one place.
               </p>
             </div>
 
@@ -440,7 +440,7 @@ jobs:
                   <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A] whitespace-nowrap shrink-0">cli --stdio</code>
                 </div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Runs local <code className="font-mono text-[#0D0D0C]">stdio</code> MCP commands safely on your machine or CI and syncs tool snapshots to Unbrekt Cloud.
+                  Runs local <code className="font-mono text-[#0D0D0C]">stdio</code> MCP commands safely on your machine or CI and syncs tool snapshots to {siteConfig.name} Cloud.
                 </p>
               </div>
               <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2 min-w-0">
@@ -474,7 +474,7 @@ jobs:
             <div className="p-3.5 rounded-lg bg-[#E3EFE7]/60 border border-[#1F5A3A]/20 flex items-start gap-2.5 text-xs text-[#3A3832]">
               <AlertTriangle className="w-4 h-4 text-[#1F5A3A] shrink-0 mt-0.5" />
               <span>
-                <strong className="text-[#0D0D0C]">Security Separation for Local stdio:</strong> Unbrekt Cloud never executes your local <code className="font-mono text-[#0D0D0C]">stdio</code> commands on cloud servers. Run <code className="font-mono text-[#0D0D0C]">unbrekt scan --stdio &quot;...&quot; --push --api-key ubk_...</code> from your workstation or CI runner—only tool contract definitions are synced to your project, and cloud scans automatically skip local <code className="font-mono text-[#0D0D0C]">stdio://</code> entries.
+                <strong className="text-[#0D0D0C]">Security Separation for Local stdio:</strong> {siteConfig.name} Cloud never executes your local <code className="font-mono text-[#0D0D0C]">stdio</code> commands on cloud servers. Run <code className="font-mono text-[#0D0D0C]">unbrekt scan --stdio &quot;...&quot; --push --api-key ubk_...</code> from your workstation or CI runner—only tool contract definitions are synced to your project, and cloud scans automatically skip local <code className="font-mono text-[#0D0D0C]">stdio://</code> entries.
               </span>
             </div>
           </section>
@@ -487,11 +487,11 @@ jobs:
                 <span>03 · CLI Scanner, Stdio &amp; Cloud Push</span>
               </div>
               <h2 className="text-2xl font-extrabold tracking-tight text-[#0D0D0C] font-sans flex flex-wrap items-center gap-2.5">
-                <span>Unbrekt CLI</span>
+                <span>{siteConfig.name} CLI</span>
                 <code className="text-sm font-mono font-semibold px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] text-[#1F5A3A]">@unbrekt/cli v2.1</code>
               </h2>
               <p className="text-sm text-[#6B675C]">
-                Run deterministic contract snapshots locally or in CI/CD, inspect local <code className="font-mono text-xs bg-[#F3F1EA] px-1 rounded">stdio</code> servers safely, push schemas to Unbrekt Cloud with scoped API keys, and fail builds when breaking schema drift or tool poisoning appears.
+                Run deterministic contract snapshots locally or in CI/CD, inspect local <code className="font-mono text-xs bg-[#F3F1EA] px-1 rounded">stdio</code> servers safely, push schemas to {siteConfig.name} Cloud with scoped API keys, and fail builds when breaking schema drift or tool poisoning appears.
               </p>
             </div>
 
@@ -522,19 +522,19 @@ jobs:
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--push</td>
-                    <td className="text-[#6B675C] p-3">Sync tool contracts to Unbrekt Cloud to track history &amp; trigger alerts</td>
+                    <td className="text-[#6B675C] p-3">Sync tool contracts to {siteConfig.name} Cloud to track history &amp; trigger alerts</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--api-key &lt;ubk_...&gt;</td>
-                    <td className="p-3 text-[#6B675C]">Scoped Unbrekt CLI API key generated in Workspace Settings (or pass <code className="text-[#0D0D0C]">UNBREKT_API_KEY</code> env var)</td>
+                    <td className="p-3 text-[#6B675C]">Scoped {siteConfig.name} CLI API key generated in Workspace Settings (or pass <code className="text-[#0D0D0C]">UNBREKT_API_KEY</code> env var)</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--project / --dep</td>
-                    <td className="p-3 text-[#6B675C]">Specify target Unbrekt project name or ID and dependency name when pushing snapshots</td>
+                    <td className="p-3 text-[#6B675C]">Specify target {siteConfig.name} project name or ID and dependency name when pushing snapshots</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--api-url &lt;url&gt;</td>
-                    <td className="p-3 text-[#6B675C]">Override Unbrekt Cloud API URL for self-hosted deployments (or set <code className="text-[#0D0D0C]">UNBREKT_API_URL</code>)</td>
+                    <td className="p-3 text-[#6B675C]">Override {siteConfig.name} Cloud API URL for self-hosted deployments (or set <code className="text-[#0D0D0C]">UNBREKT_API_URL</code>)</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--type &lt;mcp|openai|api&gt;</td>
@@ -627,7 +627,7 @@ jobs:
                 Automated monitoring, multi-file PRs &amp; read-only canaries
               </h2>
               <p className="text-sm text-[#6B675C]">
-                The background scheduler evaluates due remote HTTP/SSE dependencies every 5 minutes by plan tier (skipping local <code className="font-mono text-xs bg-[#F3F1EA] px-1 rounded">stdio</code> entries synced via CLI), while manual rescans, discovery, Slack webhook tests, and PR generation share an action rate limit.
+                Automatic monitoring checks your connected HTTP/SSE servers on your plan&apos;s schedule (while local CLI <code className="font-mono text-xs bg-[#F3F1EA] px-1 rounded">stdio</code> tools sync directly from your machine or CI/CD).
               </p>
             </div>
 

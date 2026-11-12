@@ -53,7 +53,7 @@ const TOPIC_PLACEHOLDERS: Record<(typeof SUPPORT_TOPICS)[number], string> = {
     'Share your order ID, UPI UTR reference, or plan upgrade question...',
   'Bug Report': 'Describe what happened, expected behavior, and steps to reproduce...',
   'Account & Security': 'Describe your workspace access, login, or security question...',
-  'Feature Request': 'Tell us the workflow or integration you want Unbrekt to support...'
+  'Feature Request': `Tell us the workflow or integration you want ${siteConfig.name} to support...`
 };
 
 const FAQ_ITEMS = [
@@ -64,15 +64,15 @@ const FAQ_ITEMS = [
     link: { label: 'View Supported Protocols', to: '/docs#protocols' }
   },
   {
-    question: 'What happens when Unbrekt flags an MCP tool-poisoning alert?',
+    question: `What happens when ${siteConfig.name} flags an MCP tool-poisoning alert?`,
     answer:
-      'Unbrekt runs deterministic security checks across tool descriptions, parameter defaults, and annotations to surface hidden prompt injections or covert exfiltration directives. Flagged tools are highlighted immediately in Changes & Drift and queued into remediation PR patches.',
+      `${siteConfig.name} runs deterministic security checks across tool descriptions, parameter defaults, and annotations to surface hidden prompt injections or covert exfiltration directives. Flagged tools are highlighted immediately in Changes & Drift and queued into remediation PR patches.`,
     link: { label: 'Inspect Risk & Security Rules', to: '/docs#risk-engine' }
   },
   {
-    question: 'Does Unbrekt execute tools or call third-party LLMs during scans?',
+    question: `Does ${siteConfig.name} execute tools or call third-party LLMs during scans?`,
     answer:
-      'By default, Unbrekt performs strictly read-only schema inspection (tools/list) and never invokes tools/call or forwards schemas to external AI models. Local stdio commands run only on your machine via @unbrekt/cli. Live read-only Canary probes (tools/call) execute only when explicitly opted in per dependency after static poisoning checks pass.',
+      `By default, ${siteConfig.name} performs strictly read-only schema inspection (tools/list) and never invokes tools/call or forwards schemas to external AI models. Local stdio commands run only on your machine via @unbrekt/cli. Live read-only Canary probes (tools/call) execute only when explicitly opted in per dependency after static poisoning checks pass.`,
     link: { label: 'Read Security Boundaries', to: '/docs#security-scope' }
   },
   {

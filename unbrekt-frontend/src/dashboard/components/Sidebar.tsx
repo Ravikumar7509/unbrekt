@@ -20,7 +20,7 @@ import {
 import { useAuth } from '../../auth/AuthContext';
 import { triggerSync, useApi } from '../hooks/useApi';
 import { UpgradeModal } from './UpgradeModal';
-import logoImg from '../../assets/Neon Lime U Logo Icon.png';
+import { BrandLogo } from '../../shared/ui/BrandLogo';
 import type { ProjectData } from './ProjectCard';
 
 interface SidebarProps {
@@ -154,12 +154,7 @@ export const Sidebar: FC<SidebarProps> = ({
           {/* Brand Header */}
           <div className={`h-[65px] border-b border-[#DCD8CB] flex items-center shrink-0 ${isCollapsed ? 'px-3 justify-center' : 'px-5 sm:px-6 justify-between'}`}>
             <Link to="/app" onClick={onClose} className="group flex items-center gap-2.5">
-              <img src={logoImg} alt="Unbrekt Logo" className="w-7 h-7 object-contain shrink-0" />
-              {!isCollapsed && (
-                <span className="font-extrabold text-lg tracking-tight font-sans text-[#0D0D0C]">
-                  UNBREKT
-                </span>
-              )}
+              <BrandLogo size="md" showText={!isCollapsed} />
             </Link>
 
             {/* Mobile Close Button (Only in Mobile Drawer) */}

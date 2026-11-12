@@ -64,8 +64,7 @@ export function ErrorScreenLayout({
       pillClass: 'bg-[#F6EFCF] text-[#8A6D00] border-[#8A6D00]/20',
       icon: Wrench,
       defaultTitle: 'Scheduled Maintenance.',
-      defaultSubtitle:
-        'Unbrekt is currently undergoing brief system updates and will be back online shortly.',
+      defaultSubtitle: `${siteConfig.name} is currently undergoing brief system updates and will be back online shortly.`,
       statusSummary: 'status: HTTP_503_UNAVAILABLE',
       actionHint: 'action: maintenance_active'
     },
@@ -187,7 +186,7 @@ export class GlobalErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
-    console.error('[Unbrekt Fault Guard]', error, errorInfo);
+    console.error(`[${siteConfig.name} Fault Guard]`, error, errorInfo);
   }
 
   render() {

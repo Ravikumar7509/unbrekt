@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { siteConfig } from '../../config/site';
+import { usePublicConfig } from '../hooks/usePublicConfig';
 
 interface RouteMetadata {
   title: string;
@@ -10,16 +11,17 @@ interface RouteMetadata {
   includeStructuredData?: boolean;
 }
 
-const DEFAULT_DESCRIPTION =
-  'Continuous contract drift and MCP tool-poisoning detection for AI agent tool stacks. Catch recursive schema breaks, SSE session changes, and prompt-injection rug pulls before production breaks.';
-
-function resolveRouteMetadata(pathname: string): RouteMetadata {
+function resolveRouteMetadata(
+  pathname: string,
+  tagline: string,
+  defaultDescription: string
+): RouteMetadata {
   const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
 
   if (normalized === '/') {
     return {
-      title: `${siteConfig.name} — MCP Contract Drift & Tool-Poisoning Sentinel`,
-      description: DEFAULT_DESCRIPTION,
+      title: `${siteConfig.name} — ${tagline}`,
+      description: defaultDescription,
       canonicalPath: '/',
       robots: 'index, follow',
       includeStructuredData: true
@@ -28,8 +30,8 @@ function resolveRouteMetadata(pathname: string): RouteMetadata {
 
   if (normalized === '/landing') {
     return {
-      title: `${siteConfig.name} — MCP Contract Drift & Tool-Poisoning Sentinel`,
-      description: DEFAULT_DESCRIPTION,
+      title: `${siteConfig.name} — ${tagline}`,
+      description: defaultDescription,
       canonicalPath: '/',
       robots: 'noindex, follow',
       includeStructuredData: true
@@ -66,8 +68,7 @@ function resolveRouteMetadata(pathname: string): RouteMetadata {
   if (normalized === '/docs') {
     return {
       title: `Documentation — ${siteConfig.name}`,
-      description:
-        'Unbrekt documentation: MCP server contract monitoring, CLI scanning, stdio pushes, recursive schema drift rules, tool-poisoning detection, and automated remediation PRs.',
+      description: `${siteConfig.name} documentation: MCP server contract monitoring, CLI scanning, stdio pushes, recursive schema drift rules, tool-poisoning detection, and automated remediation PRs.`,
       canonicalPath: '/docs',
       robots: 'index, follow'
     };
@@ -177,21 +178,37 @@ function resolveRouteMetadata(pathname: string): RouteMetadata {
   }
 
   if (normalized === '/403') {
-    return { title: `403 Access Forbidden — ${siteConfig.name}`, description: DEFAULT_DESCRIPTION, robots: 'noindex, nofollow' };
+    return {
+      title: `403 Access Forbidden — ${siteConfig.name}`,
+      description: defaultDescription,
+      robots: 'noindex, nofollow'
+    };
   }
   if (normalized === '/429') {
-    return { title: `429 Too Many Requests — ${siteConfig.name}`, description: DEFAULT_DESCRIPTION, robots: 'noindex, nofollow' };
+    return {
+      title: `429 Too Many Requests — ${siteConfig.name}`,
+      description: defaultDescription,
+      robots: 'noindex, nofollow'
+    };
   }
   if (normalized === '/500') {
-    return { title: `500 Server Error — ${siteConfig.name}`, description: DEFAULT_DESCRIPTION, robots: 'noindex, nofollow' };
+    return {
+      title: `500 Server Error — ${siteConfig.name}`,
+      description: defaultDescription,
+      robots: 'noindex, nofollow'
+    };
   }
   if (normalized === '/maintenance') {
-    return { title: `Scheduled Maintenance — ${siteConfig.name}`, description: DEFAULT_DESCRIPTION, robots: 'noindex, nofollow' };
+    return {
+      title: `Scheduled Maintenance — ${siteConfig.name}`,
+      description: defaultDescription,
+      robots: 'noindex, nofollow'
+    };
   }
 
   return {
     title: `Page Not Found — ${siteConfig.name}`,
-    description: DEFAULT_DESCRIPTION,
+    description: defaultDescription,
     robots: 'noindex, nofollow'
   };
 }
@@ -218,7 +235,12 @@ function upsertCanonicalLink(href: string) {
 
 const JSONLD_SCRIPT_ID = 'unbrekt-structured-data';
 
-function syncStructuredData(include: boolean, baseUrl: string) {
+function syncStructuredData(
+  include: boolean,
+  baseUrl: string,
+  description: string,
+  supportEmail: string
+) {
   const existing = document.getElementById(JSONLD_SCRIPT_ID);
   if (!include) {
     if (existing) existing.remove();
@@ -235,7 +257,7 @@ function syncStructuredData(include: boolean, baseUrl: string) {
         logo: `${baseUrl}/logo.png`,
         contactPoint: {
           '@type': 'ContactPoint',
-          email: siteConfig.supportEmail,
+          email: supportEmail,
           contactType: 'customer support'
         }
       },
@@ -245,7 +267,7 @@ function syncStructuredData(include: boolean, baseUrl: string) {
         applicationCategory: 'DeveloperApplication',
         operatingSystem: 'Web, Linux, macOS, Windows CLI',
         url: baseUrl,
-        description: DEFAULT_DESCRIPTION,
+        description,
         offers: {
           '@type': 'Offer',
           price: '0',
@@ -268,9 +290,13 @@ function syncStructuredData(include: boolean, baseUrl: string) {
 /** Synchronizes document title, meta tags, canonical link, robots directives, and landing JSON-LD per route. */
 export function RouteSeo() {
   const { pathname } = useLocation();
+  const { publicConfig } = usePublicConfig();
 
   useEffect(() => {
-    const meta = resolveRouteMetadata(pathname);
+    const tagline = (publicConfig.appTagline || siteConfig.tagline).trim();
+    const description = siteConfig.description;
+    const supportEmail = (publicConfig.supportEmail || siteConfig.supportEmail).trim();
+    const meta = resolveRouteMetadata(pathname, tagline, description);
     const baseUrl = siteConfig.url.replace(/\/+$/, '');
     const canonicalUrl = `${baseUrl}${meta.canonicalPath ?? pathname}`;
 
@@ -278,6 +304,7 @@ export function RouteSeo() {
     upsertMetaTag('name', 'description', meta.description);
     upsertMetaTag('name', 'robots', meta.robots);
 
+    upsertMetaTag('property', 'og:site_name', siteConfig.name);
     upsertMetaTag('property', 'og:title', meta.title);
     upsertMetaTag('property', 'og:description', meta.description);
     upsertMetaTag('property', 'og:url', canonicalUrl);
@@ -290,8 +317,15 @@ export function RouteSeo() {
       upsertCanonicalLink(canonicalUrl);
     }
 
-    syncStructuredData(Boolean(meta.includeStructuredData), baseUrl);
+    syncStructuredData(
+      Boolean(meta.includeStructuredData),
+      baseUrl,
+      description,
+      supportEmail
+    );
+  }, [pathname, publicConfig.appTagline, publicConfig.supportEmail]);
 
+  useEffect(() => {
     if (typeof window !== 'undefined' && !window.location.hash) {
       window.scrollTo({ top: 0 });
     }

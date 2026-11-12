@@ -72,7 +72,7 @@ export default function ForgotPasswordPage() {
             <BrandLogo size="lg" />
           </Link>
           <p className="text-sm font-mono text-[#6B675C]">
-            {publicConfig.appTagline || 'AI Agent Dependency & Change Intelligence'}
+            {publicConfig.appTagline || siteConfig.tagline}
           </p>
         </div>
 

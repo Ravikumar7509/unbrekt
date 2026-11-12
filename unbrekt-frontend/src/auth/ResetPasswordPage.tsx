@@ -6,9 +6,12 @@ import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
 import { api } from '../shared/lib/api';
 import { CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { BrandLogo } from '../shared/ui/BrandLogo';
+import { usePublicConfig } from '../shared/hooks/usePublicConfig';
+import { siteConfig } from '../config/site';
 import { useToast } from '../shared/ui/useToast';
 
 export default function ResetPasswordPage() {
+  const { publicConfig } = usePublicConfig();
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') || '';
   const navigate = useNavigate();
@@ -75,7 +78,7 @@ export default function ResetPasswordPage() {
             <BrandLogo size="lg" />
           </Link>
           <p className="text-sm font-mono text-[#6B675C]">
-            AI Agent Dependency & Change Intelligence
+            {publicConfig.appTagline || siteConfig.tagline}
           </p>
         </div>
 

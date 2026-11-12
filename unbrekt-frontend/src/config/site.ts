@@ -36,24 +36,30 @@ const isProductionDomain =
   hostname === 'www.unbrekt.com' ||
   hostname.endsWith('.unbrekt.com');
 
-function resolveAppUrl(): string {
-  if (isProductionDomain) return 'https://unbrekt.com';
-  return (import.meta.env.VITE_APP_URL || 'http://localhost:7509').replace(/\/+$/, '');
+function isLocalUrl(value: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(value);
 }
 
-function resolveApiUrl(): string {
-  if (isProductionDomain) return 'https://api.unbrekt.com';
-  return (import.meta.env.VITE_API_URL || 'http://localhost:4730').replace(/\/+$/, '');
+function resolveUrl(
+  envValue: string | undefined,
+  prodFallback: string,
+  devFallback: string
+): string {
+  const configured = (envValue || '').trim().replace(/\/+$/, '');
+  if (configured && (!isProductionDomain || !isLocalUrl(configured))) {
+    return configured;
+  }
+  return isProductionDomain ? prodFallback : configured || devFallback;
 }
 
 export const siteConfig: SiteConfig = {
   name: import.meta.env.VITE_APP_NAME || 'Unbrekt',
-  tagline: import.meta.env.VITE_APP_TAGLINE || 'Catch breaking changes before your AI agents do.',
+  tagline: import.meta.env.VITE_APP_TAGLINE || 'Nothing breaks in production.',
   description:
     import.meta.env.VITE_APP_DESCRIPTION ||
     'Automated schema drift sentinel and contract intelligence for MCP servers and AI tool stacks. Detect breaking API changes before production breaks.',
-  url: resolveAppUrl(),
-  apiUrl: resolveApiUrl(),
+  url: resolveUrl(import.meta.env.VITE_APP_URL, 'https://unbrekt.com', 'http://localhost:7509'),
+  apiUrl: resolveUrl(import.meta.env.VITE_API_URL, 'https://api.unbrekt.com', 'http://localhost:4730'),
   supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || 'support@unbrekt.com',
   company: import.meta.env.VITE_LEGAL_ENTITY_NAME || 'Unbrekt',
   business: {

@@ -10,6 +10,7 @@ import { Button } from '../../shared/ui/Button';
 import { Input } from '../../shared/ui/Input';
 import { useToast } from '../../shared/ui/useToast';
 import { api } from '../../shared/lib/api';
+import { siteConfig } from '../../config/site';
 import {
   Server,
   Plus,
@@ -344,7 +345,7 @@ export default function DependenciesTab({
 
       if (result.skippedStdio) {
         toast.info(
-          'Local servers run on your computer. Use the Unbrekt CLI to sync scans here.'
+          `Local servers run on your computer. Use the ${siteConfig.name} CLI to sync scans here.`
         );
       } else if (result.status === 'changed') {
         toast.warning(`Drift detected on ${dep.name}! ${result.changesCount || 'New'} change(s) found.`, {
@@ -965,7 +966,7 @@ export default function DependenciesTab({
             <div className="p-3 rounded-lg bg-[#E3EFE7]/60 border border-[#1F5A3A]/20 flex items-start gap-2 text-[11px] font-mono text-[#1F5A3A]">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                Safe checks only: Unbrekt verifies tool safety first, skips mutating or destructive tools, and stops before making any live <code className="font-bold">tools/call</code> test if risks appear.
+                Safe checks only: {siteConfig.name} verifies tool safety first, skips mutating or destructive tools, and stops before making any live <code className="font-bold">tools/call</code> test if risks appear.
               </span>
             </div>
 
@@ -1052,7 +1053,7 @@ export default function DependenciesTab({
             </div>
 
             <div className="p-3 rounded-lg bg-[#FAF9F5] border border-[#DCD8CB] text-[11px] font-mono text-[#6B675C] leading-relaxed">
-              Unbrekt automatically detects the server&apos;s OAuth endpoints, verifies consent securely, and stores encrypted tokens with automatic refresh.
+              {siteConfig.name} automatically detects the server&apos;s OAuth endpoints, verifies consent securely, and stores encrypted tokens with automatic refresh.
             </div>
 
             <form onSubmit={handleStartMcpOAuth} className="space-y-3.5">

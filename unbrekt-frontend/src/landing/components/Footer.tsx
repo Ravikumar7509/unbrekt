@@ -84,15 +84,11 @@ export default function Footer() {
             </div>
             <ul className="space-y-2 text-xs font-medium">
               <li>
-                <Link to={`${siteConfig.links.docs}#quickstart`} className="hover:text-[#0D0D0C] transition-colors">
-                  Quickstart Guide
-                </Link>
-              </li>
-              <li>
                 <Link to={siteConfig.links.docs} className="hover:text-[#0D0D0C] transition-colors">
                   Documentation
                 </Link>
               </li>
+              <li>{renderSectionLink('playground', 'Live Playground')}</li>
               <li>
                 <Link to={`${siteConfig.links.docs}#cli`} className="hover:text-[#0D0D0C] transition-colors">
                   CLI Scanner
@@ -103,11 +99,7 @@ export default function Footer() {
                   Supported Protocols
                 </Link>
               </li>
-              <li>
-                <Link to={`${siteConfig.links.docs}#risk-engine`} className="hover:text-[#0D0D0C] transition-colors">
-                  Drift &amp; Risk Rules
-                </Link>
-              </li>
+              <li>{renderSectionLink('security', 'Security')}</li>
             </ul>
           </div>
 
