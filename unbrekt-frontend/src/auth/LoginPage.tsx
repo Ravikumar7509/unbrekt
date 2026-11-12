@@ -8,6 +8,7 @@ import { ArrowLeft, Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { SocialAuthButtons } from './components/SocialAuthButtons';
 import { siteConfig } from '../config/site';
 import { BrandLogo } from '../shared/ui/BrandLogo';
+import { HeadingBackButton } from '../shared/ui/HeadingBackButton';
 import { TurnstileWidget } from '../shared/ui/TurnstileWidget';
 import { usePublicConfig } from '../shared/hooks/usePublicConfig';
 import { peekPostLoginRedirect, savePostLoginRedirect } from './redirectTarget';
@@ -193,13 +194,12 @@ export default function LoginPage() {
             </div>
           ) : (
             <>
-              <div>
+              <div className="space-y-2">
+                <HeadingBackButton fallback="/" label="Back to homepage" />
+
                 <h1 className="text-2xl font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
                   Sign In
                 </h1>
-                <p className="text-xs text-[#6B675C] mt-1 font-mono">
-                  Enter your credentials to access your dashboard.
-                </p>
               </div>
 
               {/* Social Auth (Google & GitHub) */}
@@ -284,16 +284,6 @@ export default function LoginPage() {
               </div>
             </>
           )}
-        </div>
-
-        {/* Back to Home Link */}
-        <div className="mt-6 text-center pointer-events-auto">
-          <Link
-            to="/"
-            className="text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-          >
-            ← Back to homepage
-          </Link>
         </div>
       </div>
     </div>

@@ -1,12 +1,16 @@
 import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import type { MCPTool } from '@unbrekt/core';
 import { config } from '../config.js';
 import { decryptToken } from '../lib/crypto.js';
 import type { IChangeEvent } from '../models/ChangeEvent.js';
 import type { IProject } from '../models/Project.js';
 import type { IDependency } from '../models/Dependency.js';
+import { OAuthCode } from '../models/OAuthCode.js';
 
 const installationTokenCache = new Map<number, { token: string; expiresAtMs: number }>();
+const consumedGithubAppNonces = new Map<string, number>();
 
 /** Normalizes multiline PEM private keys supplied with literal `\n` escapes in .env variables. */
 export function normalizeGithubPrivateKey(raw?: string): string {
@@ -127,7 +131,241 @@ export function verifyGithubWebhookSignature(
   );
 }
 
-/** Resolves the effective GitHub API token for a project (explicit override > GitHub App installation > encrypted PAT > server fallback). */
+/** Signs short-lived CSRF/ownership state bound to (projectId, userId) for GitHub App install redirects. */
+export function signGithubAppSetupState(payload: {
+  projectId: string;
+  userId: string;
+}): string {
+  return jwt.sign(
+    {
+      purpose: 'gh_app_install',
+      projectId: payload.projectId,
+      userId: payload.userId,
+      nonce: crypto.randomBytes(12).toString('hex')
+    },
+    config.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+}
+
+/** Verifies and decodes a GitHub App installation state JWT. Returns null if expired or tampered. */
+export function verifyGithubAppSetupState(
+  token: string
+): { projectId: string; userId: string; nonce: string } | null {
+  try {
+    const decoded = jwt.verify(token, config.JWT_SECRET) as any;
+    if (
+      decoded?.purpose !== 'gh_app_install' ||
+      typeof decoded?.projectId !== 'string' ||
+      typeof decoded?.userId !== 'string' ||
+      typeof decoded?.nonce !== 'string' ||
+      decoded.nonce.trim().length < 16
+    ) {
+      return null;
+    }
+    return {
+      projectId: decoded.projectId,
+      userId: decoded.userId,
+      nonce: decoded.nonce.trim()
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Atomically marks a GitHub App installation state nonce as consumed (single-use within 15m TTL).
+ * Returns true if fresh and now consumed, false if replayed.
+ */
+export async function consumeGithubAppSetupNonce(
+  nonce: string,
+  userId: string
+): Promise<boolean> {
+  const normalizedNonce = nonce.trim();
+  if (!normalizedNonce) return false;
+
+  const now = Date.now();
+  for (const [key, exp] of consumedGithubAppNonces.entries()) {
+    if (exp <= now) consumedGithubAppNonces.delete(key);
+  }
+  if (consumedGithubAppNonces.size > 10000) {
+    consumedGithubAppNonces.clear();
+  }
+
+  const nonceHash = crypto.createHash('sha256').update(normalizedNonce, 'utf8').digest('hex');
+  if (consumedGithubAppNonces.has(nonceHash)) {
+    return false;
+  }
+
+  const expiresAtMs = now + 15 * 60 * 1000;
+  if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(userId)) {
+    try {
+      await OAuthCode.create({
+        codeHash: `gh_app_state:${nonceHash}`,
+        userId: new mongoose.Types.ObjectId(userId),
+        expiresAt: new Date(expiresAtMs)
+      });
+    } catch (err: any) {
+      if (err?.code === 11000) {
+        consumedGithubAppNonces.set(nonceHash, expiresAtMs);
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  consumedGithubAppNonces.set(nonceHash, expiresAtMs);
+  return true;
+}
+
+/** Signs a verified installation setupToken binding an installationId to (projectId, userId). */
+export function signGithubAppSetupToken(payload: {
+  projectId: string;
+  userId: string;
+  installationId: number;
+}): string {
+  return jwt.sign(
+    {
+      purpose: 'gh_app_verified_setup',
+      projectId: payload.projectId,
+      userId: payload.userId,
+      installationId: payload.installationId
+    },
+    config.JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+}
+
+/** Verifies a signed setupToken proving GitHub App installation ownership for (projectId, userId, installationId). */
+export function verifyGithubAppSetupToken(
+  token: string,
+  expected: { projectId: string; userId: string; installationId: number }
+): boolean {
+  try {
+    const decoded = jwt.verify(token, config.JWT_SECRET) as any;
+    return (
+      decoded?.purpose === 'gh_app_verified_setup' &&
+      decoded?.projectId === expected.projectId &&
+      decoded?.userId === expected.userId &&
+      Number(decoded?.installationId) === expected.installationId
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Fetches metadata for a GitHub App installation using App JWT. Returns null when unreachable/not found. */
+export async function getGithubAppInstallationMetadata(installationId: number): Promise<{
+  id: number;
+  account?: { id?: number; login?: string; type?: string };
+  repositorySelection?: 'all' | 'selected';
+} | null> {
+  if (!Number.isInteger(installationId) || installationId <= 0 || !isGithubAppConfigured()) {
+    return null;
+  }
+  try {
+    const appJwt = createGithubAppJwt();
+    const res = await fetch(
+      `https://api.github.com/app/installations/${encodeURIComponent(String(installationId))}`,
+      {
+        headers: {
+          Authorization: `Bearer ${appJwt}`,
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'Unbrekt-Security-API'
+        },
+        signal: AbortSignal.timeout(8000)
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as any;
+    if (!data || !Number(data.id)) return null;
+    return {
+      id: Number(data.id),
+      account: data.account
+        ? {
+            id: typeof data.account.id === 'number' ? data.account.id : Number(data.account.id),
+            login: typeof data.account.login === 'string' ? data.account.login : undefined,
+            type: typeof data.account.type === 'string' ? data.account.type : undefined
+          }
+        : undefined,
+      repositorySelection: data.repository_selection
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verifies whether a GitHub App installation is actually installed/authorized on a given `owner/repo`.
+ * Returns `true` if authorized, `false` if definitively unauthorized/mismatch, or `null` if network error.
+ */
+export async function verifyGithubAppInstallationRepoAccess(
+  installationId: number,
+  repoSlug: string
+): Promise<boolean | null> {
+  const parsed = validateGithubRepoSlug(repoSlug);
+  if (!parsed || !Number.isInteger(installationId) || installationId <= 0 || !isGithubAppConfigured()) {
+    return false;
+  }
+  try {
+    const appJwt = createGithubAppJwt();
+    const res = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repoName)}/installation`,
+      {
+        headers: {
+          Authorization: `Bearer ${appJwt}`,
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'Unbrekt-Security-API'
+        },
+        signal: AbortSignal.timeout(8000)
+      }
+    );
+    if (res.status === 404 || res.status === 403) {
+      return false;
+    }
+    if (!res.ok) {
+      return null;
+    }
+    const data = (await res.json().catch(() => null)) as any;
+    return Number(data?.id) === installationId;
+  } catch {
+    return null;
+  }
+}
+
+/** Verifies whether a Personal Access Token has push or admin permissions on `owner/repo`. */
+export async function verifyGithubPatRepoPushAccess(
+  patToken: string,
+  repoSlug: string
+): Promise<boolean> {
+  const parsed = validateGithubRepoSlug(repoSlug);
+  const clean = (patToken || '').trim();
+  if (!parsed || !clean) return false;
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repoName)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${clean}`,
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'Unbrekt-Security-API'
+        },
+        signal: AbortSignal.timeout(8000)
+      }
+    );
+    if (!res.ok) return false;
+    const data = (await res.json().catch(() => null)) as any;
+    return Boolean(
+      data?.permissions?.admin ||
+        data?.permissions?.maintain ||
+        data?.permissions?.push
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Resolves the effective GitHub API token for a project (explicit override > GitHub App installation > encrypted PAT). */
 export async function resolveProjectGithubToken(
   project: Pick<IProject, 'githubAuthMode' | 'githubInstallationId' | 'encryptedGithubToken'>,
   explicitOverride?: string
@@ -151,11 +389,11 @@ export async function resolveProjectGithubToken(
       const dec = decryptToken(project.encryptedGithubToken);
       if (dec) return dec;
     } catch {
-      // Ignore corrupt PAT and fall back
+      // Ignore corrupt PAT
     }
   }
 
-  return process.env.GITHUB_TOKEN || undefined;
+  return undefined;
 }
 
 export interface PrChangedFileSummary {
@@ -968,7 +1206,7 @@ export async function createGitHubPR(
     ? `[Unbrekt Security] Review & quarantine ${safePrimaryTool} contract (${dependency.name})`
     : `[Unbrekt Fix] Update ${safePrimaryTool} contract & TS types (${dependency.name})`;
 
-  const token = opts.githubToken || process.env.GITHUB_TOKEN;
+  const token = opts.githubToken;
   let repoSources = opts.repoSources ? [...opts.repoSources] : [];
 
   const safeDep = dependency.name.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 64) || 'dependency';

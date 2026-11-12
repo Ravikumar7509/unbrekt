@@ -7,8 +7,8 @@ import { Spinner } from './components/Spinner';
 import { ErrorBox } from './components/ErrorBox';
 import { api } from '../shared/lib/api';
 import { useToast } from '../shared/ui/useToast';
+import { HeadingBackButton } from '../shared/ui/HeadingBackButton';
 import {
-  ArrowLeft,
   Bot,
   Clock,
   VolumeX,
@@ -232,13 +232,7 @@ export default function ChangeDetailPage() {
     if (errorStatus === 403 || errorStatus === 404 || errorStatus === 400) {
       return (
         <div className="space-y-4">
-          <Link
-            to="/app/changes"
-            className="inline-flex items-center gap-1.5 text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C]"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Changes Feed</span>
-          </Link>
+          <HeadingBackButton fallback="/app/changes" label="Back to Changes Feed" />
           <div className="rounded-xl border border-[#D8341B]/30 bg-white p-8 text-center shadow-xs space-y-3">
             <div className="w-11 h-11 rounded-xl bg-[#FDE7E2] text-[#D8341B] flex items-center justify-center mx-auto">
               <ShieldAlert className="w-6 h-6" />
@@ -271,13 +265,7 @@ export default function ChangeDetailPage() {
 
     return (
       <div className="space-y-4">
-        <Link
-          to="/app/changes"
-          className="inline-flex items-center gap-1.5 text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C]"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Changes Feed</span>
-        </Link>
+        <HeadingBackButton fallback="/app/changes" label="Back to Changes Feed" />
         <ErrorBox message={error || 'Change event not found.'} onRetry={reload} />
       </div>
     );
@@ -285,19 +273,14 @@ export default function ChangeDetailPage() {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-200">
-      {/* Top Breadcrumb Navigation */}
-      <div>
-        <Link
-          to="/app/changes"
-          className="inline-flex items-center gap-1.5 text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C] mb-3 transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Changes Feed</span>
-        </Link>
-
-        {/* Masterpiece Header Banner */}
-        <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {/* Header Banner */}
+      <div className="bg-white border border-[#DCD8CB] rounded-xl p-6 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-3 min-w-0 flex-1">
+            <HeadingBackButton
+              fallback="/app/changes"
+              label="Back to Changes Feed"
+            />
             <div className="space-y-2 min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <RiskBadge risk={change.risk} />
@@ -337,6 +320,7 @@ export default function ChangeDetailPage() {
                 <span className="text-[#9A978B] truncate max-w-[160px] sm:max-w-none" title={change._id}>ID: {change._id}</span>
               </div>
             </div>
+          </div>
 
             {/* Action Triage Buttons (1 aligned row) */}
             <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
@@ -377,7 +361,6 @@ export default function ChangeDetailPage() {
               )}
             </div>
           </div>
-        </div>
       </div>
 
       {/* Grid: What Changed (Left) & Blast Radius (Right) */}

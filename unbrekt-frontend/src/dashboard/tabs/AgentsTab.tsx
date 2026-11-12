@@ -478,13 +478,13 @@ export default function AgentsTab({
       {/* Agent Removal Confirmation Modal */}
       <ConfirmDialog
         isOpen={agentToRemoveIdx !== null}
-        title="Remove Agent Mapping"
-        message={`Are you sure you want to remove agent "${
+        title="Remove Agent?"
+        message={`Are you sure you want to remove "${
           agentToRemoveIdx !== null && agents[agentToRemoveIdx]?.name
             ? agents[agentToRemoveIdx].name
             : 'this agent'
-        }"? Any mapped tools will be unlinked until saved.`}
-        confirmLabel="Remove Agent"
+        }"?`}
+        confirmLabel="Remove"
         confirmVariant="danger"
         onConfirm={handleConfirmRemoveAgent}
         onCancel={() => setAgentToRemoveIdx(null)}

@@ -35,6 +35,10 @@ export interface IUser extends Document {
   subscriptionBillingCycle?: 'monthly' | 'annual' | null;
   subscriptionCurrentPeriodEnd?: Date | null;
   cancelAtPeriodEnd?: boolean;
+  hasUsedTrial?: boolean;
+  trialStartedAt?: Date | null;
+  trialEndsAt?: Date | null;
+  trialPlan?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -90,7 +94,11 @@ const UserSchema = new Schema<IUser>(
       default: null
     },
     subscriptionCurrentPeriodEnd: { type: Date, default: null },
-    cancelAtPeriodEnd: { type: Boolean, default: false }
+    cancelAtPeriodEnd: { type: Boolean, default: false },
+    hasUsedTrial: { type: Boolean, default: false, index: true },
+    trialStartedAt: { type: Date, default: null },
+    trialEndsAt: { type: Date, default: null },
+    trialPlan: { type: String, default: null }
   },
   { timestamps: true }
 );

@@ -26,6 +26,7 @@ import {
   verifyProjectOwnership
 } from '../lib/security.js';
 import { canCreateProject, canAddDependency, getDynamicPlanLimits } from '../lib/plans.js';
+import { acquireQuotaLock } from '../lib/quotaLock.js';
 import { decryptToken, encryptToken } from '../lib/crypto.js';
 import { runDependencyScan } from '../services/scan.js';
 import {
@@ -35,11 +36,17 @@ import {
 } from '../services/notify.js';
 import { getEffectiveRuntimeConfig } from '../services/runtimeConfig.js';
 import {
+  consumeGithubAppSetupNonce,
   createGitHubPR,
   discoverAgentsFromGithubRepo,
   getGithubAppInstallationToken,
   isGithubAppConfigured,
   resolveProjectGithubToken,
+  signGithubAppSetupState,
+  verifyGithubAppInstallationRepoAccess,
+  verifyGithubAppSetupState,
+  verifyGithubAppSetupToken,
+  verifyGithubPatRepoPushAccess,
   validateGithubRepoSlug,
   verifyGithubWebhookSignature
 } from '../services/github.js';
@@ -50,9 +57,6 @@ import {
 } from '../services/mcpOAuth.js';
 
 const projectsRouter = Router();
-
-/** Per-user mutex set to prevent parallel TOCTOU quota bypass race conditions. */
-const activeQuotaMutations = new Set<string>();
 
 /** Rate limiter for heavy outbound network actions (manual scans, dependency registration, Slack tests, PR generation). */
 const actionLimiter = rateLimit({
@@ -108,6 +112,99 @@ projectsRouter.post('/github-webhook', async (req: Request, res: Response): Prom
     res.status(200).json({ received: true, event: eventName });
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to process GitHub webhook') });
+  }
+});
+
+/**
+ * Signed OAuth/Setup callback from GitHub App installation flow.
+ * Verifies the HMAC-signed `state` JWT tying the redirect back to (projectId, userId),
+ * enforces cross-tenant installation uniqueness, and binds `installation_id` safely.
+ */
+projectsRouter.get('/github-app/callback', async (req: Request, res: Response): Promise<void> => {
+  const sendPlainError = (status: number, message: string): void => {
+    res.status(status).type('text/plain; charset=utf-8').send(message);
+  };
+
+  try {
+    const rawState = typeof req.query?.state === 'string' ? req.query.state.trim() : '';
+    const rawInstallationId =
+      typeof req.query?.installation_id === 'string' ? req.query.installation_id.trim() : '';
+
+    if (!rawState || !/^\d+$/.test(rawInstallationId)) {
+      sendPlainError(400, 'Invalid GitHub App installation callback parameters.');
+      return;
+    }
+
+    const decoded = verifyGithubAppSetupState(rawState);
+    if (!decoded || !isValidObjectId(decoded.projectId) || !isValidObjectId(decoded.userId)) {
+      sendPlainError(400, 'Expired or invalid GitHub App installation state token.');
+      return;
+    }
+
+    const installationId = Number(rawInstallationId);
+    const access = await verifyProjectOwnership(decoded.projectId, decoded.userId, 'admin');
+    if (!access.ok) {
+      sendPlainError(access.status, access.error || 'Project access verification failed.');
+      return;
+    }
+
+    const existingBinding = await Project.findOne({
+      _id: { $ne: access.project._id },
+      githubInstallationId: installationId
+    })
+      .select('_id userId')
+      .lean();
+    if (
+      existingBinding &&
+      String(existingBinding._id) !== String(access.project._id) &&
+      String(existingBinding.userId) !== String(access.project.userId)
+    ) {
+      sendPlainError(
+        409,
+        'This GitHub App installation is already connected to another Unbrekt workspace.'
+      );
+      return;
+    }
+
+    if (!isGithubAppConfigured()) {
+      sendPlainError(400, 'GitHub App credentials are not configured on this server.');
+      return;
+    }
+
+    await getGithubAppInstallationToken(installationId);
+
+    if (access.project.githubRepo) {
+      const repoAllowed = await verifyGithubAppInstallationRepoAccess(
+        installationId,
+        access.project.githubRepo
+      );
+      if (repoAllowed === false) {
+        sendPlainError(
+          403,
+          `GitHub App installation #${installationId} is not granted access to repository "${access.project.githubRepo}".`
+        );
+        return;
+      }
+    }
+
+    const nonceFresh = await consumeGithubAppSetupNonce(decoded.nonce, decoded.userId);
+    if (!nonceFresh) {
+      sendPlainError(
+        409,
+        'This GitHub App installation state token has already been used. Please restart installation from Project Integrations.'
+      );
+      return;
+    }
+
+    access.project.githubInstallationId = installationId;
+    access.project.githubAuthMode = 'app';
+    await access.project.save();
+
+    res.redirect(
+      `${config.APP_URL}/app/projects/${encodeURIComponent(decoded.projectId)}?tab=integrations&github_app=connected`
+    );
+  } catch (err: any) {
+    sendPlainError(500, safeErrorMessage(err, 'Failed to finalize GitHub App installation'));
   }
 });
 
@@ -205,6 +302,40 @@ projectsRouter.get('/github-app/status', (_req: Request, res: Response): void =>
     installUrl: slug ? `https://github.com/apps/${encodeURIComponent(slug)}/installations/new` : null
   });
 });
+
+/** Generates a project-scoped GitHub App installation URL carrying a signed anti-hijack `state` JWT. */
+projectsRouter.get(
+  '/:id/github-app/install-url',
+  requireInteractiveSession,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const access = await verifyProjectOwnership(req.params.id, req.user!.id, 'admin');
+      if (!access.ok) {
+        res.status(access.status).json({ error: access.error });
+        return;
+      }
+      const slug = (config.GITHUB_APP_SLUG || '').trim();
+      const configured = isGithubAppConfigured();
+      if (!configured || !slug) {
+        res.status(400).json({
+          error: 'GitHub App slug or credentials are not configured on this server.'
+        });
+        return;
+      }
+
+      const state = signGithubAppSetupState({
+        projectId: access.project._id.toString(),
+        userId: req.user!.id
+      });
+      res.status(200).json({
+        installUrl: `https://github.com/apps/${encodeURIComponent(slug)}/installations/new?state=${encodeURIComponent(state)}`,
+        state
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to generate GitHub App install URL') });
+    }
+  }
+);
 
 /** Lists pending workspace team invitations addressed to the currently authenticated user's email. */
 projectsRouter.get('/invites/pending', async (req: Request, res: Response): Promise<void> => {
@@ -337,14 +468,14 @@ projectsRouter.get('/', async (req: Request, res: Response): Promise<void> => {
   }
 });
 
-/** Creates a new project after verifying plan quota limits with TOCTOU lock. */
+/** Creates a new project after verifying plan quota limits with distributed TOCTOU lock. */
 projectsRouter.post('/', async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.id;
-  if (activeQuotaMutations.has(userId)) {
+  const quotaLock = await acquireQuotaLock(userId);
+  if (!quotaLock.acquired) {
     res.status(429).json({ error: 'Another creation request is in progress. Please wait.' });
     return;
   }
-  activeQuotaMutations.add(userId);
 
   try {
     const parse = createProjectSchema.safeParse(req.body);
@@ -369,7 +500,7 @@ projectsRouter.post('/', async (req: Request, res: Response): Promise<void> => {
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to create project') });
   } finally {
-    activeQuotaMutations.delete(userId);
+    await quotaLock.release();
   }
 });
 
@@ -778,11 +909,7 @@ projectsRouter.get('/:id/dependencies', async (req: Request, res: Response): Pro
 /** Registers a new MCP dependency (supporting Bearer or MCP OAuth 2.1 + PKCE) and triggers an immediate baseline snapshot scan when ready. */
 projectsRouter.post('/:id/dependencies', actionLimiter, async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.id;
-  if (activeQuotaMutations.has(userId)) {
-    res.status(429).json({ error: 'Another creation request is in progress. Please wait.' });
-    return;
-  }
-  activeQuotaMutations.add(userId);
+  let quotaLock: Awaited<ReturnType<typeof acquireQuotaLock>> | null = null;
 
   try {
     const access = await verifyProjectOwnership(req.params.id, userId, 'editor');
@@ -792,6 +919,12 @@ projectsRouter.post('/:id/dependencies', actionLimiter, async (req: Request, res
     }
 
     const quotaUserId = String(access.project.userId || userId);
+    quotaLock = await acquireQuotaLock(quotaUserId);
+    if (!quotaLock.acquired) {
+      res.status(429).json({ error: 'Another creation request is in progress. Please wait.' });
+      return;
+    }
+
     const userProjects = await Project.find({ userId: quotaUserId }).select('_id');
     const userProjectIds = userProjects.map((p) => p._id);
     const currentCount = await Dependency.countDocuments({ projectId: { $in: userProjectIds } });
@@ -922,7 +1055,9 @@ projectsRouter.post('/:id/dependencies', actionLimiter, async (req: Request, res
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to register dependency') });
   } finally {
-    activeQuotaMutations.delete(userId);
+    if (quotaLock) {
+      await quotaLock.release();
+    }
   }
 });
 
@@ -1407,6 +1542,23 @@ projectsRouter.patch('/:id/integrations', async (req: Request, res: Response): P
       access.project.slackWebhookUrl = nextSlackEncrypted;
     }
     if (validatedGithubRepo !== undefined) {
+      if (
+        validatedGithubRepo &&
+        access.project.githubAuthMode === 'app' &&
+        access.project.githubInstallationId &&
+        isGithubAppConfigured()
+      ) {
+        const repoAllowed = await verifyGithubAppInstallationRepoAccess(
+          access.project.githubInstallationId,
+          validatedGithubRepo
+        );
+        if (repoAllowed === false) {
+          res.status(403).json({
+            error: `The connected GitHub App installation #${access.project.githubInstallationId} does not have access to "${validatedGithubRepo}". Grant access in GitHub or switch to PAT first.`
+          });
+          return;
+        }
+      }
       access.project.githubRepo = validatedGithubRepo;
     }
     if (nextEncryptedGithubToken !== undefined) {
@@ -1422,10 +1574,12 @@ projectsRouter.patch('/:id/integrations', async (req: Request, res: Response): P
 
 const connectGithubAppSchema = z.object({
   installationId: z.union([z.number().int().positive(), z.string().regex(/^\d+$/), z.null()]).optional(),
-  authMode: z.enum(['app', 'pat']).optional()
+  authMode: z.enum(['app', 'pat']).optional(),
+  setupToken: z.string().min(10).max(2048).optional(),
+  githubToken: z.string().max(512).optional()
 });
 
-/** Binds or switches a project between GitHub App Installation auth (scoped short-lived tokens) and Project PAT auth. */
+/** Binds or switches a project between verified GitHub App Installation auth and Project PAT auth. */
 projectsRouter.post(
   '/:id/github-app/connect',
   requireInteractiveSession,
@@ -1446,7 +1600,7 @@ projectsRouter.post(
         return;
       }
 
-      const { installationId, authMode } = parse.data;
+      const { installationId, authMode, setupToken, githubToken: verificationPat } = parse.data;
       if (authMode === 'pat' || installationId === null) {
         access.project.githubAuthMode = 'pat';
         if (installationId === null) {
@@ -1474,6 +1628,25 @@ projectsRouter.post(
         return;
       }
 
+      // 1. Prevent cross-tenant installation hijacking across different account owners
+      const existingBinding = await Project.findOne({
+        _id: { $ne: access.project._id },
+        githubInstallationId: rawId
+      })
+        .select('_id userId')
+        .lean();
+      if (
+        existingBinding &&
+        String(existingBinding._id) !== String(access.project._id) &&
+        String(existingBinding.userId) !== String(access.project.userId)
+      ) {
+        res.status(409).json({
+          error: 'This GitHub App installation is already connected to another Unbrekt workspace.'
+        });
+        return;
+      }
+
+      // 2. Verify installation token minting first
       try {
         await getGithubAppInstallationToken(rawId);
       } catch (instErr: any) {
@@ -1481,6 +1654,64 @@ projectsRouter.post(
           error:
             instErr?.message ||
             `Could not authenticate GitHub App installation #${rawId}. Verify the Installation ID and App permissions.`
+        });
+        return;
+      }
+
+      // 3. Enforce repo scoping when a target repository is configured
+      if (access.project.githubRepo) {
+        const repoAllowed = await verifyGithubAppInstallationRepoAccess(
+          rawId,
+          access.project.githubRepo
+        );
+        if (repoAllowed === false) {
+          res.status(403).json({
+            error: `GitHub App installation #${rawId} does not have access to "${access.project.githubRepo}".`
+          });
+          return;
+        }
+      }
+
+      // 4. Require cryptographic or verified ownership proof when binding a new installation ID
+      const alreadyBoundToThisProject = access.project.githubInstallationId === rawId;
+      let ownershipVerified = alreadyBoundToThisProject;
+
+      if (!ownershipVerified && setupToken) {
+        ownershipVerified = verifyGithubAppSetupToken(setupToken, {
+          projectId: access.project._id.toString(),
+          userId: req.user!.id,
+          installationId: rawId
+        });
+      }
+
+      if (!ownershipVerified && access.project.githubRepo) {
+        const patCandidate =
+          (typeof verificationPat === 'string' && verificationPat.trim()) ||
+          (access.project.encryptedGithubToken
+            ? (() => {
+                try {
+                  return decryptToken(access.project.encryptedGithubToken);
+                } catch {
+                  return '';
+                }
+              })()
+            : '');
+
+        if (patCandidate) {
+          const [hasRepoWrite, repoMatchesInstallation] = await Promise.all([
+            verifyGithubPatRepoPushAccess(patCandidate, access.project.githubRepo),
+            verifyGithubAppInstallationRepoAccess(rawId, access.project.githubRepo)
+          ]);
+          if (hasRepoWrite && repoMatchesInstallation === true) {
+            ownershipVerified = true;
+          }
+        }
+      }
+
+      if (!ownershipVerified) {
+        res.status(403).json({
+          error:
+            'Could not verify ownership of this GitHub App installation. Use the 1-click "Install GitHub App" flow (verified callback), or configure a Project PAT with write access to the target repo first.'
         });
         return;
       }
@@ -1508,9 +1739,14 @@ projectsRouter.post(
         return;
       }
 
+      const rawRepoInput = req.body?.githubRepo;
+      if (rawRepoInput !== undefined && (typeof rawRepoInput !== 'string' || rawRepoInput.length > 200)) {
+        res.status(400).json({ error: 'Invalid GitHub repository format.' });
+        return;
+      }
       const rawRepo =
-        typeof req.body?.githubRepo === 'string' && req.body.githubRepo.trim()
-          ? req.body.githubRepo.trim()
+        typeof rawRepoInput === 'string' && rawRepoInput.trim()
+          ? rawRepoInput.trim()
           : access.project.githubRepo || '';
 
       const parsedSlug = validateGithubRepoSlug(rawRepo);
@@ -1522,10 +1758,34 @@ projectsRouter.post(
         return;
       }
 
+      const rawTokenInput = req.body?.githubToken;
+      if (rawTokenInput !== undefined && (typeof rawTokenInput !== 'string' || rawTokenInput.length > 512)) {
+        res.status(400).json({ error: 'Invalid GitHub token format.' });
+        return;
+      }
       const explicitToken =
-        typeof req.body?.githubToken === 'string' && req.body.githubToken.trim()
-          ? req.body.githubToken.trim()
+        typeof rawTokenInput === 'string' && rawTokenInput.trim()
+          ? rawTokenInput.trim()
           : undefined;
+
+      if (
+        !explicitToken &&
+        access.project.githubAuthMode === 'app' &&
+        access.project.githubInstallationId &&
+        isGithubAppConfigured()
+      ) {
+        const repoAllowed = await verifyGithubAppInstallationRepoAccess(
+          access.project.githubInstallationId,
+          parsedSlug.slug
+        );
+        if (repoAllowed === false) {
+          res.status(403).json({
+            error: `Connected GitHub App installation is not authorized to access "${parsedSlug.slug}".`
+          });
+          return;
+        }
+      }
+
       const tokenToUse = await resolveProjectGithubToken(access.project, explicitToken);
 
       const deps = await Dependency.find({ projectId: access.project._id }).select('_id').lean();
@@ -1542,8 +1802,11 @@ projectsRouter.post(
         }
       }
       if (Array.isArray(req.body?.knownTools)) {
-        for (const t of req.body.knownTools) {
-          if (typeof t === 'string' && t.trim()) knownToolsSet.add(t.trim());
+        for (const t of req.body.knownTools.slice(0, 100)) {
+          if (typeof t === 'string') {
+            const trimmed = t.trim().slice(0, 160);
+            if (trimmed) knownToolsSet.add(trimmed);
+          }
         }
       }
 
@@ -1639,6 +1902,24 @@ projectsRouter.post('/:id/changes/:changeId/create-pr', actionLimiter, async (re
       changeEvent.fromSnapshotId ? Snapshot.findById(changeEvent.fromSnapshotId).lean() : null,
       changeEvent.toSnapshotId ? Snapshot.findById(changeEvent.toSnapshotId).lean() : null
     ]);
+
+    if (
+      access.project.githubRepo &&
+      access.project.githubAuthMode === 'app' &&
+      access.project.githubInstallationId &&
+      isGithubAppConfigured()
+    ) {
+      const repoAllowed = await verifyGithubAppInstallationRepoAccess(
+        access.project.githubInstallationId,
+        access.project.githubRepo
+      );
+      if (repoAllowed === false) {
+        res.status(403).json({
+          error: `Connected GitHub App installation is not authorized to open PRs on "${access.project.githubRepo}".`
+        });
+        return;
+      }
+    }
 
     const effectiveGithubToken = await resolveProjectGithubToken(access.project);
 

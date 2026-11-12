@@ -63,6 +63,7 @@ const envSchema = z.object({
 
   // Payment Gateway Configuration (.env driven)
   PAYMENTS_ENABLED: z.string().default('false').transform((v) => v === 'true'),
+  TRIAL_ENABLED: z.string().default('true').transform((v) => v !== 'false'),
   PAYMENT_PROVIDER: z.enum(['upi_qr', 'razorpay', 'stripe', 'manual']).default('upi_qr'),
   UPI_VPA: z.string().default(''),
   UPI_PAYEE_NAME: z.string().default('Unbrekt'),
@@ -101,7 +102,20 @@ const envSchema = z.object({
 
   // Optional Error Monitoring / Alerting Hook
   ERROR_WEBHOOK_URL: z.string().optional(),
-  SENTRY_DSN: z.string().optional()
+  SENTRY_DSN: z.string().optional(),
+
+  // Reverse proxy & Cloudflare IP trust settings
+  TRUST_PROXY_HOPS: z
+    .string()
+    .default('1')
+    .transform((v) => {
+      const n = Number(v);
+      return Number.isInteger(n) && n >= 0 ? n : 1;
+    }),
+  TRUST_CF_CONNECTING_IP: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true')
 });
 
 /** Validates and parses environment variables from process.env. */

@@ -3,10 +3,17 @@ import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { config } from '../config.js';
 import { encryptToken } from '../lib/crypto.js';
+import { safeErrorMessage } from '../lib/security.js';
 import { Dependency } from '../models/Dependency.js';
 import { McpOAuthState } from '../models/McpOAuthState.js';
 import { exchangeMcpOAuthCode } from '../services/mcpOAuth.js';
 import { runDependencyScan } from '../services/scan.js';
+
+function sanitizeOAuthFeedback(raw: string, fallback: string, maxLen = 300): string {
+  const cleaned = raw.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return fallback;
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}...` : cleaned;
+}
 
 const mcpOAuthCallbackRouter = Router();
 
@@ -25,11 +32,12 @@ mcpOAuthCallbackRouter.get(
   callbackLimiter,
   async (req: Request, res: Response): Promise<void> => {
     const fallbackErrorRedirect = (msg: string, projectId?: string) => {
+      const safeMsg = sanitizeOAuthFeedback(msg, 'MCP OAuth authorization failed.');
       const base = projectId
-        ? `${config.APP_URL}/app/projects/${projectId}?tab=dependencies`
+        ? `${config.APP_URL}/app/projects/${encodeURIComponent(projectId)}?tab=dependencies`
         : `${config.APP_URL}/app/projects`;
       const sep = base.includes('?') ? '&' : '?';
-      res.redirect(`${base}${sep}oauth_error=${encodeURIComponent(msg)}`);
+      res.redirect(`${base}${sep}oauth_error=${encodeURIComponent(safeMsg)}`);
     };
 
     try {
@@ -62,10 +70,12 @@ mcpOAuthCallbackRouter.get(
       }
 
       if (typeof error === 'string' && error.trim()) {
-        const desc =
+        const desc = sanitizeOAuthFeedback(
           typeof error_description === 'string' && error_description.trim()
             ? error_description.trim()
-            : error.trim();
+            : error.trim(),
+          'Upstream authorization was denied.'
+        );
         dependency.oauthStatus = 'error';
         dependency.oauthLastError = desc;
         await dependency.save();
@@ -140,7 +150,7 @@ mcpOAuthCallbackRouter.get(
         )}`
       );
     } catch (err: any) {
-      fallbackErrorRedirect(err?.message || 'MCP OAuth authorization callback failed.');
+      fallbackErrorRedirect(safeErrorMessage(err, 'MCP OAuth authorization callback failed.'));
     }
   }
 );

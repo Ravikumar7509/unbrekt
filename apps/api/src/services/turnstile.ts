@@ -1,4 +1,6 @@
+import { isIP } from 'node:net';
 import type { Request } from 'express';
+import { config } from '../config.js';
 import { getEffectiveRuntimeConfig } from './runtimeConfig.js';
 
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
@@ -9,14 +11,31 @@ export interface TurnstileVerificationResult {
   error?: string;
 }
 
-/** Extracts the connecting client IP (preferring Cloudflare CF-Connecting-IP when proxied). */
+/** Extracts a validated client IP from trusted proxy hops (only honoring CF-Connecting-IP when explicitly enabled). */
 export function extractClientIp(req: Request): string | undefined {
-  const cfIp = req.headers['cf-connecting-ip'];
-  if (typeof cfIp === 'string' && cfIp.trim()) {
-    return cfIp.split(',')[0]?.trim();
+  if (config.TRUST_CF_CONNECTING_IP) {
+    const cfIp = req.headers['cf-connecting-ip'];
+    if (typeof cfIp === 'string' && cfIp.trim()) {
+      const candidate = cfIp.split(',')[0]?.trim() || '';
+      if (isIP(candidate) !== 0) {
+        return candidate;
+      }
+    }
   }
   if (req.ip && req.ip.trim()) {
-    return req.ip.trim();
+    const clean = req.ip.trim().replace(/^::ffff:/i, '');
+    if (isIP(clean) !== 0) {
+      return clean;
+    }
+    if (isIP(req.ip.trim()) !== 0) {
+      return req.ip.trim();
+    }
+  }
+  const socketIp = req.socket?.remoteAddress?.trim();
+  if (socketIp) {
+    const cleanSocket = socketIp.replace(/^::ffff:/i, '');
+    if (isIP(cleanSocket) !== 0) return cleanSocket;
+    if (isIP(socketIp) !== 0) return socketIp;
   }
   return undefined;
 }

@@ -686,6 +686,28 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
+      if (url.startsWith('https://api.razorpay.com/v1/payments/')) {
+        return new Response(
+          JSON.stringify({
+            id: url.split('/').pop(),
+            status: 'captured',
+            amount: 299900,
+            currency: 'INR',
+            notes: { userId: TEST_USER_ID }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.startsWith('https://api.razorpay.com/v1/subscriptions/')) {
+        return new Response(
+          JSON.stringify({
+            id: url.split('/').pop(),
+            status: 'active',
+            notes: { userId: TEST_USER_ID }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
       return new Response('{}', { status: 404 });
     });
 
@@ -985,6 +1007,19 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
             id: 'order_rzp_usd_001',
             amount: body.amount,
             currency: body.currency
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.startsWith('https://api.razorpay.com/v1/payments/')) {
+        return new Response(
+          JSON.stringify({
+            id: url.split('/').pop(),
+            status: 'captured',
+            amount: capturedRzpBodies[0]?.amount ?? 9900,
+            currency: 'USD',
+            order_id: 'order_rzp_usd_001',
+            notes: { userId: TEST_USER_ID }
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );

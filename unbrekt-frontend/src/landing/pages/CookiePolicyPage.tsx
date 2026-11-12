@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Cookie, ShieldCheck, Sliders, Lock, Database } from 'lucide-react';
+import { Cookie, ShieldCheck, Sliders, Lock, Database } from 'lucide-react';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
+import { HeadingBackButton } from '../../shared/ui/HeadingBackButton';
 import { openCookieSettingsModal } from '../../shared/ui/cookieConsentEvents';
 import Footer from '../components/Footer';
 
@@ -17,18 +18,14 @@ export default function CookiePolicyPage() {
           <Link to="/" className="inline-flex group">
             <BrandLogo size="md" />
           </Link>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back</span>
-          </Link>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-10 lg:py-14">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 lg:py-12">
+        <div className="mb-4">
+          <HeadingBackButton fallback="/" label="Back to home" />
+        </div>
         <div className="rounded-xl border border-[#DCD8CB] bg-white shadow-sm p-6 sm:p-10">
           <div className="mb-8 pb-6 border-b border-[#DCD8CB] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
@@ -36,12 +33,14 @@ export default function CookiePolicyPage() {
                 <Cookie className="w-3.5 h-3.5" />
                 <span>Browser Storage &amp; Privacy</span>
               </div>
-              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-2">
-                Cookie &amp; Storage Policy
-              </h1>
-              <p className="text-xs font-mono text-[#6B675C]">
-                Updated: {lastUpdated} · How we use essential cookies &amp; local settings
-              </p>
+              <div className="min-w-0">
+                <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-2">
+                  Cookie &amp; Storage Policy
+                </h1>
+                <p className="text-xs font-mono text-[#6B675C]">
+                  Updated: {lastUpdated} · How we use essential cookies &amp; local settings
+                </p>
+              </div>
             </div>
 
             <button

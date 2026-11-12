@@ -449,13 +449,13 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
 
       <ConfirmDialog
         isOpen={Boolean(removeTarget)}
-        title={user?.id === removeTarget?.userId ? 'Leave Workspace' : 'Remove Collaborator'}
+        title={user?.id === removeTarget?.userId ? 'Leave Workspace?' : 'Remove Collaborator?'}
         message={
           user?.id === removeTarget?.userId
-            ? 'Are you sure you want to leave this shared workspace project?'
-            : `Remove "${removeTarget?.email}" from this workspace? They will immediately lose access.`
+            ? 'Are you sure you want to leave?'
+            : `Are you sure you want to remove "${removeTarget?.email}"?`
         }
-        confirmLabel={user?.id === removeTarget?.userId ? 'Leave Workspace' : 'Remove Member'}
+        confirmLabel={user?.id === removeTarget?.userId ? 'Leave' : 'Remove'}
         confirmVariant="danger"
         loading={removing}
         onConfirm={handleConfirmRemove}

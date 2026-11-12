@@ -153,7 +153,6 @@ export default function SettingsPage() {
     const paymentCancelled = searchParams.get('payment_cancelled');
 
     if (paymentCancelled === '1') {
-      toast.warning('Stripe checkout was cancelled before payment completed. No charges were made.');
       setSearchParams({}, { replace: true });
       return;
     }
@@ -941,7 +940,9 @@ export default function SettingsPage() {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold uppercase text-[#0D0D0C]">
-                  {subscription.provider !== 'none'
+                  {subscription.status === 'trialing'
+                    ? 'Free Trial Active'
+                    : subscription.provider !== 'none'
                     ? `${String(subscription.provider).toUpperCase()} Subscription`
                     : 'Subscription Status'}
                 </span>
@@ -954,17 +955,23 @@ export default function SettingsPage() {
                       : 'bg-[#F3F1EA] text-[#6B675C] border-[#DCD8CB]'
                   }`}
                 >
-                  {subscription.status}
+                  {subscription.status === 'trialing' ? 'TRIALING' : subscription.status}
                 </span>
                 {subscription.cancelAtPeriodEnd && (
                   <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#FFF8E1] text-[#A66E00] border border-[#A66E00]/30">
-                    Cancels at period end
+                    {subscription.status === 'trialing'
+                      ? 'Auto-pay canceled (ends after trial)'
+                      : 'Cancels at period end'}
                   </span>
                 )}
               </div>
               <p className="text-[11px] text-[#6B675C]">
-                {subscription.billingCycle ? `Cycle: ${subscription.billingCycle}` : 'Recurring plan'}
-                {subscription.currentPeriodEnd
+                {subscription.status === 'trialing'
+                  ? `Trial ends ${(subscription.trialEndsAt || subscription.currentPeriodEnd) ? new Date(subscription.trialEndsAt || subscription.currentPeriodEnd || '').toLocaleDateString() : 'at period end'}`
+                  : subscription.billingCycle
+                  ? `Cycle: ${subscription.billingCycle}`
+                  : 'Recurring plan'}
+                {subscription.status !== 'trialing' && subscription.currentPeriodEnd
                   ? ` · Current period ends ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}`
                   : ''}
               </p>
@@ -1202,10 +1209,10 @@ export default function SettingsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0D0D0C]/60 backdrop-blur-xs">
           <div className="bg-white border border-[#DCD8CB] rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 animate-in fade-in">
             <h3 className="text-lg font-bold uppercase font-sans text-[#D8341B]">
-              Confirm Account Deletion
+              Delete Account?
             </h3>
-            <p className="text-xs font-mono text-[#6B675C] leading-relaxed">
-              This action cannot be undone. To confirm, type <strong>DELETE</strong> below:
+            <p className="text-xs font-mono text-[#6B675C]">
+              Are you sure? Type <strong>DELETE</strong> to confirm:
             </p>
             <input
               type="text"
@@ -1237,10 +1244,10 @@ export default function SettingsPage() {
 
       <ConfirmDialog
         isOpen={showLogoutConfirm}
-        title="Confirm Sign Out"
-        message={`Are you sure you want to sign out of your ${siteConfig.name} session? Any unsaved edits will be discarded.`}
+        title="Sign Out?"
+        message="Are you sure you want to sign out?"
         confirmLabel="Sign Out"
-        cancelLabel="Stay Logged In"
+        cancelLabel="Cancel"
         confirmVariant="danger"
         icon={<LogOut className="w-5 h-5 text-[#D8341B]" />}
         iconBg="bg-[#FDE7E2]"
@@ -1250,9 +1257,9 @@ export default function SettingsPage() {
 
       <ConfirmDialog
         isOpen={Boolean(keyToRevoke)}
-        title="Revoke CLI API Key"
-        message={`Revoke "${keyToRevoke?.name}" (${keyToRevoke?.keyPrefix}••••)? Any local or CI workflow pushing snapshots with this token will stop immediately.`}
-        confirmLabel="Revoke Key"
+        title="Revoke API Key?"
+        message={`Are you sure you want to revoke "${keyToRevoke?.name}"?`}
+        confirmLabel="Revoke"
         confirmVariant="danger"
         loading={revokingKey}
         onConfirm={handleRevokeApiKey}
@@ -1261,9 +1268,9 @@ export default function SettingsPage() {
 
       <ConfirmDialog
         isOpen={cancelSubConfirmOpen}
-        title="Cancel Subscription Auto-Renew"
-        message={`Disable automatic renewal for your ${subscription?.provider?.toUpperCase() || ''} ${plan.toUpperCase()} subscription? You will keep all paid quotas until the end of the current billing period.`}
-        confirmLabel="Disable Auto-Renew"
+        title="Cancel Auto-Renew?"
+        message="Are you sure you want to cancel automatic renewal?"
+        confirmLabel="Yes, Cancel"
         confirmVariant="danger"
         loading={cancelingSub}
         onConfirm={handleCancelSubscription}

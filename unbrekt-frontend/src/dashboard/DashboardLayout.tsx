@@ -52,6 +52,7 @@ export default function DashboardLayout() {
     if (location.pathname === '/app/changes') return 'Changes & Drift';
     if (location.pathname.startsWith('/app/changes/')) return 'Schema Diff';
     if (location.pathname === '/app/alerts') return 'Alert Channels';
+    if (location.pathname === '/app/billing') return 'Plans & Billing';
     if (location.pathname === '/app/settings') return 'Account & Plan';
     if (location.pathname === '/app/support') return 'Help & Support';
     return 'Console';

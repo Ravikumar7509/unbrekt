@@ -17,7 +17,8 @@ import {
   evaluateClientGatePreview,
   type EmailProviderMode,
   type PaymentProviderType,
-  type SystemConfigData
+  type SystemConfigData,
+  type TrialEligibleTier
 } from '../adminTypes';
 
 interface EnvWarningBannerProps {
@@ -423,6 +424,83 @@ export function LiveControlsPanel({
             </select>
           </div>
 
+          {/* Free Trial + Auto-Pay Controls */}
+          <div className="pt-2 border-t border-[#DCD8CB] space-y-3">
+            <OperationalSwitch
+              label="Free Trial + Auto-Pay Subscriptions"
+              adminValue={sysForm.trialAdminEnabled ?? true}
+              envReady={
+                Boolean(env?.trialEnvEnabled ?? true) &&
+                preview.paymentsEffective &&
+                (sysForm.paymentProvider === 'razorpay' || sysForm.paymentProvider === 'stripe')
+              }
+              envSummary={
+                env
+                  ? `TRIAL_ENABLED=${env.trialEnvEnabled ? 'true' : 'false'}${
+                      sysForm.paymentProvider === 'razorpay' || sysForm.paymentProvider === 'stripe'
+                        ? ` · ${sysForm.paymentProvider.toUpperCase()} Mandate`
+                        : ' · Requires Razorpay/Stripe'
+                    }`
+                  : 'unknown'
+              }
+              effective={preview.trialEffective}
+              warning={preview.trialWarning}
+              onChange={(next) => setSysForm({ ...sysForm, trialAdminEnabled: next })}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
+              <div>
+                <label htmlFor="admin-trial-days-input" className="block text-[11px] text-[#6B675C] mb-1">
+                  Trial Window (Days, 1–30)
+                </label>
+                <input
+                  id="admin-trial-days-input"
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={sysForm.trialDays ?? 7}
+                  onChange={(e) => {
+                    const parsed = Number.parseInt(e.target.value, 10);
+                    setSysForm({
+                      ...sysForm,
+                      trialDays: Number.isFinite(parsed) ? Math.min(30, Math.max(1, parsed)) : 7
+                    });
+                  }}
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
+                />
+              </div>
+
+              <div>
+                <div className="block text-[11px] text-[#6B675C] mb-1">Trial-Eligible Tiers</div>
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {(['developer', 'team', 'pro'] as TrialEligibleTier[]).map((tierId) => {
+                    const currentPlans = sysForm.trialEligiblePlans || ['developer', 'team', 'pro'];
+                    const selected = currentPlans.includes(tierId);
+                    return (
+                      <button
+                        key={tierId}
+                        type="button"
+                        onClick={() => {
+                          const next = selected
+                            ? currentPlans.filter((p) => p !== tierId)
+                            : [...currentPlans, tierId];
+                          setSysForm({ ...sysForm, trialEligiblePlans: next });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-md border text-[11px] font-bold uppercase transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[#0D0D0C] border-[#0D0D0C] text-[#C8F031]'
+                            : 'bg-[#F3F1EA] border-[#DCD8CB] text-[#6B675C] hover:text-[#0D0D0C]'
+                        }`}
+                      >
+                        {tierId}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Read-only server .env gateway readiness badges */}
           <div className="space-y-1.5 pt-1">
             <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#6B675C]">
@@ -436,13 +514,31 @@ export function LiveControlsPanel({
                 failText="false"
               />
               <EnvReadyPill
+                label="TRIAL_ENABLED"
+                ok={Boolean(env?.trialEnvEnabled ?? true)}
+                okText="true"
+                failText="false"
+              />
+              <EnvReadyPill
                 label="Razorpay Keys"
                 ok={Boolean(env?.providersConfigured?.razorpay)}
                 okText={
                   env?.razorpayKeyIdPreview ? `Ready (${env.razorpayKeyIdPreview})` : 'Ready'
                 }
               />
+              <EnvReadyPill
+                label="Razorpay Webhook"
+                ok={Boolean(env?.razorpayWebhookConfigured)}
+                okText="Secret Set"
+                failText="Missing Secret"
+              />
               <EnvReadyPill label="Stripe Key" ok={Boolean(env?.providersConfigured?.stripe)} />
+              <EnvReadyPill
+                label="Stripe Webhook"
+                ok={Boolean(env?.stripeWebhookConfigured)}
+                okText="Secret Set"
+                failText="Missing Secret"
+              />
               <EnvReadyPill label="UPI VPA" ok={Boolean(env?.providersConfigured?.upi_qr)} />
             </div>
           </div>

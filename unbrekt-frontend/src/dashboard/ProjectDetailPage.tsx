@@ -13,7 +13,8 @@ import { ErrorBox } from './components/ErrorBox';
 import { Spinner } from './components/Spinner';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { useToast } from '../shared/ui/useToast';
-import { ArrowLeft, Trash2, ShieldAlert } from 'lucide-react';
+import { HeadingBackButton } from '../shared/ui/HeadingBackButton';
+import { Trash2, ShieldAlert } from 'lucide-react';
 
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -69,13 +70,7 @@ export default function ProjectDetailPage() {
     if (errorStatus === 403 || errorStatus === 404 || errorStatus === 400) {
       return (
         <div className="space-y-4">
-          <Link
-            to="/app/projects"
-            className="inline-flex items-center gap-1.5 text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C]"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to My Projects</span>
-          </Link>
+          <HeadingBackButton fallback="/app/projects" label="Back to Projects" />
           <div className="rounded-xl border border-[#D8341B]/30 bg-white p-8 text-center shadow-xs space-y-3">
             <div className="w-11 h-11 rounded-xl bg-[#FDE7E2] text-[#D8341B] flex items-center justify-center mx-auto">
               <ShieldAlert className="w-6 h-6" />
@@ -108,13 +103,7 @@ export default function ProjectDetailPage() {
 
     return (
       <div className="space-y-4">
-        <Link
-          to="/app/projects"
-          className="inline-flex items-center gap-1.5 text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C]"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Projects</span>
-        </Link>
+        <HeadingBackButton fallback="/app/projects" label="Back to Projects" />
         <ErrorBox message={error || 'Project not found.'} onRetry={reload} />
       </div>
     );
@@ -122,17 +111,10 @@ export default function ProjectDetailPage() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Top Breadcrumb & Title */}
-      <div>
-        <Link
-          to="/app/projects"
-          className="inline-flex items-center gap-1.5 text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C] mb-3 transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Projects</span>
-        </Link>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      {/* Top Back Link + Heading */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
+        <div className="space-y-2 min-w-0">
+          <HeadingBackButton fallback="/app/projects" label="Back to Projects" />
           <div className="flex items-center gap-3 min-w-0">
             <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans truncate">
               {project.name}
@@ -143,6 +125,7 @@ export default function ProjectDetailPage() {
               </span>
             )}
           </div>
+        </div>
 
           {(!project.callerRole || project.callerRole === 'owner') && (
             <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
@@ -157,7 +140,6 @@ export default function ProjectDetailPage() {
               </button>
             </div>
           )}
-        </div>
       </div>
 
       {/* Connected Folder Tabs + Unified Content Card */}
@@ -269,9 +251,9 @@ export default function ProjectDetailPage() {
 
       <ConfirmDialog
         isOpen={showDeleteConfirm}
-        title="Delete Project"
-        message={`Delete "${project.name}"? All tools and scan history in this project will be lost.`}
-        confirmLabel="Delete Project"
+        title="Delete Project?"
+        message={`Are you sure you want to delete "${project.name}"?`}
+        confirmLabel="Delete"
         confirmVariant="danger"
         loading={deleting}
         onConfirm={handleConfirmDelete}

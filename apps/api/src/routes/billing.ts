@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { config, isSuperAdminEmail } from '../config.js';
 import {
@@ -13,12 +14,20 @@ import { setSessionCookies } from '../lib/authCookies.js';
 import { safeErrorMessage, timingSafeCompareStrings } from '../lib/security.js';
 import { User } from '../models/User.js';
 import { PaymentTransaction } from '../models/PaymentTransaction.js';
+import { getPlanRank, getSystemConfig, isAscendingUpgrade } from '../models/SystemConfig.js';
+import {
+  BillingError,
+  GatewayError,
+  activatePaidTransaction,
+  computeServerOrderPricing,
+  fetchGateway,
+  invalidateRazorpayPlanId,
+  recomputeUserFallbackPlan,
+  resolveOrCreateRazorpayPlanId
+} from '../services/billingService.js';
 import {
   applyDiscount,
   clampDiscountPercent,
-  getPlanRank,
-  getSystemConfig,
-  isAscendingUpgrade,
   isDiscountEligibleTier
 } from '../models/SystemConfig.js';
 import { dispatchEmail } from '../services/notify.js';
@@ -26,24 +35,54 @@ import { getEffectiveRuntimeConfig } from '../services/runtimeConfig.js';
 
 export const billingRouter = Router();
 
-function computeDefaultPeriodEnd(billingCycle?: string | null): Date {
-  const days = billingCycle === 'annual' ? 365 : 30;
-  return new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+const billingMutationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  statusCode: 429,
+  message: { error: 'Too many billing requests. Please wait 15 minutes and try again.' }
+});
+
+function handleBillingError(res: Response, err: unknown, fallback: string): void {
+  if (err instanceof BillingError || err instanceof GatewayError) {
+    res.status(err.status).json({ error: err.message, code: err.code });
+    return;
+  }
+  if ((err as any)?.code === 11000) {
+    res.status(409).json({
+      error: 'This payment reference / UTR has already been claimed by another order.'
+    });
+    return;
+  }
+  res.status(500).json({ error: safeErrorMessage(err, fallback) });
 }
 
-/** Checks whether the incoming request presents a valid active user JWT (cookie or Bearer) without enforcing 401. */
-async function isAuthenticatedViewer(req: Request): Promise<boolean> {
+interface ViewerBillingProfile {
+  id: string;
+  plan: string;
+  hasUsedTrial: boolean;
+}
+
+/** Checks whether incoming request has an active authenticated session without enforcing 401. */
+async function getAuthenticatedViewer(req: Request): Promise<ViewerBillingProfile | null> {
   const { token } = extractSessionToken(req);
-  if (!token || token.startsWith('ubk_')) return false;
+  if (!token || token.startsWith('ubk_')) return null;
   try {
     const decoded = jwt.verify(token, config.JWT_SECRET) as AuthUserPayload;
-    if (!decoded?.id) return false;
-    const dbUser = await User.findById(decoded.id).select('status tokenVersion').lean();
-    if (!dbUser || dbUser.status === 'suspended') return false;
-    if ((decoded.tv ?? 0) !== (dbUser.tokenVersion ?? 0)) return false;
-    return true;
+    if (!decoded?.id) return null;
+    const dbUser = await User.findById(decoded.id)
+      .select('status tokenVersion plan hasUsedTrial')
+      .lean();
+    if (!dbUser || dbUser.status === 'suspended') return null;
+    if ((decoded.tv ?? 0) !== (dbUser.tokenVersion ?? 0)) return null;
+    return {
+      id: decoded.id,
+      plan: (dbUser.plan || 'free').toLowerCase(),
+      hasUsedTrial: Boolean(dbUser.hasUsedTrial)
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -59,6 +98,8 @@ async function issueRefreshedSession(
     role?: string;
     tokenVersion?: number;
     twoFactorEnabled?: boolean;
+    hasUsedTrial?: boolean;
+    trialEndsAt?: Date | string | null;
     subscriptionProvider?: string | null;
     subscriptionId?: string | null;
     subscriptionStatus?: string | null;
@@ -95,6 +136,7 @@ async function issueRefreshedSession(
       role: effectiveRole,
       hasPassword: Boolean((user as any).passwordHash || (user as any).providers?.includes('password')),
       twoFactorEnabled: Boolean(user.twoFactorEnabled),
+      hasUsedTrial: Boolean(user.hasUsedTrial),
       subscription: {
         provider: user.subscriptionProvider || 'none',
         status: user.subscriptionStatus || 'none',
@@ -102,6 +144,7 @@ async function issueRefreshedSession(
         currentPeriodEnd: user.subscriptionCurrentPeriodEnd
           ? new Date(user.subscriptionCurrentPeriodEnd).toISOString()
           : null,
+        trialEndsAt: user.trialEndsAt ? new Date(user.trialEndsAt).toISOString() : null,
         cancelAtPeriodEnd: Boolean(user.cancelAtPeriodEnd),
         hasSubscriptionId: Boolean(user.subscriptionId)
       }
@@ -109,155 +152,15 @@ async function issueRefreshedSession(
   };
 }
 
-/**
- * Atomically marks a transaction completed once and upgrades the user's tier if strictly ascending.
- * Syncs recurring subscription metadata when present and remains idempotent across /verify + webhooks.
- */
-async function activatePaidTransaction(params: {
-  txId: any;
-  paymentId: string;
-  notes?: string;
-  subscriptionId?: string;
-  customerId?: string;
-  currentPeriodEnd?: Date;
-  subscriptionStatus?: 'active' | 'trialing';
-}): Promise<{ activated: boolean; tx: any; user: any }> {
-  const updatedTx = await PaymentTransaction.findOneAndUpdate(
-    {
-      _id: params.txId,
-      status: { $in: ['pending', 'pending_approval', 'failed'] }
-    },
-    {
-      $set: {
-        status: 'completed',
-        paymentId: params.paymentId,
-        ...(params.subscriptionId ? { providerSubscriptionId: params.subscriptionId } : {}),
-        ...(params.notes ? { notes: params.notes } : {})
-      }
-    },
-    { new: true }
-  );
-
-  if (!updatedTx) {
-    const existing = await PaymentTransaction.findById(params.txId);
-    const existingUser = existing ? await User.findById(existing.userId) : null;
-    if (
-      existing &&
-      existingUser &&
-      (existing.billingMode === 'recurring' || params.subscriptionId)
-    ) {
-      let needsSave = false;
-      if (params.subscriptionId && existingUser.subscriptionId !== params.subscriptionId) {
-        existingUser.subscriptionId = params.subscriptionId;
-        needsSave = true;
-      }
-      if (params.customerId && existingUser.subscriptionCustomerId !== params.customerId) {
-        existingUser.subscriptionCustomerId = params.customerId;
-        needsSave = true;
-      }
-      if (params.currentPeriodEnd) {
-        existingUser.subscriptionCurrentPeriodEnd = params.currentPeriodEnd;
-        needsSave = true;
-      }
-      if (needsSave) {
-        await existingUser.save();
-      }
-    }
-    return { activated: false, tx: existing, user: existingUser };
-  }
-
-  const user = await User.findById(updatedTx.userId);
-  if (user) {
-    let userChanged = false;
-    if (isAscendingUpgrade(user.plan, updatedTx.plan)) {
-      user.plan = updatedTx.plan;
-      userChanged = true;
-    }
-
-    const effectiveSubId = params.subscriptionId || updatedTx.providerSubscriptionId;
-    if (updatedTx.billingMode === 'recurring' || effectiveSubId) {
-      if (updatedTx.provider === 'stripe' || updatedTx.provider === 'razorpay') {
-        user.subscriptionProvider = updatedTx.provider;
-      } else {
-        user.subscriptionProvider = null;
-      }
-      if (effectiveSubId) {
-        user.subscriptionId = effectiveSubId;
-      }
-      if (params.customerId) {
-        user.subscriptionCustomerId = params.customerId;
-      }
-      user.subscriptionStatus = params.subscriptionStatus || 'active';
-      user.subscriptionBillingCycle = updatedTx.billingCycle;
-      user.subscriptionCurrentPeriodEnd =
-        params.currentPeriodEnd || computeDefaultPeriodEnd(updatedTx.billingCycle);
-      user.cancelAtPeriodEnd = false;
-      userChanged = true;
-    }
-
-    if (userChanged) {
-      await user.save();
-    }
-
-    const runtime = await getEffectiveRuntimeConfig();
-    dispatchEmail(
-      user.email,
-      `[Unbrekt] Your ${updatedTx.plan.toUpperCase()} Subscription is Now Active!`,
-      `Hello ${user.name || 'there'},\n\nYour ${updatedTx.plan.toUpperCase()} payment (Order: ${updatedTx.orderId}, Ref: ${params.paymentId}) has been verified.\nYour workspace is now active on the ${updatedTx.plan.toUpperCase()} tier.\n\nThank you for choosing Unbrekt!`,
-      undefined,
-      { from: runtime.emailSupportFrom, replyTo: runtime.emailReplyTo }
-    ).catch(() => {});
-  }
-
-  return { activated: true, tx: updatedTx, user };
-}
-
-/** Recomputes a user's highest remaining non-refunded / non-canceled plan tier after a refund or subscription end. */
-async function recomputeUserFallbackPlan(
-  userId: any,
-  excludeTxId?: any,
-  excludeSubscriptionId?: string
-): Promise<void> {
-  const user = await User.findById(userId);
-  if (!user) return;
-
-  const remainingCompleted = await PaymentTransaction.find({
-    userId: user._id,
-    status: 'completed',
-    ...(excludeTxId ? { _id: { $ne: excludeTxId } } : {})
-  })
-    .select('plan billingMode providerSubscriptionId')
-    .lean();
-
-  let fallbackPlan = 'free';
-  for (const row of remainingCompleted) {
-    if (excludeSubscriptionId && row.providerSubscriptionId === excludeSubscriptionId) {
-      continue;
-    }
-    if (row.billingMode === 'recurring') {
-      const subStillActive = Boolean(
-        user.subscriptionId &&
-          row.providerSubscriptionId === user.subscriptionId &&
-          !['canceled', 'halted', 'none'].includes(user.subscriptionStatus || '')
-      );
-      if (!subStillActive) continue;
-    }
-    if (getPlanRank(row.plan) > getPlanRank(fallbackPlan)) {
-      fallbackPlan = row.plan;
-    }
-  }
-  user.plan = fallbackPlan as any;
-  await user.save();
-}
-
-/** Returns public billing runtime configuration & dynamic pricing controlled by Super-Admin. */
+/** Returns public billing runtime configuration, Cloudflare geo currency hint, trial settings & dynamic pricing. */
 billingRouter.get('/config', async (req: Request, res: Response) => {
   try {
-    const [sys, runtime, canViewUpiVpa] = await Promise.all([
+    const [sys, runtime, viewer] = await Promise.all([
       getSystemConfig(),
       getEffectiveRuntimeConfig(),
-      isAuthenticatedViewer(req)
+      getAuthenticatedViewer(req)
     ]);
+    const canViewUpiVpa = Boolean(viewer);
     const pricesMap: Record<
       string,
       { inr: { monthly: number; annual: number }; usd: { monthly: number; annual: number } }
@@ -294,9 +197,27 @@ billingRouter.get('/config', async (req: Request, res: Response) => {
     const effectiveUpiVpa = runtime.upiVpa;
     const effectivePayee = runtime.upiPayeeName || 'Unbrekt';
 
+    const rawCfCountry =
+      typeof req.headers['cf-ipcountry'] === 'string'
+        ? req.headers['cf-ipcountry'].trim().toUpperCase()
+        : '';
+    const detectedCountry =
+      /^[A-Z]{2}$/.test(rawCfCountry) && rawCfCountry !== 'XX' && rawCfCountry !== 'T1'
+        ? rawCfCountry
+        : null;
+
     res.json({
       paymentsEnabled: runtime.paymentsEnabled,
       provider: runtime.paymentProvider,
+      detectedCountry,
+      recommendedCurrency: detectedCountry ? (detectedCountry === 'IN' ? 'INR' : 'USD') : null,
+      trial: {
+        enabled: runtime.trialEnabled,
+        days: runtime.trialDays,
+        eligiblePlans: runtime.trialEligiblePlans,
+        hasUsedTrial: viewer ? viewer.hasUsedTrial : false,
+        eligibleForUser: viewer ? viewer.plan === 'free' && !viewer.hasUsedTrial : null
+      },
       upi: {
         vpa: canViewUpiVpa ? effectiveUpiVpa : '',
         payeeName: effectivePayee,
@@ -310,7 +231,7 @@ billingRouter.get('/config', async (req: Request, res: Response) => {
       maintenanceMessage: runtime.maintenanceMessage
     });
   } catch (err: any) {
-    res.status(500).json({ error: safeErrorMessage(err, 'Failed to load billing configuration.') });
+    handleBillingError(res, err, 'Failed to load billing configuration.');
   }
 });
 
@@ -318,12 +239,14 @@ const createOrderSchema = z.object({
   plan: z.enum(['developer', 'team', 'pro']),
   billingCycle: z.enum(['monthly', 'annual']).default('monthly'),
   currency: z.enum(['INR', 'USD']).default('INR'),
-  billingMode: z.enum(['one_time', 'recurring']).default('one_time')
+  billingMode: z.enum(['one_time', 'recurring']).default('one_time'),
+  startTrial: z.boolean().optional().default(false)
 });
 
-/** Initiates a new one-time or recurring subscription checkout order (UPI QR, Razorpay, or Stripe). */
+/** Initiates a new one-time, recurring, or 7-day ₹0 trial subscription order (UPI QR, Razorpay, or Stripe). */
 billingRouter.post(
   '/create-order',
+  billingMutationLimiter,
   requireAuth,
   requireInteractiveSession,
   async (req: Request, res: Response): Promise<void> => {
@@ -334,8 +257,14 @@ billingRouter.post(
         return;
       }
 
-      const { plan, billingCycle, currency, billingMode } = parse.data;
-      const currentUserPlan = (req.user?.plan || 'free').toLowerCase();
+      const { plan, billingCycle, currency, billingMode, startTrial } = parse.data;
+      const dbUser = await User.findById(req.user!.id);
+      if (!dbUser) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+
+      const currentUserPlan = (dbUser.plan || 'free').toLowerCase();
       if (!isAscendingUpgrade(currentUserPlan, plan)) {
         const sameTier = getPlanRank(currentUserPlan) === getPlanRank(plan);
         res.status(400).json({
@@ -350,26 +279,10 @@ billingRouter.post(
         getSystemConfig(),
         getEffectiveRuntimeConfig()
       ]);
-      const tierConfig = sys.plans.find((p) => p.id === plan);
 
-      const basePerMonthAmount = tierConfig
-        ? currency === 'INR'
-          ? tierConfig.pricing.inr[billingCycle]
-          : tierConfig.pricing.usd[billingCycle]
-        : 1499;
-
-      const discountPercent =
-        tierConfig && isDiscountEligibleTier(tierConfig.id)
-          ? clampDiscountPercent(
-              billingCycle === 'annual'
-                ? tierConfig.annualDiscountPercent
-                : tierConfig.monthlyDiscountPercent
-            )
-          : 0;
-
-      const perMonthAmount = applyDiscount(basePerMonthAmount, discountPercent);
-      const baseAmount = billingCycle === 'annual' ? basePerMonthAmount * 12 : basePerMonthAmount;
-      const amount = billingCycle === 'annual' ? perMonthAmount * 12 : perMonthAmount;
+      const pricing = computeServerOrderPricing(sys, plan, billingCycle, currency);
+      const { baseAmount, discountPercent, perMonthAmount, recurringAmount } = pricing;
+      const chargeNowAmount = startTrial ? 0 : recurringAmount;
 
       if (!runtime.paymentsEnabled) {
         res.status(200).json({
@@ -380,15 +293,63 @@ billingRouter.post(
           baseAmount,
           discountPercent,
           perMonthAmount,
-          amount,
+          amount: chargeNowAmount,
+          recurringAmount,
+          isTrial: startTrial,
+          trialDays: startTrial ? runtime.trialDays : 0,
           currency
         });
         return;
       }
 
       const activeProvider = runtime.paymentProvider;
+      let effectiveBillingMode: 'one_time' | 'recurring' = billingMode;
+      let trialDays = 0;
 
-      if (billingMode === 'recurring' && (activeProvider === 'upi_qr' || activeProvider === 'manual')) {
+      if (startTrial) {
+        if (!runtime.trialEnabled) {
+          res.status(400).json({
+            error: 'Free trials are currently disabled by the platform administrator.'
+          });
+          return;
+        }
+        if (!runtime.trialEligiblePlans.includes(plan)) {
+          res.status(400).json({
+            error: `The ${plan.toUpperCase()} tier is not eligible for the free trial.`
+          });
+          return;
+        }
+        if (currentUserPlan !== 'free') {
+          res.status(400).json({
+            error: 'Free trial with auto-pay is exclusively available to Free tier accounts.'
+          });
+          return;
+        }
+        if (dbUser.hasUsedTrial) {
+          res.status(409).json({
+            error: 'Your account has already claimed its one-time free trial.'
+          });
+          return;
+        }
+        if (activeProvider !== 'razorpay' && activeProvider !== 'stripe') {
+          res.status(400).json({
+            error: '7-day ₹0 free trial requires Razorpay or Stripe auto-pay mandates.'
+          });
+          return;
+        }
+        effectiveBillingMode = 'recurring';
+        trialDays = runtime.trialDays;
+
+        // Supersede any stale open pending trial orders to prevent concurrent multi-tab trial race conditions
+        if (PaymentTransaction.db?.readyState === 1 || (PaymentTransaction.updateMany as any)?.mock) {
+          await PaymentTransaction.updateMany(
+            { userId: dbUser._id, isTrial: true, status: 'pending' },
+            { $set: { status: 'failed', notes: 'Superseded by newer trial checkout attempt.' } }
+          ).catch(() => {});
+        }
+      }
+
+      if (effectiveBillingMode === 'recurring' && (activeProvider === 'upi_qr' || activeProvider === 'manual')) {
         res.status(400).json({
           error: 'Recurring auto-renew billing requires Stripe or Razorpay. Select One-Time checkout for UPI QR.'
         });
@@ -412,7 +373,8 @@ billingRouter.post(
 
       if (
         (activeProvider === 'razorpay' || activeProvider === 'stripe') &&
-        Math.round(amount * 100) < 100
+        !startTrial &&
+        Math.round(chargeNowAmount * 100) < 100
       ) {
         res.status(400).json({
           error: 'Order amount must be at least 100 paise (1.00 unit) for online card/UPI checkout.'
@@ -434,6 +396,9 @@ billingRouter.post(
       let providerSessionId: string | undefined;
       let providerSubscriptionId: string | undefined;
       let stripeCheckoutUrl: string | undefined;
+      const trialStartAtSec = startTrial
+        ? Math.floor(Date.now() / 1000) + trialDays * 24 * 60 * 60
+        : undefined;
 
       if (activeProvider === 'razorpay') {
         const auth = Buffer.from(
@@ -441,102 +406,113 @@ billingRouter.post(
           'utf8'
         ).toString('base64');
 
-        if (billingMode === 'recurring') {
-          const planRes = await fetch('https://api.razorpay.com/v1/plans', {
-            method: 'POST',
-            headers: {
-              Authorization: `Basic ${auth}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              period: billingCycle === 'annual' ? 'yearly' : 'monthly',
-              interval: 1,
-              item: {
-                name: `Unbrekt ${plan.toUpperCase()} (${billingCycle})`,
-                amount: Math.round(amount * 100),
-                currency
-              },
-              notes: { plan, billingCycle }
-            })
+        if (effectiveBillingMode === 'recurring') {
+          const amountPaise = Math.round(recurringAmount * 100);
+          let { planId, cacheKey } = await resolveOrCreateRazorpayPlanId({
+            authHeader: auth,
+            razorpayKeyId: runtime.razorpayKeyId || '',
+            plan,
+            billingCycle,
+            currency,
+            amountPaise
           });
-          const planData = (await planRes.json().catch(() => ({}))) as any;
-          if (!planRes.ok || !planData?.id) {
-            res.status(502).json({
-              error: planData?.error?.description || 'Failed to initialize Razorpay subscription plan.'
-            });
-            return;
-          }
 
-          const subRes = await fetch('https://api.razorpay.com/v1/subscriptions', {
-            method: 'POST',
-            headers: {
-              Authorization: `Basic ${auth}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              plan_id: String(planData.id),
-              total_count: billingCycle === 'annual' ? 10 : 120,
-              customer_notify: 1,
-              notes: {
-                orderId,
+          const createSubRequest = (targetPlanId: string) =>
+            fetchGateway<any>(
+              'https://api.razorpay.com/v1/subscriptions',
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Basic ${auth}`,
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  plan_id: targetPlanId,
+                  total_count: billingCycle === 'annual' ? 10 : 120,
+                  customer_notify: 1,
+                  ...(trialStartAtSec ? { start_at: trialStartAtSec } : {}),
+                  notes: {
+                    orderId,
+                    plan,
+                    billingCycle,
+                    userId: user.id,
+                    ...(startTrial ? { isTrial: 'true', trialDays: String(trialDays) } : {})
+                  }
+                })
+              },
+              'Razorpay'
+            );
+
+          let subData: any;
+          try {
+            subData = await createSubRequest(planId);
+          } catch (subErr: any) {
+            if (subErr instanceof GatewayError && subErr.status === 400) {
+              await invalidateRazorpayPlanId(cacheKey);
+              const refreshed = await resolveOrCreateRazorpayPlanId({
+                authHeader: auth,
+                razorpayKeyId: runtime.razorpayKeyId || '',
                 plan,
                 billingCycle,
-                userId: user.id
-              }
-            })
-          });
-          const subData = (await subRes.json().catch(() => ({}))) as any;
-          if (!subRes.ok || !subData?.id) {
-            res.status(502).json({
-              error: subData?.error?.description || 'Failed to create Razorpay recurring subscription.'
-            });
-            return;
+                currency,
+                amountPaise
+              });
+              planId = refreshed.planId;
+              subData = await createSubRequest(planId);
+            } else {
+              throw subErr;
+            }
+          }
+
+          if (!subData?.id) {
+            throw new GatewayError(502, 'Razorpay', 'Razorpay did not return a subscription ID.');
           }
           providerSubscriptionId = String(subData.id);
         } else {
-          const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-            method: 'POST',
-            headers: {
-              Authorization: `Basic ${auth}`,
-              'Content-Type': 'application/json'
+          const rzpData = await fetchGateway<any>(
+            'https://api.razorpay.com/v1/orders',
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Basic ${auth}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                amount: Math.round(chargeNowAmount * 100),
+                currency,
+                receipt: orderId,
+                notes: {
+                  orderId,
+                  plan,
+                  billingCycle,
+                  userId: user.id
+                }
+              })
             },
-            body: JSON.stringify({
-              amount: Math.round(amount * 100),
-              currency,
-              receipt: orderId,
-              notes: {
-                orderId,
-                plan,
-                billingCycle,
-                userId: user.id
-              }
-            })
-          });
-          const rzpData = (await rzpRes.json().catch(() => ({}))) as any;
-          if (!rzpRes.ok || !rzpData?.id) {
-            res.status(502).json({
-              error: rzpData?.error?.description || 'Failed to create Razorpay payment order.'
-            });
-            return;
+            'Razorpay'
+          );
+          if (!rzpData?.id) {
+            throw new GatewayError(502, 'Razorpay', 'Razorpay did not return an order ID.');
           }
           providerOrderId = String(rzpData.id);
         }
       } else if (activeProvider === 'stripe') {
-        const isRecurring = billingMode === 'recurring';
+        const isRecurring = effectiveBillingMode === 'recurring';
         const params = new URLSearchParams({
           mode: isRecurring ? 'subscription' : 'payment',
           client_reference_id: orderId,
           customer_email: user.email,
-          success_url: `${config.APP_URL}/app/settings?stripe_session_id={CHECKOUT_SESSION_ID}&order_id=${encodeURIComponent(orderId)}`,
-          cancel_url: `${config.APP_URL}/app/settings?payment_cancelled=1&order_id=${encodeURIComponent(orderId)}`,
+          success_url: `${config.APP_URL}/app/billing?stripe_session_id={CHECKOUT_SESSION_ID}&order_id=${encodeURIComponent(orderId)}`,
+          cancel_url: `${config.APP_URL}/app/billing?payment_cancelled=1&order_id=${encodeURIComponent(orderId)}`,
           'line_items[0][price_data][currency]': currency.toLowerCase(),
           'line_items[0][price_data][product_data][name]': `Unbrekt ${plan.toUpperCase()} (${billingCycle})`,
-          'line_items[0][price_data][unit_amount]': String(Math.round(amount * 100)),
+          'line_items[0][price_data][unit_amount]': String(Math.round(recurringAmount * 100)),
           'line_items[0][quantity]': '1',
           'metadata[orderId]': orderId,
           'metadata[userId]': user.id,
           'metadata[plan]': plan,
           'metadata[billingCycle]': billingCycle,
+          ...(startTrial ? { 'metadata[isTrial]': 'true', 'metadata[trialDays]': String(trialDays) } : {}),
           ...(isRecurring
             ? {
                 'line_items[0][price_data][recurring][interval]':
@@ -544,25 +520,31 @@ billingRouter.post(
                 'subscription_data[metadata][orderId]': orderId,
                 'subscription_data[metadata][userId]': user.id,
                 'subscription_data[metadata][plan]': plan,
-                'subscription_data[metadata][billingCycle]': billingCycle
+                'subscription_data[metadata][billingCycle]': billingCycle,
+                ...(startTrial
+                  ? {
+                      'subscription_data[trial_period_days]': String(trialDays),
+                      'subscription_data[metadata][isTrial]': 'true'
+                    }
+                  : {})
               }
             : {})
         });
 
-        const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${runtime.stripeSecretKey}`,
-            'Content-Type': 'application/x-www-form-urlencoded'
+        const stripeData = await fetchGateway<any>(
+          'https://api.stripe.com/v1/checkout/sessions',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${runtime.stripeSecretKey}`,
+              'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: params.toString()
           },
-          body: params.toString()
-        });
-        const stripeData = (await stripeRes.json().catch(() => ({}))) as any;
-        if (!stripeRes.ok || !stripeData?.id || !stripeData?.url) {
-          res.status(502).json({
-            error: stripeData?.error?.message || 'Failed to create Stripe Checkout session.'
-          });
-          return;
+          'Stripe'
+        );
+        if (!stripeData?.id || !stripeData?.url) {
+          throw new GatewayError(502, 'Stripe', 'Stripe did not return a valid Checkout session URL.');
         }
         providerSessionId = String(stripeData.id);
         stripeCheckoutUrl = String(stripeData.url);
@@ -577,8 +559,11 @@ billingRouter.post(
         ...(providerSubscriptionId ? { providerSubscriptionId } : {}),
         plan,
         billingCycle,
-        billingMode,
-        amount,
+        billingMode: effectiveBillingMode,
+        amount: chargeNowAmount,
+        recurringAmount,
+        isTrial: startTrial,
+        trialDays,
         currency,
         provider: activeProvider,
         status: 'pending'
@@ -588,7 +573,7 @@ billingRouter.post(
       let upiUrl = '';
       if (activeProvider === 'upi_qr' && currency === 'INR' && effectiveUpiVpa) {
         const note = `Unbrekt ${plan.toUpperCase()} ${orderId}`;
-        upiUrl = `upi://pay?pa=${encodeURIComponent(effectiveUpiVpa)}&pn=${encodeURIComponent(payee)}&am=${amount}&tn=${encodeURIComponent(note)}&cu=INR`;
+        upiUrl = `upi://pay?pa=${encodeURIComponent(effectiveUpiVpa)}&pn=${encodeURIComponent(payee)}&am=${chargeNowAmount}&tn=${encodeURIComponent(note)}&cu=INR`;
       }
 
       res.json({
@@ -600,11 +585,15 @@ billingRouter.post(
         stripeCheckoutUrl: stripeCheckoutUrl || null,
         plan,
         billingCycle,
-        billingMode,
+        billingMode: effectiveBillingMode,
+        isTrial: startTrial,
+        trialDays,
+        trialEndsAt: trialStartAtSec ? new Date(trialStartAtSec * 1000).toISOString() : null,
         baseAmount,
         discountPercent,
         perMonthAmount,
-        amount,
+        amount: chargeNowAmount,
+        recurringAmount,
         currency,
         provider: activeProvider,
         upiUrl,
@@ -613,7 +602,7 @@ billingRouter.post(
         razorpayKeyId: runtime.razorpayKeyId
       });
     } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to initialize payment order.') });
+      handleBillingError(res, err, 'Failed to initialize payment order.');
     }
   }
 );
@@ -631,6 +620,7 @@ const verifyPaymentSchema = z.object({
  */
 billingRouter.post(
   '/verify',
+  billingMutationLimiter,
   requireAuth,
   requireInteractiveSession,
   async (req: Request, res: Response): Promise<void> => {
@@ -688,9 +678,9 @@ billingRouter.post(
       const isCallerAdmin = req.user!.role === 'admin' || isSuperAdminEmail(req.user!.email);
       const runtime = await getEffectiveRuntimeConfig();
 
-      // Case 1: Cryptographically verified Razorpay payment (One-Time Order OR Recurring Subscription)
+      // Case 1: Cryptographically verified + live API checked Razorpay payment / trial subscription
       if (transaction.provider === 'razorpay') {
-        if (!runtime.razorpayKeySecret || !signature || !cleanPaymentId) {
+        if (!runtime.razorpayKeyId || !runtime.razorpayKeySecret || !signature || !cleanPaymentId) {
           res.status(400).json({
             error: 'Razorpay cryptographic signature and payment ID are required for verification.'
           });
@@ -715,10 +705,117 @@ billingRouter.post(
           return;
         }
 
+        // Cross-verify live entity against Razorpay API to prevent replay, currency, amount, or user tampering
+        const auth = Buffer.from(
+          `${runtime.razorpayKeyId}:${runtime.razorpayKeySecret}`,
+          'utf8'
+        ).toString('base64');
+
+        const rzpPayment = await fetchGateway<any>(
+          `https://api.razorpay.com/v1/payments/${encodeURIComponent(cleanPaymentId)}`,
+          { headers: { Authorization: `Basic ${auth}` } },
+          'Razorpay'
+        );
+
+        const rzpStatus = String(rzpPayment?.status || '').toLowerCase();
+        // Razorpay UPI AutoPay / card trial mandates charge a small ₹1-₹5 verification fee
+        // and immediately auto-refund it once the mandate authenticates, so `payment.status`
+        // may already be `"refunded"` when `/verify` runs. In that case we require the
+        // live Razorpay subscription below to be `"authenticated"` or `"active"`.
+        const isTrialAutoRefundAuth = transaction.isTrial && isRecurringSub && rzpStatus === 'refunded';
+        const allowedStatuses = transaction.isTrial
+          ? isRecurringSub
+            ? ['captured', 'authorized', 'refunded']
+            : ['captured', 'authorized']
+          : ['captured'];
+        if (!allowedStatuses.includes(rzpStatus)) {
+          res.status(400).json({
+            error: `Razorpay payment status is "${rzpPayment?.status || 'unknown'}" and cannot unlock access yet.`
+          });
+          return;
+        }
+
+        if (
+          rzpPayment?.currency &&
+          String(rzpPayment.currency).toUpperCase() !== transaction.currency.toUpperCase()
+        ) {
+          res.status(400).json({ error: 'Razorpay payment currency mismatch.' });
+          return;
+        }
+
+        if (
+          !transaction.isTrial &&
+          rzpPayment?.amount !== undefined &&
+          Math.round(Number(rzpPayment.amount)) < Math.round(transaction.amount * 100)
+        ) {
+          res.status(400).json({ error: 'Razorpay paid amount is less than order total.' });
+          return;
+        }
+
+        if (
+          rzpPayment?.notes?.userId &&
+          String(rzpPayment.notes.userId) !== transaction.userId.toString()
+        ) {
+          res.status(403).json({ error: 'Payment ownership mismatch with authenticated account.' });
+          return;
+        }
+
+        if (
+          isRecurringSub &&
+          transaction.providerSubscriptionId &&
+          rzpPayment?.subscription_id &&
+          String(rzpPayment.subscription_id) !== transaction.providerSubscriptionId
+        ) {
+          res.status(400).json({ error: 'Razorpay payment does not belong to this subscription.' });
+          return;
+        }
+
+        if (!isRecurringSub && transaction.providerOrderId && rzpPayment?.order_id && rzpPayment.order_id !== transaction.providerOrderId) {
+          res.status(400).json({ error: 'Razorpay payment does not belong to this order.' });
+          return;
+        }
+
+        let trialEndDate: Date | undefined;
+        if (isRecurringSub && transaction.providerSubscriptionId) {
+          const rzpSub = await fetchGateway<any>(
+            `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(transaction.providerSubscriptionId)}`,
+            { headers: { Authorization: `Basic ${auth}` } },
+            'Razorpay'
+          );
+          if (
+            rzpSub?.notes?.userId &&
+            String(rzpSub.notes.userId) !== transaction.userId.toString()
+          ) {
+            res.status(403).json({ error: 'Subscription ownership mismatch with authenticated account.' });
+            return;
+          }
+          const subState = String(rzpSub?.status || '').toLowerCase();
+          if (['cancelled', 'halted', 'expired'].includes(subState)) {
+            res.status(400).json({ error: `Subscription is ${rzpSub.status} and cannot be activated.` });
+            return;
+          }
+          if (isTrialAutoRefundAuth && !['authenticated', 'active'].includes(subState)) {
+            res.status(400).json({
+              error: `Razorpay trial mandate status is "${rzpSub?.status || 'unknown'}" and cannot unlock access yet.`
+            });
+            return;
+          }
+          if (transaction.isTrial) {
+            const days = Math.min(30, Math.max(1, Number(transaction.trialDays) || 7));
+            trialEndDate = rzpSub?.start_at
+              ? new Date(Number(rzpSub.start_at) * 1000)
+              : new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+          } else if (rzpSub?.current_end) {
+            trialEndDate = new Date(Number(rzpSub.current_end) * 1000);
+          }
+        }
+
         const activation = await activatePaidTransaction({
           txId: transaction._id,
           paymentId: cleanPaymentId,
           subscriptionId: transaction.providerSubscriptionId,
+          currentPeriodEnd: trialEndDate,
+          subscriptionStatus: transaction.isTrial ? 'trialing' : 'active',
           notes: notes?.trim()
         });
         const sessionPayload = activation.user
@@ -728,10 +825,13 @@ billingRouter.post(
         res.json({
           success: true,
           status: 'completed',
+          isTrial: Boolean(transaction.isTrial),
           plan: transaction.plan,
           orderId: transaction.orderId,
           ...(sessionPayload || {}),
-          message: `Successfully upgraded to ${transaction.plan.toUpperCase()} tier.`
+          message: transaction.isTrial
+            ? `Your ${transaction.trialDays || 7}-day ${transaction.plan.toUpperCase()} free trial is now active!`
+            : `Successfully upgraded to ${transaction.plan.toUpperCase()} tier.`
         });
         return;
       }
@@ -748,38 +848,50 @@ billingRouter.post(
           return;
         }
 
-        const stripeRes = await fetch(
+        const session = await fetchGateway<any>(
           `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
           {
             headers: { Authorization: `Bearer ${runtime.stripeSecretKey}` }
-          }
+          },
+          'Stripe'
         );
-        const session = (await stripeRes.json().catch(() => ({}))) as any;
-        if (!stripeRes.ok || !session?.id) {
-          res.status(400).json({
-            error: session?.error?.message || 'Could not verify Stripe Checkout session.'
-          });
+        if (!session?.id) {
+          res.status(400).json({ error: 'Could not verify Stripe Checkout session.' });
           return;
         }
 
+        const isValidTrialZeroSession =
+          transaction.isTrial &&
+          transaction.amount === 0 &&
+          session.payment_status === 'no_payment_required';
+
         if (
-          session.payment_status !== 'paid' ||
+          (session.payment_status !== 'paid' && !isValidTrialZeroSession) ||
           session.client_reference_id !== transaction.orderId ||
-          (session.amount_total !== undefined &&
+          (session.metadata?.userId && String(session.metadata.userId) !== transaction.userId.toString()) ||
+          (session.currency && String(session.currency).toLowerCase() !== transaction.currency.toLowerCase()) ||
+          (!transaction.isTrial &&
+            session.amount_total !== undefined &&
             session.amount_total !== null &&
             Math.round(Number(session.amount_total)) !== Math.round(transaction.amount * 100))
         ) {
           res.status(400).json({
-            error: 'Stripe payment has not been completed or amount mismatched.'
+            error: 'Stripe payment has not been completed, user mismatched, or amount/currency mismatched.'
           });
           return;
         }
+
+        const trialPeriodEnd = transaction.isTrial
+          ? new Date(Date.now() + (Number(transaction.trialDays) || 7) * 24 * 60 * 60 * 1000)
+          : undefined;
 
         const activation = await activatePaidTransaction({
           txId: transaction._id,
           paymentId: String(session.payment_intent || session.subscription || session.id),
           subscriptionId: session.subscription ? String(session.subscription) : undefined,
           customerId: session.customer ? String(session.customer) : undefined,
+          currentPeriodEnd: trialPeriodEnd,
+          subscriptionStatus: transaction.isTrial ? 'trialing' : 'active',
           notes: notes?.trim()
         });
         const sessionPayload = activation.user
@@ -789,10 +901,13 @@ billingRouter.post(
         res.json({
           success: true,
           status: 'completed',
+          isTrial: Boolean(transaction.isTrial),
           plan: transaction.plan,
           orderId: transaction.orderId,
           ...(sessionPayload || {}),
-          message: `Successfully upgraded to ${transaction.plan.toUpperCase()} tier.`
+          message: transaction.isTrial
+            ? `Your ${transaction.trialDays || 7}-day ${transaction.plan.toUpperCase()} free trial is now active!`
+            : `Successfully upgraded to ${transaction.plan.toUpperCase()} tier.`
         });
         return;
       }
@@ -848,7 +963,7 @@ billingRouter.post(
           'Payment UTR submitted! Your upgrade is queued for verification and will activate once confirmed by our billing team.'
       });
     } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Payment verification failed.') });
+      handleBillingError(res, err, 'Payment verification failed.');
     }
   }
 );
@@ -859,6 +974,7 @@ billingRouter.post(
  */
 billingRouter.post(
   '/cancel-subscription',
+  billingMutationLimiter,
   requireAuth,
   requireInteractiveSession,
   async (req: Request, res: Response): Promise<void> => {
@@ -890,7 +1006,7 @@ billingRouter.post(
           res.status(503).json({ error: 'Stripe credentials are not configured on the server.' });
           return;
         }
-        const stripeRes = await fetch(
+        const stripeData = await fetchGateway<any>(
           `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subId)}`,
           immediate
             ? {
@@ -904,15 +1020,9 @@ billingRouter.post(
                   'Content-Type': 'application/x-www-form-urlencoded'
                 },
                 body: new URLSearchParams({ cancel_at_period_end: 'true' }).toString()
-              }
+              },
+          'Stripe'
         );
-        const stripeData = (await stripeRes.json().catch(() => ({}))) as any;
-        if (!stripeRes.ok) {
-          res.status(502).json({
-            error: stripeData?.error?.message || 'Failed to cancel Stripe subscription.'
-          });
-          return;
-        }
 
         if (stripeData?.current_period_end) {
           user.subscriptionCurrentPeriodEnd = new Date(Number(stripeData.current_period_end) * 1000);
@@ -926,7 +1036,7 @@ billingRouter.post(
           `${runtime.razorpayKeyId}:${runtime.razorpayKeySecret}`,
           'utf8'
         ).toString('base64');
-        const rzpRes = await fetch(
+        const rzpData = await fetchGateway<any>(
           `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(subId)}/cancel`,
           {
             method: 'POST',
@@ -935,15 +1045,9 @@ billingRouter.post(
               'Content-Type': 'application/json'
             },
             body: JSON.stringify({ cancel_at_cycle_end: immediate ? 0 : 1 })
-          }
+          },
+          'Razorpay'
         );
-        const rzpData = (await rzpRes.json().catch(() => ({}))) as any;
-        if (!rzpRes.ok) {
-          res.status(502).json({
-            error: rzpData?.error?.description || 'Failed to cancel Razorpay subscription.'
-          });
-          return;
-        }
         if (rzpData?.current_end) {
           user.subscriptionCurrentPeriodEnd = new Date(Number(rzpData.current_end) * 1000);
         }
@@ -970,7 +1074,7 @@ billingRouter.post(
           : 'Auto-renew disabled. Your paid tier remains active until the end of the current billing period.'
       });
     } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to cancel subscription.') });
+      handleBillingError(res, err, 'Failed to cancel subscription.');
     }
   }
 );
@@ -1047,17 +1151,28 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
       $or: matchFilters
     });
 
-    // Recurring subscription lifecycle events
+    // Recurring subscription lifecycle events (including 7-day ₹0 trial mandate auth)
     if (
       eventType === 'subscription.authenticated' ||
       eventType === 'subscription.activated' ||
       eventType === 'subscription.charged'
     ) {
-      const periodEnd = subEntity?.current_end
-        ? new Date(Number(subEntity.current_end) * 1000)
-        : undefined;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const isTrialStartWindow =
+        eventType === 'subscription.authenticated' &&
+        Boolean((subEntity?.start_at && Number(subEntity.start_at) > nowSec) || tx?.isTrial);
+      const periodEnd = isTrialStartWindow && subEntity?.start_at
+        ? new Date(Number(subEntity.start_at) * 1000)
+        : subEntity?.current_end
+          ? new Date(Number(subEntity.current_end) * 1000)
+          : undefined;
+      const nextSubStatus: 'trialing' | 'active' = isTrialStartWindow ? 'trialing' : 'active';
 
       if (tx) {
+        if (tx.status === 'refunded') {
+          res.status(200).json({ received: true, ignored: 'transaction_refunded' });
+          return;
+        }
         if (tx.status !== 'completed') {
           const refId = String(rzpPaymentId || rzpSubscriptionId || tx.orderId);
           await activatePaidTransaction({
@@ -1065,14 +1180,18 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
             paymentId: refId,
             subscriptionId: rzpSubscriptionId ? String(rzpSubscriptionId) : tx.providerSubscriptionId,
             currentPeriodEnd: periodEnd,
+            subscriptionStatus: nextSubStatus,
             notes: `Verified via Razorpay webhook (${eventType})`
           });
-        } else if (rzpSubscriptionId || periodEnd) {
+        } else if (tx.status === 'completed' && (rzpSubscriptionId || periodEnd)) {
           const user = await User.findById(tx.userId);
-          if (user) {
+          if (
+            user &&
+            (!user.subscriptionId || !rzpSubscriptionId || user.subscriptionId === String(rzpSubscriptionId))
+          ) {
             user.subscriptionProvider = 'razorpay';
             if (rzpSubscriptionId) user.subscriptionId = String(rzpSubscriptionId);
-            user.subscriptionStatus = 'active';
+            user.subscriptionStatus = nextSubStatus;
             user.cancelAtPeriodEnd = false;
             if (periodEnd) user.subscriptionCurrentPeriodEnd = periodEnd;
             if (isAscendingUpgrade(user.plan, tx.plan)) user.plan = tx.plan;
@@ -1086,7 +1205,7 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
       if (rzpSubscriptionId) {
         const subUser = await User.findOne({ subscriptionId: String(rzpSubscriptionId) });
         if (subUser) {
-          subUser.subscriptionStatus = 'active';
+          subUser.subscriptionStatus = nextSubStatus;
           subUser.cancelAtPeriodEnd = false;
           if (periodEnd) subUser.subscriptionCurrentPeriodEnd = periodEnd;
           await subUser.save();
@@ -1105,7 +1224,10 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
         : rzpSubscriptionId
           ? await User.findOne({ subscriptionId: String(rzpSubscriptionId) })
           : null;
-      if (targetUser) {
+      if (
+        targetUser &&
+        (!targetUser.subscriptionId || !rzpSubscriptionId || targetUser.subscriptionId === String(rzpSubscriptionId))
+      ) {
         targetUser.subscriptionStatus = 'past_due';
         await targetUser.save();
       }
@@ -1123,7 +1245,10 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
         : rzpSubscriptionId
           ? await User.findOne({ subscriptionId: String(rzpSubscriptionId) })
           : null;
-      if (targetUser) {
+      if (
+        targetUser &&
+        (!targetUser.subscriptionId || !rzpSubscriptionId || targetUser.subscriptionId === String(rzpSubscriptionId))
+      ) {
         targetUser.subscriptionStatus = eventType === 'subscription.halted' ? 'halted' : 'canceled';
         targetUser.cancelAtPeriodEnd = false;
         await targetUser.save();
@@ -1132,6 +1257,9 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
           undefined,
           rzpSubscriptionId ? String(rzpSubscriptionId) : undefined
         );
+      } else if (targetUser) {
+        res.status(200).json({ received: true, ignored: 'stale_subscription' });
+        return;
       }
       res.status(200).json({ received: true, event: eventType });
       return;
@@ -1143,6 +1271,16 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
     }
 
     if (eventType === 'payment.captured' || eventType === 'order.paid') {
+      // Recurring trials use `subscription.authenticated` + `/billing/verify`; skip premature
+      // `payment.captured` on the small mandate-verification token fee so trial status isn't overwritten.
+      if (tx.isTrial && tx.amount === 0 && tx.billingMode === 'recurring') {
+        res.status(200).json({ received: true, ignored: 'trial_mandate_token_capture' });
+        return;
+      }
+      if (tx.status === 'refunded') {
+        res.status(200).json({ received: true, ignored: 'transaction_refunded' });
+        return;
+      }
       if (
         paymentEntity?.currency &&
         String(paymentEntity.currency).toUpperCase() !== tx.currency.toUpperCase()
@@ -1177,6 +1315,19 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
       (eventType === 'refund.processed' || eventType === 'payment.refunded') &&
       tx.status === 'completed'
     ) {
+      const refundEntity = event?.payload?.refund?.entity;
+      const refundedPaise = Number(paymentEntity?.amount ?? refundEntity?.amount ?? 0);
+      const recurringPaise = Math.round(Number(tx.recurringAmount || 0) * 100);
+      const isTrialMandateTokenRefund =
+        Boolean(tx.isTrial && tx.amount === 0 && tx.billingMode === 'recurring') &&
+        ((Number.isFinite(refundedPaise) && refundedPaise > 0 && recurringPaise > 0 && refundedPaise < recurringPaise) ||
+          Boolean(rzpPaymentId && tx.paymentId && String(rzpPaymentId) === tx.paymentId));
+
+      if (isTrialMandateTokenRefund) {
+        res.status(200).json({ received: true, ignored: 'trial_mandate_token_refund' });
+        return;
+      }
+
       tx.status = 'refunded';
       await tx.save();
       await recomputeUserFallbackPlan(tx.userId, tx._id);
@@ -1282,14 +1433,24 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
         return;
       }
 
-      if (obj?.payment_status !== 'paid') {
+      if (tx.status === 'refunded') {
+        res.status(200).json({ received: true, ignored: 'transaction_refunded' });
+        return;
+      }
+
+      const isValidTrialZeroSession =
+        tx.isTrial && tx.amount === 0 && obj?.payment_status === 'no_payment_required';
+
+      if (obj?.payment_status !== 'paid' && !isValidTrialZeroSession) {
         res.status(200).json({ received: true, ignored: 'session_unpaid' });
         return;
       }
 
       if (
         (obj?.currency && String(obj.currency).toUpperCase() !== tx.currency.toUpperCase()) ||
-        (obj?.amount_total !== undefined &&
+        (!isValidTrialZeroSession &&
+          !tx.isTrial &&
+          obj?.amount_total !== undefined &&
           obj?.amount_total !== null &&
           Math.round(Number(obj.amount_total)) !== Math.round(tx.amount * 100))
       ) {
@@ -1297,11 +1458,17 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
         return;
       }
 
+      const trialPeriodEnd = tx.isTrial
+        ? new Date(Date.now() + Math.min(30, Math.max(1, Number(tx.trialDays) || 7)) * 24 * 60 * 60 * 1000)
+        : undefined;
+
       await activatePaidTransaction({
         txId: tx._id,
         paymentId: String(obj.payment_intent || obj.subscription || sessionId || tx.orderId),
         subscriptionId: obj?.subscription ? String(obj.subscription) : tx.providerSubscriptionId,
         customerId: obj?.customer ? String(obj.customer) : undefined,
+        currentPeriodEnd: trialPeriodEnd,
+        subscriptionStatus: tx.isTrial ? 'trialing' : 'active',
         notes: `Verified via Stripe webhook (${eventType})`
       });
 
@@ -1327,6 +1494,11 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
           ? await PaymentTransaction.findOne({ provider: 'stripe', $or: filters })
           : null;
 
+      if (tx && tx.status === 'refunded') {
+        res.status(200).json({ received: true, ignored: 'transaction_refunded' });
+        return;
+      }
+
       if (tx && tx.status !== 'completed') {
         await activatePaidTransaction({
           txId: tx._id,
@@ -1346,7 +1518,7 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
           ? await User.findOne({ subscriptionId: subId })
           : null;
 
-      if (subUser) {
+      if (subUser && (!subUser.subscriptionId || !subId || subUser.subscriptionId === subId)) {
         subUser.subscriptionProvider = 'stripe';
         if (subId) subUser.subscriptionId = subId;
         if (customerId) subUser.subscriptionCustomerId = customerId;
@@ -1361,7 +1533,10 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
         return;
       }
 
-      res.status(200).json({ received: true, ignored: 'invoice_subscription_not_found' });
+      res.status(200).json({
+        received: true,
+        ignored: subUser ? 'stale_subscription' : 'invoice_subscription_not_found'
+      });
       return;
     }
 
@@ -1369,7 +1544,7 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
       const subId = obj?.subscription ? String(obj.subscription) : '';
       if (subId) {
         const subUser = await User.findOne({ subscriptionId: subId });
-        if (subUser) {
+        if (subUser && subUser.subscriptionId === subId) {
           subUser.subscriptionStatus = 'past_due';
           await subUser.save();
         }
@@ -1395,7 +1570,7 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
 
       if (subId) {
         const subUser = await User.findOne({ subscriptionId: subId });
-        if (subUser) {
+        if (subUser && subUser.subscriptionId === subId) {
           if (mappedStatus) subUser.subscriptionStatus = mappedStatus;
           subUser.cancelAtPeriodEnd = cancelAtPeriodEnd;
           if (periodEnd) subUser.subscriptionCurrentPeriodEnd = periodEnd;
@@ -1420,7 +1595,7 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
           });
           if (tx) subUser = await User.findById(tx.userId);
         }
-        if (subUser) {
+        if (subUser && (!subUser.subscriptionId || subUser.subscriptionId === subId)) {
           subUser.subscriptionStatus = 'canceled';
           subUser.cancelAtPeriodEnd = false;
           await subUser.save();

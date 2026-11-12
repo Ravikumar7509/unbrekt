@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../shared/lib/api';
 import { Button } from '../shared/ui/Button';
+import { HeadingBackButton } from '../shared/ui/HeadingBackButton';
 import { useToast } from '../shared/ui/useToast';
 import { ArrowRight } from 'lucide-react';
 import { BrandLogo } from '../shared/ui/BrandLogo';
@@ -60,7 +61,13 @@ export default function WelcomePage() {
         <BrandLogo size="lg" />
       </div>
 
-      <div className="bg-white border border-[#DCD8CB] rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-xl space-y-6">
+      <div className="bg-white border border-[#DCD8CB] rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-xl space-y-5">
+        {step === 1 ? (
+          <HeadingBackButton fallback="/app" label="Back to console" />
+        ) : (
+          <HeadingBackButton onClick={() => setStep(1)} label="Back to step 1" />
+        )}
+
         {/* Step indicator */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#6B675C] border-b border-[#DCD8CB] pb-4">
           <div className="flex items-center gap-2 whitespace-nowrap">
@@ -91,7 +98,7 @@ export default function WelcomePage() {
         {/* Step 1: Project Name */}
         {step === 1 ? (
           <div className="space-y-5 animate-in fade-in">
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
                 Name Your First Project
               </h2>
@@ -137,7 +144,7 @@ export default function WelcomePage() {
         ) : (
           /* Step 2: MCP Server */
           <form onSubmit={handleFinish} className="space-y-5 animate-in fade-in">
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
                 Connect Your First MCP Server
               </h2>
@@ -214,15 +221,7 @@ export default function WelcomePage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C] cursor-pointer"
-              >
-                ← Back
-              </button>
-
+            <div className="flex items-center justify-end pt-2">
               <Button type="submit" disabled={submitting}>
                 {submitting ? 'Connecting & Scanning...' : 'Complete Setup & Launch'}
               </Button>

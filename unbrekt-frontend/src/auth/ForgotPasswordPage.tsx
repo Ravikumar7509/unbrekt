@@ -6,6 +6,7 @@ import { DependencyGraphBg } from '../shared/ui/DependencyGraphBg';
 import { api } from '../shared/lib/api';
 import { ArrowLeft, Mail } from 'lucide-react';
 import { BrandLogo } from '../shared/ui/BrandLogo';
+import { HeadingBackButton } from '../shared/ui/HeadingBackButton';
 import { TurnstileWidget } from '../shared/ui/TurnstileWidget';
 import { usePublicConfig } from '../shared/hooks/usePublicConfig';
 import { siteConfig } from '../config/site';
@@ -80,13 +81,16 @@ export default function ForgotPasswordPage() {
         <div className="w-full max-w-md bg-white border border-[#DCD8CB] rounded-xl p-6 sm:p-8 shadow-sm pointer-events-auto">
           {!submitted ? (
             <>
-              <div className="mb-6">
-                <h1 className="text-2xl font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
-                  Reset Password
-                </h1>
-                <p className="text-xs text-[#6B675C] mt-1 font-mono">
-                  Enter your email address to receive a secure password reset link.
-                </p>
+              <div className="mb-6 space-y-2.5">
+                <HeadingBackButton fallback="/login" label="Back to Sign In" />
+                <div>
+                  <h1 className="text-2xl font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
+                    Reset Password
+                  </h1>
+                  <p className="text-xs text-[#6B675C] mt-1 font-mono">
+                    Enter your email address to receive a secure password reset link.
+                  </p>
+                </div>
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-4">

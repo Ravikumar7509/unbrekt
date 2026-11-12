@@ -824,7 +824,7 @@ export async function fetchMCPTools(
       return await fetchMCPToolsViaLegacySse(url, headers, timeoutMs, requireHttps, blockPrivate);
     }
     throw new Error(
-      `MCP Server responded with status ${directResponse.status}: ${directResponse.statusText}`
+      `MCP Server responded with status ${initResponse.status}: ${initResponse.statusText}`
     );
   }
 

@@ -26,6 +26,7 @@ const { SystemConfig, DEFAULT_PLAN_TIERS, invalidateSystemConfigCache } = await 
 );
 const {
   createGithubAppJwt,
+  signGithubAppSetupToken,
   verifyGithubWebhookSignature
 } = await import('../src/services/github.js');
 const { resolveDependencyAuthToken } = await import('../src/services/mcpOAuth.js');
@@ -405,10 +406,24 @@ describe('Unbrekt Wave 3 Enterprise Collaboration, GitHub App & MCP OAuth 2.1 Su
         { expiresIn: '1h' }
       );
 
-      const connectRes = await nativeFetch(`${baseUrl}/api/projects/${PROJECT_ID}/github-app/connect`, {
+      // Unverified blind installationId without setupToken/OAuth/PAT proof -> 403
+      const blindConnectRes = await nativeFetch(`${baseUrl}/api/projects/${PROJECT_ID}/github-app/connect`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ installationId: 123456, authMode: 'app' })
+      });
+      assert.equal(blindConnectRes.status, 403);
+
+      // Signed setupToken proving installation ownership -> 200
+      const setupToken = signGithubAppSetupToken({
+        projectId: PROJECT_ID,
+        userId: OWNER_ID,
+        installationId: 123456
+      });
+      const connectRes = await nativeFetch(`${baseUrl}/api/projects/${PROJECT_ID}/github-app/connect`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ installationId: 123456, authMode: 'app', setupToken })
       });
       assert.equal(connectRes.status, 200);
       assert.equal(mockProject.githubAuthMode, 'app');

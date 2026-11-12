@@ -122,16 +122,48 @@ export async function api<T = any>(
     csrfToken = await fetchCsrfToken();
   }
 
-  const execute = (tokenHeader: string | null) =>
-    fetch(url, {
-      method,
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(isMutating && tokenHeader ? { 'X-CSRF-Token': tokenHeader } : {})
-      },
-      body: opts.body ? JSON.stringify(opts.body) : undefined
-    });
+  const execute = async (tokenHeader: string | null): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 20000);
+    try {
+      return await fetch(url, {
+        method,
+        credentials: 'include',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(isMutating && tokenHeader ? { 'X-CSRF-Token': tokenHeader } : {})
+        },
+        body: opts.body ? JSON.stringify(opts.body) : undefined
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        throw new ApiError(
+          `Request timed out after 20s while contacting ${BASE || 'the API server'}. Check your internet or server health.`,
+          504,
+          'REQUEST_TIMEOUT'
+        );
+      }
+      const originLabel = BASE || window.location.origin;
+      throw new ApiError(
+        `Unable to reach API server (${originLabel}). Check your network connection, CORS configuration, or browser privacy blocker.`,
+        0,
+        'NETWORK_UNREACHABLE'
+      );
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const parseBody = async (response: Response): Promise<{ data: any; rawText: string }> => {
+    const rawText = await response.text().catch(() => '');
+    if (!rawText) return { data: {}, rawText: '' };
+    try {
+      return { data: JSON.parse(rawText), rawText };
+    } catch {
+      return { data: {}, rawText };
+    }
+  };
 
   let res = await execute(csrfToken);
 
@@ -139,7 +171,7 @@ export async function api<T = any>(
     return undefined as T;
   }
 
-  let data = await res.json().catch(() => ({}));
+  let { data, rawText } = await parseBody(res);
 
   // If CSRF token was missing/stale across tabs, transparently sync /api/auth/csrf and retry once
   if (isMutating && res.status === 403 && data?.code === 'CSRF_INVALID' && !path.includes('/auth/csrf')) {
@@ -149,7 +181,9 @@ export async function api<T = any>(
       if (res.status === 204) {
         return undefined as T;
       }
-      data = await res.json().catch(() => ({}));
+      const retried = await parseBody(res);
+      data = retried.data;
+      rawText = retried.rawText;
     }
   }
 
@@ -185,8 +219,16 @@ export async function api<T = any>(
   }
 
   if (!res.ok) {
+    const fallbackText =
+      rawText && !rawText.trim().startsWith('<')
+        ? rawText.trim().slice(0, 180)
+        : `Server returned HTTP ${res.status} (${res.statusText || 'Gateway Error'}).`;
     throw new ApiError(
-      typeof data.error === 'string' ? data.error : 'Something went wrong. Please try again.',
+      typeof data.error === 'string' && data.error.trim()
+        ? data.error
+        : typeof data.message === 'string' && data.message.trim()
+        ? data.message
+        : fallbackText,
       res.status,
       typeof data.code === 'string' ? data.code : undefined
     );

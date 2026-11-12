@@ -9,6 +9,8 @@ import { Otp } from '../models/Otp.js';
 import { OAuthCode } from '../models/OAuthCode.js';
 import { Inquiry } from '../models/Inquiry.js';
 import { Project } from '../models/Project.js';
+import { ProjectInvite } from '../models/ProjectInvite.js';
+import { McpOAuthState } from '../models/McpOAuthState.js';
 import { Dependency } from '../models/Dependency.js';
 import { Snapshot } from '../models/Snapshot.js';
 import { ChangeEvent } from '../models/ChangeEvent.js';
@@ -93,6 +95,8 @@ function serializeUserResponse(user: {
   passwordHash?: string | null;
   providers?: string[];
   twoFactorEnabled?: boolean;
+  hasUsedTrial?: boolean;
+  trialEndsAt?: Date | string | null;
   subscriptionProvider?: string | null;
   subscriptionId?: string | null;
   subscriptionStatus?: string | null;
@@ -108,6 +112,7 @@ function serializeUserResponse(user: {
     role: isSuperAdminEmail(user.email) ? 'admin' : user.role || 'user',
     hasPassword: Boolean(user.passwordHash || user.providers?.includes('password')),
     twoFactorEnabled: Boolean(user.twoFactorEnabled),
+    hasUsedTrial: Boolean(user.hasUsedTrial),
     subscription: {
       provider: user.subscriptionProvider || 'none',
       status: user.subscriptionStatus || 'none',
@@ -115,6 +120,7 @@ function serializeUserResponse(user: {
       currentPeriodEnd: user.subscriptionCurrentPeriodEnd
         ? new Date(user.subscriptionCurrentPeriodEnd).toISOString()
         : null,
+      trialEndsAt: user.trialEndsAt ? new Date(user.trialEndsAt).toISOString() : null,
       cancelAtPeriodEnd: Boolean(user.cancelAtPeriodEnd),
       hasSubscriptionId: Boolean(user.subscriptionId)
     }
@@ -173,6 +179,8 @@ async function finalizeAuthenticatedSession(
     passwordHash?: string | null;
     providers?: string[];
     twoFactorEnabled?: boolean;
+    hasUsedTrial?: boolean;
+    trialEndsAt?: Date | string | null;
     subscriptionProvider?: string | null;
     subscriptionId?: string | null;
     subscriptionStatus?: string | null;
@@ -330,31 +338,31 @@ async function findOrCreateOAuthUser(params: {
 }
 
 const credentialsSchema = z.object({
-  name: z.string().optional(),
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-  turnstileToken: z.string().optional()
+  name: z.string().max(100, 'Name too long').optional(),
+  email: z.string().email('Invalid email address').max(254, 'Email address too long'),
+  password: z.string().min(6, 'Password must be at least 6 characters').max(128, 'Password too long'),
+  turnstileToken: z.string().max(2048).optional()
 });
 
 const sendOtpSchema = z.object({
   name: z.string().min(1, 'Full Name is required').max(100),
   email: z.string().email('Invalid email address').max(254),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128),
-  turnstileToken: z.string().optional()
+  turnstileToken: z.string().max(2048).optional()
 });
 
 const verifyOtpSchema = z.object({
-  email: z.string().email('Invalid email address'),
+  email: z.string().email('Invalid email address').max(254),
   otp: z.string().length(6, 'Verification code must be 6 digits')
 });
 
 const forgotPasswordSchema = z.object({
-  email: z.string().email('Invalid email address'),
-  turnstileToken: z.string().optional()
+  email: z.string().email('Invalid email address').max(254),
+  turnstileToken: z.string().max(2048).optional()
 });
 
 const resetPasswordSchema = z.object({
-  token: z.string().min(1, 'Reset token is required'),
+  token: z.string().min(1, 'Reset token is required').max(512, 'Invalid reset token'),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128)
 });
 
@@ -365,9 +373,13 @@ const changePasswordSchema = z.object({
 
 const contactSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
-  email: z.string().email('Valid email is required').max(254),
+  email: z
+    .string()
+    .email('Valid email is required')
+    .max(254)
+    .refine((val) => !/[?&#<>"\s]/.test(val.trim()), 'Email contains unsupported characters'),
   message: z.string().min(5, 'Message is too short').max(2000),
-  turnstileToken: z.string().optional()
+  turnstileToken: z.string().max(2048).optional()
 });
 
 /** Dispatches 6-digit verification code to email before registering account. */
@@ -740,6 +752,13 @@ authRouter.get('/google/callback', authLimiter, async (req: Request, res: Respon
   }
 });
 
+const googleAuthPayloadSchema = z.object({
+  code: z.string().max(2048).optional(),
+  redirectUri: z.string().max(512).optional(),
+  credential: z.string().max(8192).optional(),
+  accessToken: z.string().max(4096).optional()
+});
+
 /** Verifies Google OAuth code, ID credential, or access token 100% server-side. */
 authRouter.post('/google', authLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -753,7 +772,13 @@ authRouter.post('/google', authLimiter, async (req: Request, res: Response): Pro
       return;
     }
 
-    const { code, redirectUri, credential, accessToken } = req.body || {};
+    const parsedBody = googleAuthPayloadSchema.safeParse(req.body || {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: 'Invalid Google authentication payload.' });
+      return;
+    }
+
+    const { code, redirectUri, credential, accessToken } = parsedBody.data;
     let email = '';
     let emailVerified = false;
     let name = '';
@@ -1039,6 +1064,10 @@ authRouter.get('/github/callback', authLimiter, async (req: Request, res: Respon
   }
 });
 
+const githubPostCodeSchema = z.object({
+  code: z.string().trim().min(1, 'GitHub authorization code is required.').max(2048)
+});
+
 /** Exchanges GitHub authorization code via POST if callback landed on frontend. */
 authRouter.post('/github', authLimiter, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -1052,11 +1081,12 @@ authRouter.post('/github', authLimiter, async (req: Request, res: Response): Pro
       return;
     }
 
-    const { code } = req.body || {};
-    if (!code || typeof code !== 'string') {
-      res.status(400).json({ error: 'GitHub authorization code is required.' });
+    const parsedCode = githubPostCodeSchema.safeParse(req.body || {});
+    if (!parsedCode.success) {
+      res.status(400).json({ error: parsedCode.error.issues[0]?.message || 'GitHub authorization code is required.' });
       return;
     }
+    const { code } = parsedCode.data;
 
     const profile = await exchangeGitHubCode(code, runtime.githubClientId, runtime.githubClientSecret);
     const user = await findOrCreateOAuthUser({
@@ -1598,7 +1628,7 @@ authRouter.get('/me', requireAuth, async (req: Request, res: Response): Promise<
 /** Updates authenticated user profile details such as full name. */
 authRouter.patch('/me', requireAuth, requireInteractiveSession, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name } = req.body;
+    const { name } = req.body || {};
     if (typeof name !== 'string' || name.trim().length > 100) {
       res.status(400).json({ error: 'Name must be a valid string (max 100 characters)' });
       return;
@@ -1625,16 +1655,35 @@ authRouter.patch('/me', requireAuth, requireInteractiveSession, async (req: Requ
 authRouter.delete('/me', requireAuth, requireInteractiveSession, async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = req.user!.id;
+    const dbUser = await User.findById(userId).select('email').lean();
+    const userEmail = (dbUser?.email || req.user!.email || '').trim().toLowerCase();
+
     const projects = await Project.find({ userId }).select('_id');
     const projectIds = projects.map((p) => p._id);
 
     const dependencies = await Dependency.find({ projectId: { $in: projectIds } }).select('_id');
     const depIds = dependencies.map((d) => d._id);
 
+    const inviteOrFilters: Record<string, any>[] = [
+      { projectId: { $in: projectIds } },
+      { invitedByUserId: userId }
+    ];
+    if (userEmail) {
+      inviteOrFilters.push({ email: userEmail });
+    }
+
     await Promise.all([
       Snapshot.deleteMany({ dependencyId: { $in: depIds } }),
       ChangeEvent.deleteMany({ projectId: { $in: projectIds } }),
       Dependency.deleteMany({ projectId: { $in: projectIds } }),
+      ProjectInvite.deleteMany({ $or: inviteOrFilters }),
+      McpOAuthState.deleteMany({
+        $or: [{ projectId: { $in: projectIds } }, { userId }]
+      }),
+      Project.updateMany(
+        { 'members.userId': userId },
+        { $pull: { members: { userId } } }
+      ),
       Project.deleteMany({ userId }),
       AlertSetting.deleteMany({ userId }),
       AlertLog.deleteMany({ userId }),

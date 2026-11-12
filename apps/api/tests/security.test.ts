@@ -447,4 +447,402 @@ describe('Unbrekt Enterprise Security & Integration Suite', () => {
       txFindStub.mock.restore();
     }
   });
+
+  it('preserves JSON Schema keywords ($schema, $ref, $defs) and dotted properties on CLI push while stripping NoSQL operators, and stops GITHUB_TOKEN fallback & 2FA leaks', async () => {
+    const { resolveProjectGithubToken } = await import('../src/services/github.js');
+    const { extractSiteKey } = await import('../src/lib/authCookies.js');
+    const { extractClientIp } = await import('../src/services/turnstile.js');
+    const { acquireQuotaLock } = await import('../src/lib/quotaLock.js');
+
+    // 1. No host GITHUB_TOKEN leakage
+    const prevGhToken = process.env.GITHUB_TOKEN;
+    process.env.GITHUB_TOKEN = 'ghp_host_secret_should_never_leak';
+    try {
+      const resolved = await resolveProjectGithubToken({ githubAuthMode: 'pat' });
+      assert.equal(resolved, undefined);
+    } finally {
+      if (prevGhToken === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = prevGhToken;
+    }
+
+    // 2. Multi-label TLDs & shared hosting suffixes distinguished for cookie site boundaries
+    assert.equal(extractSiteKey('https://app-one.onrender.com'), 'app-one.onrender.com');
+    assert.notEqual(
+      extractSiteKey('https://app-one.onrender.com'),
+      extractSiteKey('https://app-two.onrender.com')
+    );
+    assert.notEqual(extractSiteKey('https://a.co.uk'), extractSiteKey('https://b.co.uk'));
+    assert.equal(extractSiteKey('https://unbrekt.com'), extractSiteKey('https://api.unbrekt.com'));
+
+    // 3. Validated IP extraction ignores unvalidated spoofed CF-Connecting-IP when opt-in disabled
+    const spoofedReq = {
+      ip: '203.0.113.42',
+      headers: { 'cf-connecting-ip': '198.51.100.99' }
+    } as any;
+    assert.equal(extractClientIp(spoofedReq), '203.0.113.42');
+
+    // 4. Shared quota lock blocks concurrent mutations on the same owner across routes
+    const lock1 = await acquireQuotaLock(TEST_USER_ID);
+    assert.equal(lock1.acquired, true);
+    const lock2 = await acquireQuotaLock(TEST_USER_ID);
+    assert.equal(lock2.acquired, false);
+    await lock1.release();
+    const lock3 = await acquireQuotaLock(TEST_USER_ID);
+    assert.equal(lock3.acquired, true);
+    await lock3.release();
+
+    // 5. CLI push preserves $schema, $defs, $ref, and dotted schema keys while stripping $where / $ne
+    const { Dependency } = await import('../src/models/Dependency.js');
+    const { Snapshot } = await import('../src/models/Snapshot.js');
+    const { ChangeEvent } = await import('../src/models/ChangeEvent.js');
+    const { AlertSetting } = await import('../src/models/AlertSetting.js');
+
+    let capturedTools: any[] = [];
+    const userStub = mock.method(User, 'findById', () =>
+      makeQueryStub({
+        _id: TEST_USER_ID,
+        email: 'dev@company.com',
+        plan: 'developer',
+        role: 'user',
+        status: 'active',
+        tokenVersion: 0
+      })
+    );
+    const projFindOneStub = mock.method(Project, 'findOne', () =>
+      makeQueryStub({
+        _id: OTHER_PROJECT_ID,
+        name: 'Schema Repo',
+        userId: TEST_USER_ID,
+        agents: []
+      })
+    );
+    const depFindOneStub = mock.method(Dependency, 'findOne', () =>
+      makeQueryStub({
+        _id: '507f1f77bcf86cd799439088',
+        projectId: OTHER_PROJECT_ID,
+        name: 'my_mcp',
+        url: 'http://localhost:3000',
+        status: 'healthy',
+        save: async () => {}
+      })
+    );
+    const snapFindOneStub = mock.method(Snapshot, 'findOne', () => makeQueryStub(null));
+    const snapCreateStub = mock.method(Snapshot, 'create', async (doc: any) => {
+      capturedTools = doc.tools || [];
+      return { _id: '507f1f77bcf86cd799439089', ...doc };
+    });
+    const alertFindStub = mock.method(AlertSetting, 'findOne', () => makeQueryStub(null));
+    const chFindStub = mock.method(ChangeEvent, 'create', async (d: any) => d);
+
+    try {
+      const cliToken = jwt.sign(
+        { id: TEST_USER_ID, email: 'dev@company.com', plan: 'developer', role: 'user', tv: 0 },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1h' }
+      );
+      const pushRes = await fetch(`${baseUrl}/api/cli/push`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cliToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: OTHER_PROJECT_ID,
+          dep: 'my_mcp',
+          tools: [
+            {
+              name: 'create_user',
+              description: 'Creates a user record',
+              inputSchema: {
+                $schema: 'https://json-schema.org/draft/2020-12/schema',
+                $defs: { Address: { type: 'object' } },
+                type: 'object',
+                $where: 'evil_nosql_injection()',
+                properties: {
+                  'user.email': { type: 'string' },
+                  addr: { $ref: '#/$defs/Address' },
+                  badOp: { $ne: null }
+                }
+              }
+            }
+          ]
+        })
+      });
+      assert.equal(pushRes.status, 200);
+      assert.equal(capturedTools.length, 1);
+      const schema = capturedTools[0].inputSchema;
+      assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
+      assert.deepEqual(schema.$defs, { Address: { type: 'object' } });
+      assert.equal(schema.properties['user.email'].type, 'string');
+      assert.equal(schema.properties.addr.$ref, '#/$defs/Address');
+      assert.equal(schema.$where, undefined);
+      assert.equal(schema.properties.badOp.$ne, undefined);
+    } finally {
+      userStub.mock.restore();
+      projFindOneStub.mock.restore();
+      depFindOneStub.mock.restore();
+      snapFindOneStub.mock.restore();
+      snapCreateStub.mock.restore();
+      alertFindStub.mock.restore();
+      chFindStub.mock.restore();
+    }
+  });
+
+  it('redacts 2FA secrets on admin user endpoints, cleans invites/OAuth state on DELETE /me, and blocks cross-tenant GitHub App hijacks', async () => {
+    const { ProjectInvite } = await import('../src/models/ProjectInvite.js');
+    const { McpOAuthState } = await import('../src/models/McpOAuthState.js');
+    const { Dependency } = await import('../src/models/Dependency.js');
+    const { Snapshot } = await import('../src/models/Snapshot.js');
+    const { ChangeEvent } = await import('../src/models/ChangeEvent.js');
+    const { AlertSetting } = await import('../src/models/AlertSetting.js');
+    const { AlertLog } = await import('../src/models/AlertLog.js');
+    const { OAuthCode } = await import('../src/models/OAuthCode.js');
+    const { ApiKey } = await import('../src/models/ApiKey.js');
+    const { config } = await import('../src/config.js');
+    const { signGithubAppSetupToken } = await import('../src/services/github.js');
+
+    const selectCalls: string[] = [];
+    const deletedCollections: string[] = [];
+    const pulledMembers: any[] = [];
+
+    const userFindStub = mock.method(User, 'find', () => {
+      const q: any = {
+        select: (proj: string) => {
+          selectCalls.push(proj);
+          return q;
+        },
+        sort: () => q,
+        skip: () => q,
+        limit: () => q,
+        lean: async () => [
+          {
+            _id: TEST_USER_ID,
+            email: 'admin@unbrekt.com',
+            plan: 'pro',
+            role: 'admin',
+            status: 'active'
+          }
+        ]
+      };
+      return q;
+    });
+    const userCountStub = mock.method(User, 'countDocuments', async () => 1);
+    const userFindByIdStub = mock.method(User, 'findById', (id: string) =>
+      makeQueryStub({
+        _id: id,
+        email: 'admin@unbrekt.com',
+        plan: 'pro',
+        role: 'admin',
+        status: 'active',
+        tokenVersion: 0
+      })
+    );
+    const depAggStub = mock.method(Dependency, 'aggregate', async () => []);
+    const projFindStub = mock.method(Project, 'find', () =>
+      makeQueryStub([{ _id: OTHER_PROJECT_ID, userId: TEST_USER_ID }])
+    );
+    const depFindStub = mock.method(Dependency, 'find', () => makeQueryStub([]));
+
+    const snapDel = mock.method(Snapshot, 'deleteMany', async () => ({ deletedCount: 0 }));
+    const chDel = mock.method(ChangeEvent, 'deleteMany', async () => ({ deletedCount: 0 }));
+    const depDel = mock.method(Dependency, 'deleteMany', async () => ({ deletedCount: 0 }));
+    const invDel = mock.method(ProjectInvite, 'deleteMany', async () => {
+      deletedCollections.push('ProjectInvite');
+      return { deletedCount: 1 };
+    });
+    const oauthStateDel = mock.method(McpOAuthState, 'deleteMany', async () => {
+      deletedCollections.push('McpOAuthState');
+      return { deletedCount: 1 };
+    });
+    const projPull = mock.method(Project, 'updateMany', async (_f: any, u: any) => {
+      pulledMembers.push(u);
+      return { modifiedCount: 1 };
+    });
+    const projDel = mock.method(Project, 'deleteMany', async () => ({ deletedCount: 1 }));
+    const asDel = mock.method(AlertSetting, 'deleteMany', async () => ({ deletedCount: 0 }));
+    const alDel = mock.method(AlertLog, 'deleteMany', async () => ({ deletedCount: 0 }));
+    const ptDel = mock.method(PaymentTransaction, 'deleteMany', async () => ({ deletedCount: 0 }));
+    const ocDel = mock.method(OAuthCode, 'deleteMany', async () => ({ deletedCount: 0 }));
+    const akDel = mock.method(ApiKey, 'deleteMany', async () => ({ deletedCount: 0 }));
+    const uDel = mock.method(User, 'findByIdAndDelete', async () => null);
+
+    // Cross-tenant GitHub App connect check stubbing
+    const ANOTHER_OWNER = '507f1f77bcf86cd799439022';
+    const ATTACKER_PROJECT_ID = '507f1f77bcf86cd799439033';
+    const prevAppId = config.GITHUB_APP_ID;
+    const prevPrivKey = config.GITHUB_APP_PRIVATE_KEY;
+    const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    (config as any).GITHUB_APP_ID = '991122';
+    (config as any).GITHUB_APP_PRIVATE_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+
+    const projFindOneStub = mock.method(Project, 'findOne', (filter: any) => {
+      if (filter?.githubInstallationId === 777888) {
+        return makeQueryStub({ _id: OTHER_PROJECT_ID, userId: ANOTHER_OWNER });
+      }
+      return makeQueryStub({
+        _id: ATTACKER_PROJECT_ID,
+        userId: TEST_USER_ID,
+        name: 'Attacker WS',
+        githubRepo: '',
+        save: async () => {}
+      });
+    });
+
+    try {
+      const adminToken = jwt.sign(
+        { id: TEST_USER_ID, email: 'admin@unbrekt.com', plan: 'pro', role: 'admin', tv: 0 },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1h' }
+      );
+
+      // 1. Admin /users projection explicitly strips 2FA secret & backup code fields
+      const adminUsersRes = await fetch(`${baseUrl}/api/admin/users`, {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(adminUsersRes.status, 200);
+      assert.equal(
+        selectCalls.some(
+          (s) =>
+            s.includes('-encryptedTwoFactorSecret') &&
+            s.includes('-encryptedPendingTwoFactorSecret') &&
+            s.includes('-twoFactorBackupCodeHashes')
+        ),
+        true
+      );
+
+      // 2. DELETE /api/auth/me purges invites, McpOAuthState, and pulls team memberships
+      const delMeRes = await fetch(`${baseUrl}/api/auth/me`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(delMeRes.status, 204);
+      assert.equal(deletedCollections.includes('ProjectInvite'), true);
+      assert.equal(deletedCollections.includes('McpOAuthState'), true);
+      assert.equal(pulledMembers.length, 1);
+
+      // 3. Cross-tenant GitHub App connect targeting installation owned by ANOTHER_OWNER returns 409
+      const validSetupToken = signGithubAppSetupToken({
+        projectId: ATTACKER_PROJECT_ID,
+        userId: TEST_USER_ID,
+        installationId: 777888
+      });
+      const hijackRes = await fetch(`${baseUrl}/api/projects/${ATTACKER_PROJECT_ID}/github-app/connect`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ installationId: 777888, authMode: 'app', setupToken: validSetupToken })
+      });
+      assert.equal(hijackRes.status, 409);
+    } finally {
+      (config as any).GITHUB_APP_ID = prevAppId;
+      (config as any).GITHUB_APP_PRIVATE_KEY = prevPrivKey;
+      userFindStub.mock.restore();
+      userCountStub.mock.restore();
+      userFindByIdStub.mock.restore();
+      depAggStub.mock.restore();
+      projFindStub.mock.restore();
+      depFindStub.mock.restore();
+      snapDel.mock.restore();
+      chDel.mock.restore();
+      depDel.mock.restore();
+      invDel.mock.restore();
+      oauthStateDel.mock.restore();
+      projPull.mock.restore();
+      projDel.mock.restore();
+      asDel.mock.restore();
+      alDel.mock.restore();
+      ptDel.mock.restore();
+      ocDel.mock.restore();
+      akDel.mock.restore();
+      uDel.mock.restore();
+      projFindOneStub.mock.restore();
+    }
+  });
+
+  it('hardens GitHub callback Content-Type, setup state replay, Admin HPP filters, null PATCH bodies, and mailto email syntax', async () => {
+    const {
+      consumeGithubAppSetupNonce,
+      signGithubAppSetupState,
+      verifyGithubAppSetupState
+    } = await import('../src/services/github.js');
+
+    const userFindByIdStub = mock.method(User, 'findById', (id: string) =>
+      makeQueryStub({
+        _id: id,
+        email: 'admin@unbrekt.com',
+        plan: 'pro',
+        role: 'admin',
+        status: 'active',
+        tokenVersion: 0
+      })
+    );
+
+    try {
+      const adminToken = jwt.sign(
+        { id: TEST_USER_ID, email: 'admin@unbrekt.com', plan: 'pro', role: 'admin', tv: 0 },
+        process.env.JWT_SECRET!,
+        { expiresIn: '1h' }
+      );
+
+      // 1. GitHub App callback returns text/plain on invalid parameters (never text/html)
+      const ghCallbackErr = await fetch(`${baseUrl}/api/projects/github-app/callback?state=bad&installation_id=abc`);
+      assert.equal(ghCallbackErr.status, 400);
+      assert.match(ghCallbackErr.headers.get('content-type') || '', /^text\/plain/i);
+
+      // 2. Single-use nonce replay prevention on GitHub App setup state
+      const stateJwt = signGithubAppSetupState({
+        projectId: OTHER_PROJECT_ID,
+        userId: TEST_USER_ID
+      });
+      const decoded = verifyGithubAppSetupState(stateJwt);
+      assert.ok(decoded && decoded.nonce.length >= 16);
+      assert.equal(await consumeGithubAppSetupNonce(decoded.nonce, decoded.userId), true);
+      assert.equal(await consumeGithubAppSetupNonce(decoded.nonce, decoded.userId), false);
+
+      // 3. Admin query HPP / invalid enum filters return 400
+      const hppUsersRes = await fetch(`${baseUrl}/api/admin/users?plan=free&plan=pro`, {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(hppUsersRes.status, 400);
+
+      const badTxStatus = await fetch(`${baseUrl}/api/admin/transactions?status=invalid_state`, {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(badTxStatus.status, 400);
+
+      const badDepStatus = await fetch(`${baseUrl}/api/admin/dependencies?status=invalid_scan`, {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(badDepStatus.status, 400);
+
+      // 4. Null/empty PATCH bodies return 400 (never 500 TypeError)
+      const nullTxPatch = await fetch(`${baseUrl}/api/admin/transactions/${OTHER_PROJECT_ID}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(nullTxPatch.status, 400);
+
+      const nullInqPatch = await fetch(`${baseUrl}/api/admin/inquiries/${OTHER_PROJECT_ID}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(nullInqPatch.status, 400);
+
+      const nullMePatch = await fetch(`${baseUrl}/api/auth/me`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      assert.equal(nullMePatch.status, 400);
+
+      // 5. Contact form rejects mailto-parameter injection chars in email
+      const badContactRes = await fetch(`${baseUrl}/api/auth/contact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Test User',
+          email: '"test?bcc=evil@example.com"@example.com',
+          message: 'Hello this is a test contact message.'
+        })
+      });
+      assert.equal(badContactRes.status, 400);
+    } finally {
+      userFindByIdStub.mock.restore();
+    }
+  });
 });

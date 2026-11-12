@@ -1,118 +1,54 @@
 import { useState, useEffect } from 'react';
-import { type CurrencyCode, CURRENCIES } from './plans';
+import { api } from '../../../shared/lib/api';
 
-const EUROPEAN_COUNTRIES = new Set([
-  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR',
-  'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK',
-  'SI', 'ES', 'SE'
-]);
+export type AutoCurrencyCode = 'INR' | 'USD';
 
+function detectInitialIpZoneCurrency(): AutoCurrencyCode {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    if (tz.includes('Calcutta') || tz.includes('Kolkata') || tz.includes('India')) {
+      return 'INR';
+    }
+  } catch {
+    // ignore timezone access failures
+  }
+  return 'USD';
+}
+
+/** Automatically resolves billing currency purely from visitor region: India -> INR, outside India -> USD. */
 export function useCurrencyDetection() {
-  const [currency, setCurrency] = useState<CurrencyCode>(() => {
-    // 1. Check cached manual selection
-    try {
-      const cached = localStorage.getItem('unbrekt_currency') as CurrencyCode | null;
-      if (cached && CURRENCIES[cached]) {
-        return cached;
-      }
-    } catch {
-      // storage disabled
-    }
-
-    // 2. Initial instant zero-latency heuristic: Timezone detection
-    try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (tz.includes('Calcutta') || tz.includes('Kolkata') || tz.includes('India')) {
-        return 'INR';
-      }
-      if (tz.includes('London')) {
-        return 'GBP';
-      }
-      if (
-        tz.includes('Europe') ||
-        tz.includes('Paris') ||
-        tz.includes('Berlin') ||
-        tz.includes('Rome') ||
-        tz.includes('Amsterdam')
-      ) {
-        return 'EUR';
-      }
-    } catch {
-      // fallback
-    }
-
-    return 'USD';
-  });
-
+  const [currency, setCurrency] = useState<AutoCurrencyCode>(() => detectInitialIpZoneCurrency());
   const [detectedCountry, setDetectedCountry] = useState<string | null>(null);
 
   useEffect(() => {
-    // If user already manually selected a currency in past sessions, don't overwrite
     try {
-      const cached = localStorage.getItem('unbrekt_currency');
-      if (cached) return;
+      localStorage.removeItem('unbrekt_currency');
     } catch {
-      // ignore
+      // ignore storage errors
     }
 
-    // Fast IP lookup to auto-detect accurate country
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-    fetch('https://ipapi.co/json/', { signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw new Error('ipapi non-ok');
-        return res.json();
-      })
+    let cancelled = false;
+    api<{ detectedCountry?: string | null; recommendedCurrency?: 'INR' | 'USD' | null }>('/billing/config')
       .then((data) => {
-        const country = data?.country_code?.toUpperCase();
-        if (!country) return;
-
-        setDetectedCountry(country);
-
-        if (country === 'IN') {
-          setCurrency('INR');
-        } else if (country === 'GB') {
-          setCurrency('GBP');
-        } else if (EUROPEAN_COUNTRIES.has(country)) {
-          setCurrency('EUR');
-        } else {
-          setCurrency('USD');
+        if (cancelled) return;
+        const country = data?.detectedCountry?.toUpperCase() || null;
+        if (country) {
+          setDetectedCountry(country);
+          setCurrency(country === 'IN' ? 'INR' : 'USD');
+          return;
+        }
+        if (data?.recommendedCurrency === 'INR' || data?.recommendedCurrency === 'USD') {
+          setCurrency(data.recommendedCurrency);
         }
       })
       .catch(() => {
-        // Fallback to secondary geo service if primary is rate limited or blocked
-        fetch('https://api.country.is')
-          .then((r) => r.json())
-          .then((cData) => {
-            const country = cData?.country?.toUpperCase();
-            if (!country) return;
-            setDetectedCountry(country);
-            if (country === 'IN') setCurrency('INR');
-            else if (country === 'GB') setCurrency('GBP');
-            else if (EUROPEAN_COUNTRIES.has(country)) setCurrency('EUR');
-          })
-          .catch(() => {
-            // Silently maintain timezone heuristic
-          });
-      })
-      .finally(() => {
-        clearTimeout(timeoutId);
+        // Silently maintain timezone heuristic when offline
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const selectCurrency = (code: CurrencyCode) => {
-    setCurrency(code);
-    try {
-      localStorage.setItem('unbrekt_currency', code);
-    } catch {
-      // ignore
-    }
-  };
-
-  return {
-    currency,
-    setCurrency: selectCurrency,
-    detectedCountry
-  };
+  return { currency, detectedCountry };
 }

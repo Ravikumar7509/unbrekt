@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Mail, Building2, ShieldCheck, Send } from 'lucide-react';
+import { Mail, Building2, ShieldCheck, Send } from 'lucide-react';
 import { siteConfig } from '../../config/site';
 import { api } from '../../shared/lib/api';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
+import { HeadingBackButton } from '../../shared/ui/HeadingBackButton';
 import { Button } from '../../shared/ui/Button';
 import { TurnstileWidget } from '../../shared/ui/TurnstileWidget';
 import { usePublicConfig } from '../../shared/hooks/usePublicConfig';
@@ -97,30 +98,28 @@ export default function ContactPage() {
           <Link to="/" className="inline-flex group">
             <BrandLogo size="md" />
           </Link>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back</span>
-          </Link>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-10 lg:py-14">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 lg:py-12">
+        <div className="mb-4">
+          <HeadingBackButton fallback="/" label="Back to home" />
+        </div>
         <div className="rounded-xl border border-[#DCD8CB] bg-white shadow-sm p-6 sm:p-10">
           <div className="mb-8 pb-6 border-b border-[#DCD8CB]">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#E3EFE7] border border-[#1F5A3A]/20 text-[11px] font-mono font-bold uppercase tracking-wider text-[#1F5A3A] mb-4">
               <Mail className="w-3.5 h-3.5" />
               <span>Official Contact &amp; Inquiries</span>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-2">
-              Contact Us
-            </h1>
-            <p className="text-xs font-mono text-[#6B675C]">
-              Support, Billing, Security &amp; Enterprise Inquiries · {domain}
-            </p>
+            <div className="min-w-0">
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-2">
+                Contact Us
+              </h1>
+              <p className="text-xs font-mono text-[#6B675C]">
+                Support, Billing, Security &amp; Enterprise Inquiries · {domain}
+              </p>
+            </div>
           </div>
 
           <article className="space-y-8 font-sans text-[#3A3832] leading-relaxed">

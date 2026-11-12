@@ -6,9 +6,11 @@ import { User } from './models/User.js';
 import { SystemConfig, getSystemConfig } from './models/SystemConfig.js';
 import { getEffectiveRuntimeConfig } from './services/runtimeConfig.js';
 import { getDynamicPlanLimits, type PlanConfig } from './lib/plans.js';
+import { sweepExpiredSubscriptions } from './services/billingService.js';
 import { runDependencyScan } from './services/scan.js';
 
 let isTickRunning = false;
+let lastBillingSweepAt = 0;
 
 /**
  * Runs asynchronous items through a fixed-size worker pool while stopping cleanly
@@ -80,6 +82,14 @@ export function startScheduler(): void {
       acquiredDistributedLock = true;
 
       console.log('[SCHEDULER] Running scheduled dependency scan check...');
+
+      // Throttled every 30 minutes: reconcile expired trials & missed cancellation webhooks
+      if (Date.now() - lastBillingSweepAt >= 30 * 60 * 1000) {
+        lastBillingSweepAt = Date.now();
+        await sweepExpiredSubscriptions().catch((err) =>
+          console.error('[SCHEDULER] Billing expiry sweep error:', err?.message)
+        );
+      }
 
       // Sort by oldest scanned first; use lean() + batch preloads to eliminate N+1 DB queries
       const dependencies = await Dependency.find()

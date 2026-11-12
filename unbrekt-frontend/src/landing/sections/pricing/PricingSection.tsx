@@ -12,6 +12,7 @@ import {
 } from './plans';
 import { useCurrencyDetection } from './useCurrencyDetection';
 import { api } from '../../../shared/lib/api';
+import { HeadingBackButton } from '../../../shared/ui/HeadingBackButton';
 
 /** Editorial pricing table with IP-based auto-currency detection and live Super-Admin dynamic pricing. */
 export default function PricingSection({ headingAs = 'h2' }: { headingAs?: 'h1' | 'h2' }) {
@@ -101,13 +102,18 @@ export default function PricingSection({ headingAs = 'h2' }: { headingAs?: 'h1' 
           transition={{ duration: 0.5 }}
           className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12"
         >
-          <div>
-            <HeadingTag className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
-              Predictable Plans Built for Scale
-            </HeadingTag>
-            <p className="text-sm sm:text-base text-muted mt-2 font-medium">
-              Start free with your primary MCP server, upgrade as your agent fleet expands.
-            </p>
+          <div className={headingAs === 'h1' ? 'space-y-3' : undefined}>
+            {headingAs === 'h1' && (
+              <HeadingBackButton fallback="/" label="Back to home" />
+            )}
+            <div>
+              <HeadingTag className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
+                Predictable Plans Built for Scale
+              </HeadingTag>
+              <p className="text-sm sm:text-base text-muted mt-2 font-medium">
+                Start free with your primary MCP server, upgrade as your agent fleet expands.
+              </p>
+            </div>
           </div>
 
           {/* Monthly / Annual Billing Toggle */}
@@ -201,11 +207,11 @@ export default function PricingSection({ headingAs = 'h2' }: { headingAs?: 'h1' 
 
                 {/* Price Display */}
                 <div className="lg:w-52 shrink-0">
-                  <div className="flex flex-col font-mono">
+                  <div className="flex flex-col font-sans">
                     {hasDiscount && (
                       <div className="flex items-center gap-2 mb-1">
                         <span
-                          className={`text-xs line-through ${
+                          className={`text-xs line-through tabular-nums ${
                             p.isPick ? 'text-[#8E8B80]' : 'text-[#7A766B]'
                           }`}
                         >
@@ -217,16 +223,16 @@ export default function PricingSection({ headingAs = 'h2' }: { headingAs?: 'h1' 
                       </div>
                     )}
                     <div className="flex items-baseline gap-1">
-                      <span className="text-3xl sm:text-4xl font-extrabold tracking-tight">
+                      <span className="text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums">
                         {displayPrice}
                       </span>
                     </div>
                     {typeof effectivePrice === 'number' ? (
-                      <span className={`text-[11px] ${p.isPick ? 'text-[#A8A59A]' : 'text-[#6B675C]'}`}>
+                      <span className={`text-[11px] mt-0.5 ${p.isPick ? 'text-[#A8A59A]' : 'text-[#6B675C]'}`}>
                         {isAnnual ? '/ month, billed annually' : '/ month'}
                       </span>
                     ) : (
-                      <span className="text-[11px] text-[#6B675C]">
+                      <span className="text-[11px] mt-0.5 text-[#6B675C]">
                         Custom billing terms
                       </span>
                     )}

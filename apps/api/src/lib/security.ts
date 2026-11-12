@@ -49,8 +49,11 @@ export function isValidObjectId(value: unknown): value is string {
   );
 }
 
-/** Prevents leaking internal Mongoose/driver/stack messages in production 500 responses. */
+/** Prevents leaking internal Mongoose/driver/stack messages in production 500 responses while preserving explicit user-safe error classes. */
 export function safeErrorMessage(err: unknown, fallback: string): string {
+  if ((err as any)?.isUserSafe === true && typeof (err as any)?.message === 'string' && (err as any).message.trim()) {
+    return (err as any).message.trim();
+  }
   if (config.NODE_ENV === 'production') {
     return fallback;
   }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft,
   ArrowRight,
   BookOpen,
   Check,
@@ -17,6 +16,7 @@ import {
 import { useAuth } from '../../auth/AuthContext';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
+import { HeadingBackButton } from '../../shared/ui/HeadingBackButton';
 import Footer from '../components/Footer';
 
 interface CopyBlockProps {
@@ -164,21 +164,12 @@ export default function DocumentationPage() {
   const { isLoggedIn } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const hasPreviousRouteRef = useRef(location.key !== 'default');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const initialHashId = location.hash.replace(/^#/, '');
   const [activeSectionId, setActiveSectionId] = useState<string>(
     tocSections.some((s) => s.id === initialHashId) ? initialHashId : tocSections[0].id
   );
   const clickLockUntilRef = useRef<number>(0);
-
-  const handleBack = () => {
-    if (hasPreviousRouteRef.current) {
-      navigate(-1);
-    } else {
-      navigate(isLoggedIn ? '/app' : '/');
-    }
-  };
 
   useEffect(() => {
     if (location.hash) {
@@ -318,20 +309,17 @@ jobs:
       </header>
 
       {/* Main Content Layout */}
-      <div className="flex-1 max-w-7xl w-full mx-auto px-6 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
+      <div className="flex-1 max-w-7xl w-full mx-auto px-6 py-8 lg:py-12 space-y-5">
+        <div>
+          <HeadingBackButton
+            fallback={isLoggedIn ? '/app' : '/'}
+            label={isLoggedIn ? 'Back to Console' : 'Back to home'}
+          />
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
         {/* Left Sticky Navigation */}
         <aside className="lg:col-span-3">
           <div className="lg:sticky lg:top-24 rounded-xl border border-[#DCD8CB] bg-white p-5 shadow-2xs space-y-4">
-            <div className="pb-3 border-b border-[#DCD8CB]">
-              <button
-                type="button"
-                onClick={handleBack}
-                className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back</span>
-              </button>
-            </div>
             <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#0D0D0C]">
               <BookOpen className="w-3.5 h-3.5 text-[#1F5A3A]" />
               <span>Documentation</span>
@@ -387,12 +375,14 @@ jobs:
               <Layers className="w-3.5 h-3.5" />
               <span>Platform Guide</span>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-3">
-              {siteConfig.name} Documentation
-            </h1>
-            <p className="text-sm sm:text-base text-[#6B675C] leading-relaxed max-w-2xl">
-              Connect your MCP servers, OpenAI tools, or REST APIs—catch breaking changes early, spot security risks, and alert your team before agents break.
-            </p>
+            <div className="min-w-0">
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-3">
+                {siteConfig.name} Documentation
+              </h1>
+              <p className="text-sm sm:text-base text-[#6B675C] leading-relaxed max-w-2xl">
+                Connect your MCP servers, OpenAI tools, or REST APIs—catch breaking changes early, spot security risks, and alert your team before agents break.
+              </p>
+            </div>
           </section>
 
           {/* 01. Quickstart */}
@@ -701,6 +691,7 @@ jobs:
             </ul>
           </section>
         </main>
+        </div>
       </div>
 
       {/* Shared Footer */}

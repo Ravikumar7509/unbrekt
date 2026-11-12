@@ -5,6 +5,7 @@ export interface UserSubscription {
   status: 'none' | 'active' | 'trialing' | 'past_due' | 'canceled' | string;
   billingCycle?: 'monthly' | 'annual' | string | null;
   currentPeriodEnd?: string | null;
+  trialEndsAt?: string | null;
   cancelAtPeriodEnd?: boolean;
   hasSubscriptionId?: boolean;
 }
@@ -17,6 +18,7 @@ export interface User {
   role?: 'user' | 'admin';
   hasPassword?: boolean;
   twoFactorEnabled?: boolean;
+  hasUsedTrial?: boolean;
   subscription?: UserSubscription;
 }
 

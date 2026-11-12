@@ -59,7 +59,29 @@ export default function IntegrationsTab({
 
   const [saving, setSaving] = useState(false);
   const [connectingApp, setConnectingApp] = useState(false);
+  const [launchingInstall, setLaunchingInstall] = useState(false);
   const [testingSlack, setTestingSlack] = useState(false);
+
+  const handleInstallGithubApp = async () => {
+    if (!canManageIntegrations) return;
+    try {
+      setLaunchingInstall(true);
+      const data = await api<{ installUrl: string }>(`/projects/${projectId}/github-app/install-url`);
+      if (data?.installUrl) {
+        window.open(data.installUrl, '_blank', 'noopener,noreferrer');
+      } else if (githubAppStatus?.installUrl) {
+        window.open(githubAppStatus.installUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err: any) {
+      if (githubAppStatus?.installUrl) {
+        window.open(githubAppStatus.installUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        toast.error(err?.message || 'Unable to launch GitHub App installer.');
+      }
+    } finally {
+      setLaunchingInstall(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -303,15 +325,15 @@ export default function IntegrationsTab({
 
             <div className="flex flex-col lg:flex-row lg:items-center gap-2">
               {githubAppStatus?.installUrl && (
-                <a
-                  href={githubAppStatus.installUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] font-mono text-xs font-bold text-[#0D0D0C] whitespace-nowrap shrink-0"
+                <button
+                  type="button"
+                  disabled={!canManageIntegrations || launchingInstall}
+                  onClick={handleInstallGithubApp}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCD8CB] bg-white hover:border-[#0D0D0C] font-mono text-xs font-bold text-[#0D0D0C] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                 >
-                  <span>Install GitHub App</span>
+                  <span>{launchingInstall ? 'Preparing...' : 'Install GitHub App'}</span>
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                </a>
+                </button>
               )}
 
               <input

@@ -118,6 +118,9 @@ export interface ISystemConfig extends Document {
   key: string;
   paymentsEnabled?: boolean | null;
   paymentProvider?: PaymentProviderType | null;
+  trialEnabled?: boolean | null;
+  trialDays?: number;
+  trialEligiblePlans?: Array<'developer' | 'team' | 'pro'>;
   upiVpa: string;
   upiPayeeName: string;
   razorpayKeyId?: string;
@@ -155,6 +158,7 @@ export interface ISystemConfig extends Document {
   maintenanceMode: boolean;
   maintenanceMessage: string;
   schedulerLockUntil?: Date | null;
+  razorpayPlanIds?: Record<string, string>;
   plans: IDynamicPlanTier[];
   updatedBy?: string;
   updatedAt: Date;
@@ -304,6 +308,12 @@ const SystemConfigSchema = new Schema<ISystemConfig>(
       enum: ['upi_qr', 'razorpay', 'stripe', 'manual'],
       default: null
     },
+    trialEnabled: { type: Boolean, default: null },
+    trialDays: { type: Number, min: 1, max: 30, default: 7 },
+    trialEligiblePlans: {
+      type: [String],
+      default: ['developer', 'team', 'pro']
+    },
     upiVpa: { type: String, default: '' },
     upiPayeeName: { type: String, default: '' },
     razorpayKeyId: { type: String, default: '' },
@@ -348,6 +358,7 @@ const SystemConfigSchema = new Schema<ISystemConfig>(
       default: 'Unbrekt is undergoing scheduled governance upgrades. Back online shortly.'
     },
     schedulerLockUntil: { type: Date, default: null },
+    razorpayPlanIds: { type: Schema.Types.Mixed, default: {} },
     plans: { type: [PlanTierSchema], default: DEFAULT_PLAN_TIERS },
     updatedBy: { type: String }
   },
@@ -448,6 +459,9 @@ export async function getSystemConfig(forceRefresh = false): Promise<ISystemConf
       key: 'global',
       paymentsEnabled: null,
       paymentProvider: null,
+      trialEnabled: null,
+      trialDays: 7,
+      trialEligiblePlans: ['developer', 'team', 'pro'],
       upiVpa: '',
       upiPayeeName: '',
       scanEnabled: config.SCAN_ENABLED,

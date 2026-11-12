@@ -9,6 +9,9 @@ export interface IPaymentTransaction extends Document {
   billingMode?: 'one_time' | 'recurring';
   amount: number;
   currency: string;
+  isTrial?: boolean;
+  trialDays?: number;
+  recurringAmount?: number;
   provider: 'upi_qr' | 'razorpay' | 'stripe' | 'manual';
   paymentId?: string; // Razorpay payment ID, Stripe Session/Payment ID, or UPI transaction UTR
   providerOrderId?: string; // External Razorpay order_... ID
@@ -42,6 +45,9 @@ const PaymentTransactionSchema = new Schema<IPaymentTransaction>(
     },
     amount: { type: Number, required: true },
     currency: { type: String, uppercase: true, default: 'INR' },
+    isTrial: { type: Boolean, default: false },
+    trialDays: { type: Number, default: 0 },
+    recurringAmount: { type: Number, default: 0 },
     provider: {
       type: String,
       enum: ['upi_qr', 'razorpay', 'stripe', 'manual'],
@@ -60,6 +66,18 @@ const PaymentTransactionSchema = new Schema<IPaymentTransaction>(
     notes: { type: String, trim: true }
   },
   { timestamps: true }
+);
+
+// Prevent replay or race-condition double-spend of the same external payment/UTR reference
+PaymentTransactionSchema.index(
+  { provider: 1, paymentId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      paymentId: { $type: 'string', $gt: '' },
+      status: { $in: ['completed', 'pending_approval'] }
+    }
+  }
 );
 
 export const PaymentTransaction = mongoose.model<IPaymentTransaction>(

@@ -15,6 +15,7 @@ import { TimeAgo } from '../dashboard/components/TimeAgo';
 import { useAuth } from '../auth/AuthContext';
 import { usePublicConfig } from '../shared/hooks/usePublicConfig';
 import { useToast } from '../shared/ui/useToast';
+import { HeadingBackButton } from '../shared/ui/HeadingBackButton';
 import { UserMenu } from '../dashboard/components/UserMenu';
 import {
   LiveControlsPanel,
@@ -55,6 +56,14 @@ import {
   Download,
   Menu
 } from 'lucide-react';
+
+function safeMailtoHref(email?: string, query?: string): string | undefined {
+  const trimmed = typeof email === 'string' ? email.trim() : '';
+  if (!trimmed || trimmed.length > 254 || !/^[^\s?&#<>"]+@[^\s?&#<>"]+$/.test(trimmed)) {
+    return undefined;
+  }
+  return query ? `mailto:${trimmed}?${query}` : `mailto:${trimmed}`;
+}
 
 interface AdminUser {
   _id: string;
@@ -281,8 +290,9 @@ export default function AdminPage() {
   const [planFilter, setPlanFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  // Transactions filter
+  // Transactions filter & action lock
   const [txStatusFilter, setTxStatusFilter] = useState('all');
+  const [updatingTxId, setUpdatingTxId] = useState<string | null>(null);
 
   // Dependencies filter
   const [depSearch, setDepSearch] = useState('');
@@ -493,6 +503,9 @@ export default function AdminPage() {
       const payload = {
         paymentsAdminEnabled: sysForm.paymentsAdminEnabled,
         paymentProvider: sysForm.paymentProvider,
+        trialAdminEnabled: sysForm.trialAdminEnabled ?? true,
+        trialDays: Math.min(30, Math.max(1, sysForm.trialDays || 7)),
+        trialEligiblePlans: sysForm.trialEligiblePlans || ['developer', 'team', 'pro'],
         turnstileAdminEnabled: sysForm.turnstileAdminEnabled,
         emailProvider: sysForm.emailProvider,
         enablePublicSignupAdmin: sysForm.enablePublicSignupAdmin,
@@ -549,15 +562,19 @@ export default function AdminPage() {
     txId: string,
     status: 'completed' | 'failed' | 'refunded'
   ) => {
+    if (updatingTxId === txId) return;
     try {
-      await api(`/admin/transactions/${txId}`, {
+      setUpdatingTxId(txId);
+      const res = await api<{ message?: string }>(`/admin/transactions/${txId}`, {
         method: 'PATCH',
         body: { status }
       });
-      showNotification(`Transaction updated to ${status.toUpperCase()}`);
+      showNotification(res?.message || `Transaction updated to ${status.toUpperCase()}`);
       await Promise.all([reloadTransactions(), reloadUsers(), reloadMetrics()]);
     } catch (err: any) {
       showError(err.message || 'Failed to update transaction');
+    } finally {
+      setUpdatingTxId(null);
     }
   };
 
@@ -678,9 +695,17 @@ export default function AdminPage() {
 
         {/* Main Workspace Canvas */}
         <main className="flex-1 p-4 sm:p-6 lg:p-6 xl:p-8 max-w-7xl w-full mx-auto space-y-6">
-          <h1 className="sr-only">
-            {siteConfig.name} Super-Admin Governance Console — {activeMeta.title}
-          </h1>
+          <div className="space-y-2 min-w-0">
+            <HeadingBackButton fallback="/app" label="Back to Console" />
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-extrabold font-sans tracking-tight text-[#0D0D0C]">
+                {activeMeta.title}
+              </h1>
+              <p className="text-xs sm:text-sm text-[#6B675C]">
+                {activeMeta.subtitle}
+              </p>
+            </div>
+          </div>
 
           {/* Security Notice (Shown only if TOTP 2FA is not enabled yet) */}
           {!user?.twoFactorEnabled && (
@@ -1845,20 +1870,22 @@ export default function AdminPage() {
                                   </td>
                                   <td className="py-3.5 px-4 text-right">
                                     <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                                      {tx.status !== 'completed' && (
+                                      {tx.status !== 'completed' && tx.status !== 'refunded' && (
                                         <button
                                           type="button"
+                                          disabled={updatingTxId === tx._id}
                                           onClick={() => handleTransactionAction(tx._id, 'completed')}
-                                          className="h-7 px-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer"
+                                          className="h-7 px-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[10px] uppercase transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                         >
                                           Approve &amp; Upgrade
                                         </button>
                                       )}
-                                      {tx.status !== 'failed' && tx.status !== 'completed' && (
+                                      {tx.status !== 'failed' && tx.status !== 'completed' && tx.status !== 'refunded' && (
                                         <button
                                           type="button"
+                                          disabled={updatingTxId === tx._id}
                                           onClick={() => handleTransactionAction(tx._id, 'failed')}
-                                          className="h-7 px-2.5 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-[10px] uppercase cursor-pointer"
+                                          className="h-7 px-2.5 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-[10px] uppercase cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                         >
                                           Reject
                                         </button>
@@ -1866,11 +1893,12 @@ export default function AdminPage() {
                                       {tx.status === 'completed' && (
                                         <button
                                           type="button"
+                                          disabled={updatingTxId === tx._id}
                                           onClick={() => handleTransactionAction(tx._id, 'refunded')}
-                                          className="h-7 inline-flex items-center gap-1 px-2.5 rounded bg-white hover:bg-[#F3F1EA] text-[#6B675C] border border-[#DCD8CB] font-bold text-[10px] uppercase cursor-pointer"
+                                          className="h-7 inline-flex items-center gap-1 px-2.5 rounded bg-white hover:bg-[#F3F1EA] text-[#6B675C] border border-[#DCD8CB] font-bold text-[10px] uppercase cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                         >
-                                          <RotateCcw className="w-3 h-3" />
-                                          <span>Refund</span>
+                                          <RotateCcw className={`w-3 h-3 ${updatingTxId === tx._id ? 'animate-spin' : ''}`} />
+                                          <span>{updatingTxId === tx._id ? 'Refunding...' : 'Refund'}</span>
                                         </button>
                                       )}
                                     </div>
@@ -1928,20 +1956,22 @@ export default function AdminPage() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">
-                              {tx.status !== 'completed' && (
+                              {tx.status !== 'completed' && tx.status !== 'refunded' && (
                                 <button
                                   type="button"
+                                  disabled={updatingTxId === tx._id}
                                   onClick={() => handleTransactionAction(tx._id, 'completed')}
-                                  className="h-8 px-3 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[11px] uppercase transition-colors cursor-pointer whitespace-nowrap"
+                                  className="h-8 px-3 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-bold text-[11px] uppercase transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                   Approve &amp; Upgrade
                                 </button>
                               )}
-                              {tx.status !== 'failed' && tx.status !== 'completed' && (
+                              {tx.status !== 'failed' && tx.status !== 'completed' && tx.status !== 'refunded' && (
                                 <button
                                   type="button"
+                                  disabled={updatingTxId === tx._id}
                                   onClick={() => handleTransactionAction(tx._id, 'failed')}
-                                  className="h-8 px-3 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-[11px] uppercase cursor-pointer whitespace-nowrap"
+                                  className="h-8 px-3 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-[11px] uppercase cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                   Reject
                                 </button>
@@ -1949,11 +1979,12 @@ export default function AdminPage() {
                               {tx.status === 'completed' && (
                                 <button
                                   type="button"
+                                  disabled={updatingTxId === tx._id}
                                   onClick={() => handleTransactionAction(tx._id, 'refunded')}
-                                  className="h-8 inline-flex items-center gap-1 px-3 rounded-lg bg-white hover:bg-[#F3F1EA] text-[#6B675C] border border-[#DCD8CB] font-bold text-[11px] uppercase cursor-pointer whitespace-nowrap"
+                                  className="h-8 inline-flex items-center gap-1 px-3 rounded-lg bg-white hover:bg-[#F3F1EA] text-[#6B675C] border border-[#DCD8CB] font-bold text-[11px] uppercase cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                  <RotateCcw className="w-3 h-3" />
-                                  <span>Refund</span>
+                                  <RotateCcw className={`w-3 h-3 ${updatingTxId === tx._id ? 'animate-spin' : ''}`} />
+                                  <span>{updatingTxId === tx._id ? 'Refunding...' : 'Refund'}</span>
                                 </button>
                               )}
                             </div>
@@ -2291,7 +2322,7 @@ export default function AdminPage() {
                                 {inq.name}
                               </h3>
                               <a
-                                href={`mailto:${inq.email}`}
+                                href={safeMailtoHref(inq.email)}
                                 className="text-xs font-mono text-[#1F5A3A] hover:underline break-all"
                               >
                                 {inq.email}
@@ -2348,7 +2379,10 @@ export default function AdminPage() {
                             </div>
 
                             <a
-                              href={`mailto:${inq.email}?subject=Regarding%20your%20${siteConfig.name}%20inquiry`}
+                              href={safeMailtoHref(
+                                inq.email,
+                                `subject=${encodeURIComponent(`Regarding your ${siteConfig.name} inquiry`)}`
+                              )}
                               className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#1F5A3A] hover:underline whitespace-nowrap shrink-0"
                             >
                               <Mail className="w-3.5 h-3.5" />
@@ -2598,13 +2632,13 @@ export default function AdminPage() {
       {/* Delete User Confirmation Dialog */}
       <ConfirmDialog
         isOpen={Boolean(deletingUser)}
-        title="Delete User & Purge Workspaces"
+        title="Delete User?"
         message={
           deletingUser
-            ? `Are you sure you want to permanently delete "${deletingUser.email}" and purge all of their projects, dependencies, and snapshots? This action cannot be undone.`
+            ? `Are you sure you want to delete "${deletingUser.email}"?`
             : ''
         }
-        confirmLabel="Delete Permanently"
+        confirmLabel="Delete"
         confirmVariant="danger"
         loading={isDeleting}
         onConfirm={handleDeleteUser}
@@ -2616,13 +2650,13 @@ export default function AdminPage() {
       {/* Delete Dependency Confirmation Dialog */}
       <ConfirmDialog
         isOpen={Boolean(deletingDep)}
-        title="Delete Dependency"
+        title="Delete Dependency?"
         message={
           deletingDep
-            ? `Are you sure you want to permanently delete "${deletingDep.name}" and its schema history? This action cannot be undone.`
+            ? `Are you sure you want to delete "${deletingDep.name}"?`
             : ''
         }
-        confirmLabel="Delete Dependency"
+        confirmLabel="Delete"
         confirmVariant="danger"
         loading={isDeletingDep}
         onConfirm={handleConfirmAdminDeleteDependency}

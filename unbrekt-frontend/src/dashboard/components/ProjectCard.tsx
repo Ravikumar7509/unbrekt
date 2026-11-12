@@ -112,9 +112,9 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onDelete }) =
 
       <ConfirmDialog
         isOpen={confirmOpen}
-        title="Delete Project"
-        message={`Are you sure you want to delete "${project.name}"? All registered MCP dependencies, schema snapshots, and change history will be permanently deleted.`}
-        confirmLabel="Delete Project"
+        title="Delete Project?"
+        message={`Are you sure you want to delete "${project.name}"?`}
+        confirmLabel="Delete"
         loading={deleting}
         onConfirm={handleDelete}
         onCancel={() => setConfirmOpen(false)}

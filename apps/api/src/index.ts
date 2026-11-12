@@ -28,8 +28,8 @@ import { startScheduler } from './scheduler.js';
 
 const app = express();
 
-// Trust first reverse proxy (Cloudflare, NGINX, Render, Railway) for accurate IP rate-limiting
-app.set('trust proxy', 1);
+// Trust configured reverse proxy hops (default 1: Cloudflare, NGINX, Render, Railway)
+app.set('trust proxy', config.TRUST_PROXY_HOPS);
 app.disable('x-powered-by');
 
 // HTTP security headers
@@ -80,18 +80,47 @@ app.use('/api/cli', express.json({ limit: '2mb' }));
 app.use('/api/public', express.json({ limit: '256kb' }));
 app.use(express.json({ limit: '100kb' }));
 
-/** Recursively strips MongoDB operator keys ($ or .) to prevent NoSQL injection attacks. */
-function sanitizeNoSqlPayload(obj: any): any {
+const UNSAFE_PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const SAFE_JSON_SCHEMA_DOLLAR_KEYS = new Set([
+  '$schema',
+  '$id',
+  '$ref',
+  '$defs',
+  '$comment',
+  '$anchor',
+  '$dynamicRef',
+  '$dynamicAnchor',
+  '$vocabulary'
+]);
+const SCHEMA_SUBTREE_KEYS = new Set(['tools', 'inputSchema', 'outputSchema', 'annotations']);
+
+/**
+ * Recursively strips prototype-pollution and MongoDB operator keys (`$` / `.`) to prevent NoSQL injection,
+ * while preserving safe JSON Schema keywords (`$schema`, `$ref`, `$defs`, ...) and dotted property names
+ * inside MCP/OpenAI tool definition subtrees on `/api/cli` and `/api/projects`.
+ */
+function sanitizeNoSqlPayload(obj: any, allowSchemaSubtree = false, inSchemaSubtree = false): any {
   if (Array.isArray(obj)) {
-    return obj.map(sanitizeNoSqlPayload);
+    return obj.map((item) => sanitizeNoSqlPayload(item, allowSchemaSubtree, inSchemaSubtree));
   }
   if (obj !== null && typeof obj === 'object') {
     const cleaned: Record<string, any> = {};
     for (const [key, value] of Object.entries(obj)) {
-      if (key.startsWith('$') || key.includes('.')) {
+      if (UNSAFE_PROTOTYPE_KEYS.has(key)) {
         continue;
       }
-      cleaned[key] = sanitizeNoSqlPayload(value);
+      const nextInSchema =
+        inSchemaSubtree || (allowSchemaSubtree && SCHEMA_SUBTREE_KEYS.has(key));
+
+      if (key.startsWith('$')) {
+        if (!inSchemaSubtree || !SAFE_JSON_SCHEMA_DOLLAR_KEYS.has(key)) {
+          continue;
+        }
+      } else if (key.includes('.') && !inSchemaSubtree) {
+        continue;
+      }
+
+      cleaned[key] = sanitizeNoSqlPayload(value, allowSchemaSubtree, nextInSchema);
     }
     return cleaned;
   }
@@ -108,7 +137,7 @@ function sanitizeInPlace(obj: any): void {
     return;
   }
   for (const key of Object.keys(obj)) {
-    if (key.startsWith('$') || key.includes('.')) {
+    if (UNSAFE_PROTOTYPE_KEYS.has(key) || key.startsWith('$') || key.includes('.')) {
       delete obj[key];
       continue;
     }
@@ -118,10 +147,12 @@ function sanitizeInPlace(obj: any): void {
 
 app.use((req: Request, _res: Response, next: NextFunction) => {
   if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
-    req.body = sanitizeNoSqlPayload(req.body);
+    const allowSchemaBody =
+      req.path.startsWith('/api/cli') || req.path.startsWith('/api/projects');
+    req.body = sanitizeNoSqlPayload(req.body, allowSchemaBody, false);
   }
   if (req.params && typeof req.params === 'object') {
-    req.params = sanitizeNoSqlPayload(req.params);
+    req.params = sanitizeNoSqlPayload(req.params, false, false);
   }
   if (req.query && typeof req.query === 'object') {
     sanitizeInPlace(req.query);

@@ -8,6 +8,7 @@ import { Eye, EyeOff, Mail, ArrowLeft, RotateCw } from 'lucide-react';
 import { SocialAuthButtons } from './components/SocialAuthButtons';
 import { siteConfig } from '../config/site';
 import { BrandLogo } from '../shared/ui/BrandLogo';
+import { HeadingBackButton } from '../shared/ui/HeadingBackButton';
 import { TurnstileWidget } from '../shared/ui/TurnstileWidget';
 import { usePublicConfig } from '../shared/hooks/usePublicConfig';
 import { peekPostLoginRedirect } from './redirectTarget';
@@ -247,13 +248,12 @@ export default function SignupPage() {
             </div>
           ) : step === 'form' ? (
             <>
-              <div>
+              <div className="space-y-2">
+                <HeadingBackButton fallback="/" label="Back to homepage" />
+
                 <h1 className="text-2xl font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
                   Create Account
                 </h1>
-                <p className="text-xs text-[#6B675C] mt-1 font-mono">
-                  Get instant early access to schema drift detection.
-                </p>
               </div>
 
               {/* Social Auth (Google & GitHub) */}
@@ -475,16 +475,6 @@ export default function SignupPage() {
               </form>
             </div>
           )}
-        </div>
-
-        {/* Back to Home Link */}
-        <div className="mt-6 text-center pointer-events-auto">
-          <Link
-            to="/"
-            className="text-xs font-mono text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-          >
-            ← Back to homepage
-          </Link>
         </div>
       </div>
     </div>

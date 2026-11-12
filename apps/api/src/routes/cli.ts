@@ -13,13 +13,13 @@ import {
   verifyProjectOwnership
 } from '../lib/security.js';
 import { canAddDependency, canCreateProject } from '../lib/plans.js';
+import { acquireQuotaLock } from '../lib/quotaLock.js';
 import { Project } from '../models/Project.js';
 import { Dependency } from '../models/Dependency.js';
 import { User } from '../models/User.js';
 import { ingestToolsSnapshot } from '../services/scan.js';
 
 const cliRouter = Router();
-const activeCliQuotaMutations = new Set<string>();
 
 const cliPushLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
@@ -31,6 +31,17 @@ const cliPushLimiter = rateLimit({
 });
 
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const SAFE_JSON_SCHEMA_DOLLAR_KEYS = new Set([
+  '$schema',
+  '$id',
+  '$ref',
+  '$defs',
+  '$comment',
+  '$anchor',
+  '$dynamicRef',
+  '$dynamicAnchor',
+  '$vocabulary'
+]);
 
 function sanitizeToolObject(value: unknown, depth = 0): any {
   if (depth > 12 || value === null || value === undefined) return value;
@@ -40,7 +51,8 @@ function sanitizeToolObject(value: unknown, depth = 0): any {
   if (typeof value === 'object') {
     const out: Record<string, any> = {};
     for (const [k, v] of Object.entries(value as Record<string, any>)) {
-      if (UNSAFE_KEYS.has(k) || k.startsWith('$')) continue;
+      if (UNSAFE_KEYS.has(k)) continue;
+      if (k.startsWith('$') && !SAFE_JSON_SCHEMA_DOLLAR_KEYS.has(k)) continue;
       out[k] = sanitizeToolObject(v, depth + 1);
     }
     return out;
@@ -77,29 +89,25 @@ cliRouter.use(requireAuth);
  */
 cliRouter.post('/push', cliPushLimiter, async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.id;
-  if (activeCliQuotaMutations.has(userId)) {
-    res.status(429).json({ error: 'Another CLI ingestion is already in progress. Please retry.' });
+  const parse = cliPushSchema.safeParse(req.body);
+  if (!parse.success) {
+    res.status(400).json({ error: parse.error.issues[0]?.message || 'Invalid CLI push payload' });
     return;
   }
-  activeCliQuotaMutations.add(userId);
+
+  const { project: projectIdentifier, dep: depName, url, transport, type, tools } = parse.data;
+  const normalizedTools: MCPTool[] = tools.map((t) => sanitizeToolObject(t));
+  const effectiveUrl =
+    url && url.trim()
+      ? url.trim()
+      : transport === 'stdio'
+      ? `stdio://${depName}`
+      : `cli://${depName}`;
+
+  let quotaLock: Awaited<ReturnType<typeof acquireQuotaLock>> | null = null;
 
   try {
-    const parse = cliPushSchema.safeParse(req.body);
-    if (!parse.success) {
-      res.status(400).json({ error: parse.error.issues[0]?.message || 'Invalid CLI push payload' });
-      return;
-    }
-
-    const { project: projectIdentifier, dep: depName, url, transport, type, tools } = parse.data;
-    const normalizedTools: MCPTool[] = tools.map((t) => sanitizeToolObject(t));
-    const effectiveUrl =
-      url && url.trim()
-        ? url.trim()
-        : transport === 'stdio'
-        ? `stdio://${depName}`
-        : `cli://${depName}`;
-
-    // 1. Find existing Project (by ObjectId or accessible team project name) or create within plan quota
+    // Resolve project prior to locking so team pushes synchronize on the project owner's quota
     let projectDoc: any = null;
     if (isValidObjectId(projectIdentifier)) {
       const access = await verifyProjectOwnership(projectIdentifier, userId, 'editor');
@@ -121,7 +129,23 @@ cliRouter.post('/push', cliPushLimiter, async (req: Request, res: Response): Pro
           });
           return;
         }
-      } else {
+      }
+    }
+
+    const quotaOwnerId = String(projectDoc?.userId || userId);
+    quotaLock = await acquireQuotaLock(quotaOwnerId);
+    if (!quotaLock.acquired) {
+      res.status(429).json({ error: 'Another CLI ingestion is already in progress. Please retry.' });
+      return;
+    }
+
+    if (!projectDoc && !isValidObjectId(projectIdentifier)) {
+      // Re-check inside lock before creating new workspace project
+      projectDoc = await Project.findOne({
+        ...buildAccessibleProjectFilter(userId),
+        name: projectIdentifier
+      });
+      if (!projectDoc) {
         const currentProjects = await Project.countDocuments({ userId });
         if (!(await canCreateProject(req.user!.plan, currentProjects))) {
           res.status(403).json({
@@ -200,7 +224,9 @@ cliRouter.post('/push', cliPushLimiter, async (req: Request, res: Response): Pro
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'CLI push ingestion failed') });
   } finally {
-    activeCliQuotaMutations.delete(userId);
+    if (quotaLock) {
+      await quotaLock.release();
+    }
   }
 });
 

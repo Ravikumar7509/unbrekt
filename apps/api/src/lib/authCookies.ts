@@ -48,16 +48,80 @@ export function isHttpsDeployment(req?: Request): boolean {
   return false;
 }
 
+const MULTI_LABEL_PUBLIC_SUFFIXES = new Set([
+  'co.uk',
+  'org.uk',
+  'ac.uk',
+  'gov.uk',
+  'me.uk',
+  'net.uk',
+  'com.au',
+  'net.au',
+  'org.au',
+  'edu.au',
+  'gov.au',
+  'co.in',
+  'net.in',
+  'org.in',
+  'firm.in',
+  'gen.in',
+  'ind.in',
+  'co.jp',
+  'ne.jp',
+  'or.jp',
+  'ac.jp',
+  'com.br',
+  'net.br',
+  'org.br',
+  'com.sg',
+  'org.sg',
+  'co.nz',
+  'co.za',
+  'com.mx',
+  'com.hk',
+  'com.tw',
+  'com.cn',
+  'co.kr',
+  'vercel.app',
+  'netlify.app',
+  'onrender.com',
+  'herokuapp.com',
+  'github.io',
+  'pages.dev',
+  'workers.dev',
+  'fly.dev',
+  'railway.app',
+  'up.railway.app',
+  'run.app',
+  'web.app',
+  'firebaseapp.com',
+  'azurewebsites.net',
+  'cloudfront.net'
+]);
+
 /** Extracts registrable eTLD+1 site identifier to distinguish same-site subdomains from cross-site origins. */
-function extractSiteKey(rawUrl: string): string {
+export function extractSiteKey(rawUrl: string): string {
   try {
-    const host = new URL(rawUrl).hostname.toLowerCase();
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/\.+$/, '');
     if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
       return 'localhost';
     }
     const parts = host.split('.').filter(Boolean);
     if (parts.length <= 2) return host;
-    return parts.slice(-2).join('.');
+
+    if (parts.length >= 4) {
+      const lastThree = parts.slice(-3).join('.');
+      if (MULTI_LABEL_PUBLIC_SUFFIXES.has(lastThree)) {
+        return parts.slice(-4).join('.');
+      }
+    }
+
+    const lastTwo = parts.slice(-2).join('.');
+    if (MULTI_LABEL_PUBLIC_SUFFIXES.has(lastTwo)) {
+      return parts.slice(-3).join('.');
+    }
+
+    return lastTwo;
   } catch {
     return 'localhost';
   }

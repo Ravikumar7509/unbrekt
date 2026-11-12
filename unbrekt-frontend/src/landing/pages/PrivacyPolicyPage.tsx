@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ShieldCheck, Lock, Eye, Trash2, Mail } from 'lucide-react';
+import { ShieldCheck, Lock, Eye, Trash2, Mail } from 'lucide-react';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
+import { HeadingBackButton } from '../../shared/ui/HeadingBackButton';
 import Footer from '../components/Footer';
 
 /** Privacy Policy page compliant with Google & GitHub OAuth verification guidelines. */
@@ -16,30 +17,28 @@ export default function PrivacyPolicyPage() {
           <Link to="/" className="inline-flex group">
             <BrandLogo size="md" />
           </Link>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-[#6B675C] hover:text-[#0D0D0C] transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back</span>
-          </Link>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-10 lg:py-14">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 lg:py-12">
+        <div className="mb-4">
+          <HeadingBackButton fallback="/" label="Back to home" />
+        </div>
         <div className="rounded-xl border border-[#DCD8CB] bg-white shadow-sm p-6 sm:p-10">
           <div className="mb-8 pb-6 border-b border-[#DCD8CB]">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#E3EFE7] border border-[#1F5A3A]/20 text-[11px] font-mono font-bold uppercase tracking-wider text-[#1F5A3A] mb-4">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Privacy &amp; Data Protection</span>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-2">
-              Privacy Policy
-            </h1>
-            <p className="text-xs font-mono text-[#6B675C]">
-              Effective Date: {lastUpdated} · Version 2.1 · {siteConfig.url.replace(/^https?:\/\//, '')}
-            </p>
+            <div className="min-w-0">
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-2">
+                Privacy Policy
+              </h1>
+              <p className="text-xs font-mono text-[#6B675C]">
+                Effective Date: {lastUpdated} · Version 2.1 · {siteConfig.url.replace(/^https?:\/\//, '')}
+              </p>
+            </div>
           </div>
 
           <article className="space-y-8 font-sans text-[#3A3832] leading-relaxed">

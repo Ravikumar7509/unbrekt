@@ -11,6 +11,9 @@ export interface EffectiveRuntimeConfig {
   // Payment & Billing (All keys/credentials sourced strictly from .env; .env && Admin gate)
   paymentsEnabled: boolean;
   paymentProvider: PaymentProviderType;
+  trialEnabled: boolean;
+  trialDays: number;
+  trialEligiblePlans: Array<'developer' | 'team' | 'pro'>;
   upiVpa: string;
   upiPayeeName: string;
   razorpayKeyId: string;
@@ -74,6 +77,7 @@ export interface PublicRuntimeConfig {
 
 export interface EnvReadinessStatus {
   paymentsEnvEnabled: boolean;
+  trialEnvEnabled: boolean;
   paymentProviderEnv: PaymentProviderType;
   providersConfigured: Record<PaymentProviderType, boolean>;
   razorpayKeyIdPreview: string | null;
@@ -100,6 +104,7 @@ export interface EnvReadinessStatus {
 
 export interface AdminRuntimeWarnings {
   payments: string | null;
+  trial: string | null;
   turnstile: string | null;
   email: string | null;
   publicSignup: string | null;
@@ -113,6 +118,10 @@ export interface SanitizedAdminConfig {
   paymentsAdminEnabled: boolean;
   paymentsEnabled: boolean;
   paymentProvider: PaymentProviderType;
+  trialAdminEnabled: boolean;
+  trialEnabledEffective: boolean;
+  trialDays: number;
+  trialEligiblePlans: Array<'developer' | 'team' | 'pro'>;
 
   turnstileAdminEnabled: boolean;
   turnstileEnabledEffective: boolean;
@@ -217,6 +226,37 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
     paymentsWarning = `Admin selected ${paymentProvider.toUpperCase()}, but its credentials are missing in server .env — checkout remains OFF.`;
   }
 
+  // 2B. 7-Day Free Trial + Auto-Pay operational gate
+  const VALID_TRIAL_PLANS = new Set(['developer', 'team', 'pro']);
+  const trialDays =
+    typeof sys.trialDays === 'number' && Number.isFinite(sys.trialDays)
+      ? Math.min(30, Math.max(1, Math.round(sys.trialDays)))
+      : 7;
+  const trialEligiblePlans: Array<'developer' | 'team' | 'pro'> = Array.isArray(sys.trialEligiblePlans)
+    ? (sys.trialEligiblePlans.filter((p) => VALID_TRIAL_PLANS.has(p)) as Array<
+        'developer' | 'team' | 'pro'
+      >)
+    : ['developer', 'team', 'pro'];
+  const trialAdminEnabled = sys.trialEnabled !== false;
+  const supportsRecurringMandate = paymentProvider === 'razorpay' || paymentProvider === 'stripe';
+  const trialEnabled =
+    config.TRIAL_ENABLED &&
+    paymentsEnabled &&
+    trialAdminEnabled &&
+    supportsRecurringMandate &&
+    trialEligiblePlans.length > 0;
+
+  let trialWarning: string | null = null;
+  if (trialAdminEnabled && !config.TRIAL_ENABLED) {
+    trialWarning =
+      'Admin Free Trial switch is ON, but TRIAL_ENABLED=false in server .env — free trials remain OFF.';
+  } else if (trialAdminEnabled && !supportsRecurringMandate) {
+    trialWarning = `Free Trial requires Razorpay or Stripe auto-pay mandates — unavailable with ${paymentProvider.toUpperCase()}.`;
+  } else if (trialAdminEnabled && !paymentsEnabled) {
+    trialWarning =
+      'Free Trial is ON, but online checkout is currently OFF — enable checkout to offer trials.';
+  }
+
   // 3. Turnstile operational gate: Master .env && Keys in .env && Admin switch
   const hasTurnstileKeys = Boolean(
     turnstileSiteKey && (turnstileSecretKey || turnstileSecondarySecretKey)
@@ -301,6 +341,9 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
   const effective: EffectiveRuntimeConfig = {
     paymentsEnabled,
     paymentProvider,
+    trialEnabled,
+    trialDays,
+    trialEligiblePlans,
     upiVpa,
     upiPayeeName,
     razorpayKeyId,
@@ -346,6 +389,7 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
 
   const envStatus: EnvReadinessStatus = {
     paymentsEnvEnabled: config.PAYMENTS_ENABLED,
+    trialEnvEnabled: config.TRIAL_ENABLED,
     paymentProviderEnv: config.PAYMENT_PROVIDER,
     providersConfigured,
     razorpayKeyIdPreview: razorpayKeyId ? `${razorpayKeyId.slice(0, 12)}…` : null,
@@ -372,6 +416,7 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
 
   const warnings: AdminRuntimeWarnings = {
     payments: paymentsWarning,
+    trial: trialWarning,
     turnstile: turnstileWarning,
     email: emailWarning,
     publicSignup: publicSignupWarning,
@@ -386,6 +431,9 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
     warnings,
     adminToggles: {
       paymentsAdminEnabled,
+      trialAdminEnabled,
+      trialDays,
+      trialEligiblePlans,
       turnstileAdminEnabled,
       emailProviderChoice,
       enablePublicSignupAdmin,
@@ -439,6 +487,10 @@ export async function getSanitizedAdminConfig(
     paymentsAdminEnabled: adminToggles.paymentsAdminEnabled,
     paymentsEnabled: effective.paymentsEnabled,
     paymentProvider: effective.paymentProvider,
+    trialAdminEnabled: adminToggles.trialAdminEnabled,
+    trialEnabledEffective: effective.trialEnabled,
+    trialDays: adminToggles.trialDays,
+    trialEligiblePlans: adminToggles.trialEligiblePlans,
 
     turnstileAdminEnabled: adminToggles.turnstileAdminEnabled,
     turnstileEnabledEffective: effective.turnstileEnabled,

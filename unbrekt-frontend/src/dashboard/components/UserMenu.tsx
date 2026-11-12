@@ -238,10 +238,10 @@ export function UserMenu({ hasAlerts = false }: { hasAlerts?: boolean } = {}) {
       {/* Sign Out Confirmation Modal */}
       <ConfirmDialog
         isOpen={showLogoutConfirm}
-        title="Confirm Sign Out"
-        message={`Are you sure you want to sign out of your ${siteConfig.name} session? Any unsaved edits will be discarded.`}
+        title="Sign Out?"
+        message="Are you sure you want to sign out?"
         confirmLabel="Sign Out"
-        cancelLabel="Stay Logged In"
+        cancelLabel="Cancel"
         confirmVariant="danger"
         icon={<LogOut className="w-5 h-5 text-[#D8341B]" />}
         iconBg="bg-[#FDE7E2]"

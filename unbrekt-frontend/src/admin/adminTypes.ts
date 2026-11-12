@@ -76,8 +76,11 @@ export interface AdminDynamicPlanTier {
   };
 }
 
+export type TrialEligibleTier = 'developer' | 'team' | 'pro';
+
 export interface EnvReadinessStatus {
   paymentsEnvEnabled: boolean;
+  trialEnvEnabled: boolean;
   paymentProviderEnv: PaymentProviderType;
   providersConfigured: Record<PaymentProviderType, boolean>;
   razorpayKeyIdPreview: string | null;
@@ -104,6 +107,7 @@ export interface EnvReadinessStatus {
 
 export interface AdminRuntimeWarnings {
   payments: string | null;
+  trial: string | null;
   turnstile: string | null;
   email: string | null;
   publicSignup: string | null;
@@ -116,6 +120,10 @@ export interface SystemConfigData {
   paymentsAdminEnabled: boolean;
   paymentsEnabled: boolean;
   paymentProvider: PaymentProviderType;
+  trialAdminEnabled: boolean;
+  trialEnabledEffective: boolean;
+  trialDays: number;
+  trialEligiblePlans: TrialEligibleTier[];
 
   turnstileAdminEnabled: boolean;
   turnstileEnabledEffective: boolean;
@@ -159,6 +167,8 @@ export interface SystemConfigData {
 export interface ClientGatePreview {
   paymentsEffective: boolean;
   paymentsWarning: string | null;
+  trialEffective: boolean;
+  trialWarning: string | null;
   turnstileEffective: boolean;
   turnstileWarning: string | null;
   emailEffective: EmailProviderMode;
@@ -180,6 +190,8 @@ export function evaluateClientGatePreview(sysForm: SystemConfigData): ClientGate
     return {
       paymentsEffective: sysForm.paymentsEnabled,
       paymentsWarning: sysForm.warnings?.payments ?? null,
+      trialEffective: sysForm.trialEnabledEffective,
+      trialWarning: sysForm.warnings?.trial ?? null,
       turnstileEffective: sysForm.turnstileEnabledEffective,
       turnstileWarning: sysForm.warnings?.turnstile ?? null,
       emailEffective: sysForm.emailProviderEffective,
@@ -205,6 +217,24 @@ export function evaluateClientGatePreview(sysForm: SystemConfigData): ClientGate
       'Admin Checkout switch is ON, but PAYMENTS_ENABLED=false in server .env — online checkout remains OFF.';
   } else if (sysForm.paymentsAdminEnabled && env.paymentsEnvEnabled && !providerReadyInEnv) {
     paymentsWarning = `Admin selected ${sysForm.paymentProvider.toUpperCase()}, but its credentials are missing in server .env — checkout remains OFF.`;
+  }
+
+  const recurringGatewayActive =
+    sysForm.paymentProvider === 'razorpay' || sysForm.paymentProvider === 'stripe';
+  const trialAdminOn = sysForm.trialAdminEnabled ?? true;
+  const trialEnvOn = env.trialEnvEnabled ?? true;
+  const trialEffective = Boolean(
+    paymentsEffective && recurringGatewayActive && trialEnvOn && trialAdminOn
+  );
+  let trialWarning: string | null = null;
+  if (trialAdminOn && !trialEnvOn) {
+    trialWarning =
+      'Admin Trial switch is ON, but TRIAL_ENABLED=false in server .env — free trials remain OFF.';
+  } else if (trialAdminOn && !paymentsEffective) {
+    trialWarning = 'Online checkout is OFF — free trials require active payments.';
+  } else if (trialAdminOn && !recurringGatewayActive) {
+    trialWarning =
+      `Active method is ${sysForm.paymentProvider.toUpperCase()} — auto-pay free trials require Razorpay or Stripe.`;
   }
 
   const turnstileEffective = Boolean(env.turnstileEnvReady && sysForm.turnstileAdminEnabled);
@@ -267,6 +297,8 @@ export function evaluateClientGatePreview(sysForm: SystemConfigData): ClientGate
   return {
     paymentsEffective,
     paymentsWarning,
+    trialEffective,
+    trialWarning,
     turnstileEffective,
     turnstileWarning,
     emailEffective,

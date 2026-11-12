@@ -8,6 +8,7 @@ import { User } from '../models/User.js';
 import { ApiKey } from '../models/ApiKey.js';
 import { Project } from '../models/Project.js';
 import { ProjectInvite } from '../models/ProjectInvite.js';
+import { McpOAuthState } from '../models/McpOAuthState.js';
 import { Dependency } from '../models/Dependency.js';
 import { ChangeEvent } from '../models/ChangeEvent.js';
 import { Snapshot } from '../models/Snapshot.js';
@@ -32,8 +33,25 @@ import {
   getEffectiveRuntimeConfig,
   getSanitizedAdminConfig
 } from '../services/runtimeConfig.js';
+import {
+  BillingError,
+  GatewayError,
+  activatePaidTransaction,
+  issueGatewayRefund,
+  recomputeUserFallbackPlan
+} from '../services/billingService.js';
 
 const adminRouter = Router();
+const inFlightAdminRefunds = new Set<string>();
+
+const ALLOWED_USER_PLAN_FILTERS = new Set(['all', 'free', 'developer', 'team', 'pro', 'enterprise']);
+const ALLOWED_USER_STATUS_FILTERS = new Set(['all', 'active', 'suspended']);
+const ALLOWED_TX_STATUS_FILTERS = new Set(['all', 'pending', 'pending_approval', 'completed', 'failed', 'refunded']);
+const ALLOWED_DEP_STATUS_FILTERS = new Set(['all', 'first_snapshot', 'unchanged', 'changed', 'error']);
+
+function isOptionalQueryString(val: unknown): val is string | undefined {
+  return val === undefined || typeof val === 'string';
+}
 
 const adminLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -136,9 +154,30 @@ adminRouter.get('/users', async (req: Request, res: Response): Promise<void> => 
   try {
     const { search, plan, status, limit = '50', skip = '0' } = req.query;
 
+    if (
+      !isOptionalQueryString(search) ||
+      !isOptionalQueryString(plan) ||
+      !isOptionalQueryString(status) ||
+      !isOptionalQueryString(limit) ||
+      !isOptionalQueryString(skip)
+    ) {
+      res.status(400).json({ error: 'Invalid query parameter format' });
+      return;
+    }
+
+    if (plan !== undefined && !ALLOWED_USER_PLAN_FILTERS.has(plan)) {
+      res.status(400).json({ error: 'Invalid plan filter' });
+      return;
+    }
+
+    if (status !== undefined && !ALLOWED_USER_STATUS_FILTERS.has(status)) {
+      res.status(400).json({ error: 'Invalid status filter' });
+      return;
+    }
+
     const query: Record<string, any> = {};
 
-    if (search && typeof search === 'string') {
+    if (search) {
       const safeTerm = escapeRegex(search.trim().slice(0, 100));
       if (safeTerm) {
         query.$or = [
@@ -148,20 +187,22 @@ adminRouter.get('/users', async (req: Request, res: Response): Promise<void> => 
       }
     }
 
-    if (plan && typeof plan === 'string' && plan !== 'all') {
+    if (plan && plan !== 'all') {
       query.plan = plan;
     }
 
-    if (status && typeof status === 'string' && status !== 'all') {
+    if (status && status !== 'all') {
       query.status = status;
     }
 
-    const parsedLimit = Math.min(Math.max(parseInt(limit as string, 10) || 50, 1), 100);
-    const parsedSkip = Math.max(parseInt(skip as string, 10) || 0, 0);
+    const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+    const parsedSkip = Math.max(parseInt(skip, 10) || 0, 0);
 
     const [users, total] = await Promise.all([
       User.find(query)
-        .select('-passwordHash -resetTokenHash')
+        .select(
+          '-passwordHash -resetTokenHash -encryptedTwoFactorSecret -encryptedPendingTwoFactorSecret -twoFactorBackupCodeHashes'
+        )
         .sort({ createdAt: -1 })
         .skip(parsedSkip)
         .limit(parsedLimit)
@@ -236,7 +277,9 @@ adminRouter.patch('/users/:id/plan', async (req: Request, res: Response): Promis
       req.params.id,
       { plan: parse.data.plan },
       { new: true }
-    ).select('-passwordHash -resetTokenHash');
+    ).select(
+      '-passwordHash -resetTokenHash -encryptedTwoFactorSecret -encryptedPendingTwoFactorSecret -twoFactorBackupCodeHashes'
+    );
 
     if (!user) {
       res.status(404).json({ error: 'User not found' });
@@ -272,7 +315,9 @@ adminRouter.patch('/users/:id/role', async (req: Request, res: Response): Promis
       return;
     }
 
-    const targetUser = await User.findById(req.params.id).select('-passwordHash -resetTokenHash');
+    const targetUser = await User.findById(req.params.id).select(
+      '-passwordHash -resetTokenHash -encryptedTwoFactorSecret -encryptedPendingTwoFactorSecret -twoFactorBackupCodeHashes'
+    );
     if (!targetUser) {
       res.status(404).json({ error: 'User not found' });
       return;
@@ -320,7 +365,9 @@ adminRouter.patch('/users/:id/status', async (req: Request, res: Response): Prom
       return;
     }
 
-    const targetUser = await User.findById(req.params.id).select('-passwordHash -resetTokenHash');
+    const targetUser = await User.findById(req.params.id).select(
+      '-passwordHash -resetTokenHash -encryptedTwoFactorSecret -encryptedPendingTwoFactorSecret -twoFactorBackupCodeHashes'
+    );
     if (!targetUser) {
       res.status(404).json({ error: 'User not found' });
       return;
@@ -378,6 +425,9 @@ adminRouter.delete('/users/:id', async (req: Request, res: Response): Promise<vo
       ProjectInvite.deleteMany({
         $or: [{ projectId: { $in: projectIds } }, { invitedByUserId: targetUser._id }, { email: targetUser.email }]
       }),
+      McpOAuthState.deleteMany({
+        $or: [{ projectId: { $in: projectIds } }, { userId: targetUser._id }]
+      }),
       Project.updateMany(
         { 'members.userId': targetUser._id },
         { $pull: { members: { userId: targetUser._id } } }
@@ -418,6 +468,10 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       paymentsAdminEnabled,
       paymentsEnabled,
       paymentProvider,
+      trialAdminEnabled,
+      trialEnabled,
+      trialDays,
+      trialEligiblePlans,
       turnstileAdminEnabled,
       turnstileEnabled,
       emailProvider,
@@ -454,6 +508,24 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
 
     if (['upi_qr', 'razorpay', 'stripe', 'manual'].includes(paymentProvider)) {
       updateFields.paymentProvider = paymentProvider;
+    }
+
+    const nextTrialAdmin =
+      typeof trialAdminEnabled === 'boolean'
+        ? trialAdminEnabled
+        : typeof trialEnabled === 'boolean'
+        ? trialEnabled
+        : undefined;
+    if (nextTrialAdmin !== undefined) {
+      updateFields.trialEnabled = nextTrialAdmin;
+    }
+    if (typeof trialDays === 'number' && Number.isFinite(trialDays)) {
+      updateFields.trialDays = Math.min(30, Math.max(1, Math.round(trialDays)));
+    }
+    if (Array.isArray(trialEligiblePlans)) {
+      updateFields.trialEligiblePlans = trialEligiblePlans.filter((p) =>
+        ['developer', 'team', 'pro'].includes(p)
+      );
     }
 
     const nextTurnstileAdmin =
@@ -554,7 +626,12 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
     }
     if (typeof maintenanceMode === 'boolean') updateFields.maintenanceMode = maintenanceMode;
     if (typeof maintenanceMessage === 'string') {
-      updateFields.maintenanceMessage = maintenanceMessage.trim();
+      const trimmedMsg = maintenanceMessage.trim();
+      if (trimmedMsg.length > 500) {
+        res.status(400).json({ error: 'Maintenance message must be 500 characters or less.' });
+        return;
+      }
+      updateFields.maintenanceMessage = trimmedMsg;
     }
     if (Array.isArray(plans) && plans.length > 0) {
       updateFields.plans = sanitizePlanTiers(plans);
@@ -634,8 +711,17 @@ adminRouter.post('/test-email', async (req: Request, res: Response): Promise<voi
 adminRouter.get('/transactions', async (req: Request, res: Response): Promise<void> => {
   try {
     const { status } = req.query;
+    if (!isOptionalQueryString(status)) {
+      res.status(400).json({ error: 'Invalid transaction status query parameter' });
+      return;
+    }
+    if (status !== undefined && !ALLOWED_TX_STATUS_FILTERS.has(status)) {
+      res.status(400).json({ error: 'Invalid transaction status filter' });
+      return;
+    }
+
     const query: Record<string, any> = {};
-    if (status && typeof status === 'string' && status !== 'all') {
+    if (status && status !== 'all') {
       query.status = status;
     }
 
@@ -650,78 +736,138 @@ adminRouter.get('/transactions', async (req: Request, res: Response): Promise<vo
   }
 });
 
-/** Approves, rejects, or refunds a payment transaction and syncs the user's subscription plan */
+const updateTransactionSchema = z.object({
+  status: z.enum(['completed', 'failed', 'refunded', 'pending_approval']),
+  notes: z.string().trim().max(1000, 'Notes must be 1000 characters or less').optional()
+});
+
+/** Approves, rejects, or refunds a payment transaction (executing real Razorpay/Stripe refund) and syncs the user's subscription plan */
 adminRouter.patch('/transactions/:id', async (req: Request, res: Response): Promise<void> => {
+  const txIdParam = req.params.id;
+  let acquiredRefundLock = false;
   try {
-    if (!isValidObjectId(req.params.id)) {
+    if (!isValidObjectId(txIdParam)) {
       res.status(400).json({ error: 'Invalid transaction ID format' });
       return;
     }
 
-    const { status, notes } = req.body;
-    if (!['completed', 'failed', 'refunded', 'pending_approval'].includes(status)) {
-      res.status(400).json({ error: 'Invalid transaction status' });
+    const parse = updateTransactionSchema.safeParse(req.body || {});
+    if (!parse.success) {
+      res.status(400).json({ error: parse.error.issues[0]?.message || 'Invalid transaction update payload' });
       return;
     }
+    const { status, notes } = parse.data;
 
-    const tx = await PaymentTransaction.findById(req.params.id);
+    if (status === 'refunded') {
+      if (inFlightAdminRefunds.has(txIdParam)) {
+        res.status(409).json({ error: 'Refund is already in progress for this transaction.' });
+        return;
+      }
+      inFlightAdminRefunds.add(txIdParam);
+      acquiredRefundLock = true;
+    }
+
+    const tx = await PaymentTransaction.findById(txIdParam);
     if (!tx) {
       res.status(404).json({ error: 'Transaction not found' });
       return;
     }
 
     const prevStatus = tx.status;
-    tx.status = status;
-    if (typeof notes === 'string') tx.notes = notes.trim();
-    await tx.save();
+    if (prevStatus === 'refunded') {
+      if (status === 'refunded') {
+        res.status(409).json({ error: 'Transaction has already been refunded.' });
+      } else {
+        res.status(400).json({ error: 'Refunded transactions cannot be modified.' });
+      }
+      return;
+    }
 
-    const user = await User.findById(tx.userId);
-    if (user) {
-      if (status === 'completed') {
-        if (getPlanRank(tx.plan) >= getPlanRank(user.plan)) {
-          user.plan = tx.plan;
-          await user.save();
+    let refundMessage: string | undefined;
+    let refundId: string | null = null;
+    let gatewayRefunded = false;
+
+    if (status === 'completed' && prevStatus !== 'completed') {
+      await activatePaidTransaction({
+        txId: tx._id,
+        paymentId: tx.paymentId || tx.orderId,
+        subscriptionId: tx.providerSubscriptionId,
+        subscriptionStatus: tx.isTrial ? 'trialing' : 'active',
+        notes: typeof notes === 'string' && notes.trim() ? notes.trim() : `Approved by ${req.user?.email || 'admin'}`
+      });
+    } else if (status === 'refunded') {
+      if (prevStatus !== 'completed') {
+        res.status(400).json({ error: 'Only completed transactions can be refunded.' });
+        return;
+      }
+
+      const refundResult = await issueGatewayRefund(tx, req.user?.email || 'admin');
+      refundMessage = refundResult.message;
+      refundId = refundResult.refundId;
+      gatewayRefunded = refundResult.gatewayRefunded;
+
+      const auditNote =
+        typeof notes === 'string' && notes.trim()
+          ? notes.trim()
+          : refundId
+          ? `Refunded by ${req.user?.email || 'admin'} (${refundResult.provider} refund ID: ${refundId})`
+          : `Refunded by ${req.user?.email || 'admin'} (${refundResult.message})`;
+
+      const atomicUpdated = await PaymentTransaction.findOneAndUpdate(
+        { _id: tx._id, status: 'completed' },
+        { $set: { status: 'refunded', notes: auditNote } },
+        { new: true }
+      );
+      if (!atomicUpdated) {
+        res.status(409).json({ error: 'Transaction status changed concurrently. Please refresh and check.' });
+        return;
+      }
+
+      if (tx.providerSubscriptionId) {
+        const subOwner = await User.findById(tx.userId);
+        if (subOwner && subOwner.subscriptionId === tx.providerSubscriptionId) {
+          subOwner.subscriptionStatus = 'canceled';
+          subOwner.cancelAtPeriodEnd = false;
+          await subOwner.save();
         }
+      }
 
-        const runtime = await getEffectiveRuntimeConfig();
-        dispatchEmail(
-          user.email,
-          `[Unbrekt] Your ${tx.plan.toUpperCase()} Subscription is Now Active!`,
-          `Hello ${user.name || 'there'},\n\nYour payment (Order: ${tx.orderId}, Ref: ${tx.paymentId || 'Verified'}) has been approved.\nYour workspace has been upgraded to the ${tx.plan.toUpperCase()} plan.\n\nThank you for choosing Unbrekt!`,
-          undefined,
-          { from: runtime.emailSupportFrom, replyTo: runtime.emailReplyTo }
-        ).catch(() => {});
-      } else if (prevStatus === 'completed' || status === 'refunded') {
-        // Recompute highest remaining active paid plan instead of losing earlier tiers or retaining refunded access
-        const remainingCompleted = await PaymentTransaction.find({
-          userId: user._id,
-          status: 'completed',
-          _id: { $ne: tx._id }
-        })
-          .select('plan')
-          .lean();
+      await recomputeUserFallbackPlan(tx.userId, tx._id, tx.providerSubscriptionId || undefined);
+    } else {
+      tx.status = status;
+      if (typeof notes === 'string') tx.notes = notes.trim();
+      await tx.save();
 
-        let fallbackPlan = 'free';
-        for (const row of remainingCompleted) {
-          if (getPlanRank(row.plan) > getPlanRank(fallbackPlan)) {
-            fallbackPlan = row.plan;
-          }
-        }
-        user.plan = fallbackPlan as any;
-        await user.save();
+      if (prevStatus === 'completed') {
+        await recomputeUserFallbackPlan(tx.userId, tx._id, tx.providerSubscriptionId || undefined);
       }
     }
+
+    const updatedTx = (await PaymentTransaction.findById(tx._id).lean()) || tx;
 
     await recordAdminAudit(req, 'transaction.status.update', 'payment_transaction', tx._id.toString(), {
       orderId: tx.orderId,
       fromStatus: prevStatus,
       toStatus: status,
-      userId: tx.userId.toString()
+      userId: tx.userId.toString(),
+      ...(status === 'refunded' ? { gatewayRefunded, refundId, provider: tx.provider } : {})
     });
 
-    res.status(200).json({ success: true, transaction: tx });
+    res.status(200).json({
+      success: true,
+      transaction: updatedTx,
+      ...(status === 'refunded' ? { refundId, gatewayRefunded, message: refundMessage } : {})
+    });
   } catch (err: any) {
+    if (err instanceof BillingError || err instanceof GatewayError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to update transaction') });
+  } finally {
+    if (acquiredRefundLock) {
+      inFlightAdminRefunds.delete(txIdParam);
+    }
   }
 });
 
@@ -729,13 +875,22 @@ adminRouter.patch('/transactions/:id', async (req: Request, res: Response): Prom
 adminRouter.get('/dependencies', async (req: Request, res: Response): Promise<void> => {
   try {
     const { search, status } = req.query;
+    if (!isOptionalQueryString(search) || !isOptionalQueryString(status)) {
+      res.status(400).json({ error: 'Invalid query parameter format' });
+      return;
+    }
+    if (status !== undefined && !ALLOWED_DEP_STATUS_FILTERS.has(status)) {
+      res.status(400).json({ error: 'Invalid dependency scan status filter' });
+      return;
+    }
+
     const query: Record<string, any> = {};
 
-    if (status && typeof status === 'string' && status !== 'all') {
+    if (status && status !== 'all') {
       query.lastScanStatus = status;
     }
 
-    if (search && typeof search === 'string') {
+    if (search) {
       const safeTerm = escapeRegex(search.trim().slice(0, 100));
       if (safeTerm) {
         query.$or = [
@@ -864,11 +1019,16 @@ adminRouter.get('/logs', async (_req: Request, res: Response): Promise<void> => 
 adminRouter.get('/audit-logs', async (req: Request, res: Response): Promise<void> => {
   try {
     const { action, limit = '100' } = req.query;
+    if (!isOptionalQueryString(action) || !isOptionalQueryString(limit)) {
+      res.status(400).json({ error: 'Invalid audit log query parameter format' });
+      return;
+    }
+
     const query: Record<string, any> = {};
-    if (typeof action === 'string' && action.trim() && action !== 'all') {
+    if (action && action.trim() && action !== 'all') {
       query.action = { $regex: escapeRegex(action.trim().slice(0, 64)), $options: 'i' };
     }
-    const parsedLimit = Math.min(Math.max(parseInt(String(limit), 10) || 100, 1), 250);
+    const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 250);
 
     const logs = await AdminAuditLog.find(query)
       .sort({ createdAt: -1 })
@@ -899,7 +1059,12 @@ adminRouter.get('/audit-logs', async (req: Request, res: Response): Promise<void
 /** Exports Super-Admin security & governance audit logs as CSV or JSON for compliance review. */
 adminRouter.get('/audit-logs/export', async (req: Request, res: Response): Promise<void> => {
   try {
-    const formatRaw = typeof req.query.format === 'string' ? req.query.format.trim().toLowerCase() : 'csv';
+    if (!isOptionalQueryString(req.query.format) || !isOptionalQueryString(req.query.action)) {
+      res.status(400).json({ error: 'Invalid export query parameter format' });
+      return;
+    }
+
+    const formatRaw = req.query.format ? req.query.format.trim().toLowerCase() : 'csv';
     if (!['csv', 'json'].includes(formatRaw)) {
       res.status(400).json({ error: 'Invalid export format. Use csv or json.' });
       return;
@@ -907,7 +1072,7 @@ adminRouter.get('/audit-logs/export', async (req: Request, res: Response): Promi
 
     const { action } = req.query;
     const query: Record<string, any> = {};
-    if (typeof action === 'string' && action.trim() && action !== 'all') {
+    if (action && action.trim() && action !== 'all') {
       query.action = { $regex: escapeRegex(action.trim().slice(0, 64)), $options: 'i' };
     }
 
@@ -972,6 +1137,10 @@ adminRouter.get('/inquiries', async (_req: Request, res: Response): Promise<void
   }
 });
 
+const updateInquirySchema = z.object({
+  status: z.enum(['new', 'reviewed', 'resolved'])
+});
+
 /** Updates the status of an inquiry (e.g. reviewed / resolved) */
 adminRouter.patch('/inquiries/:id', async (req: Request, res: Response): Promise<void> => {
   try {
@@ -980,11 +1149,12 @@ adminRouter.patch('/inquiries/:id', async (req: Request, res: Response): Promise
       return;
     }
 
-    const { status } = req.body;
-    if (!['new', 'reviewed', 'resolved'].includes(status)) {
+    const parse = updateInquirySchema.safeParse(req.body || {});
+    if (!parse.success) {
       res.status(400).json({ error: 'Invalid inquiry status' });
       return;
     }
+    const { status } = parse.data;
 
     const inquiry = await Inquiry.findByIdAndUpdate(
       req.params.id,

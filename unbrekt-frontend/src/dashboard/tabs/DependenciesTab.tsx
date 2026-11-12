@@ -276,7 +276,18 @@ export default function DependenciesTab({
         toast.error('Server did not return an OAuth authorization URL.');
         return;
       }
-      window.location.assign(res.authorizationUrl);
+      let parsedAuthUrl: URL;
+      try {
+        parsedAuthUrl = new URL(res.authorizationUrl);
+      } catch {
+        toast.error('Server returned a malformed OAuth authorization URL.');
+        return;
+      }
+      if (parsedAuthUrl.protocol !== 'https:' && parsedAuthUrl.protocol !== 'http:') {
+        toast.error('Blocked unsafe OAuth redirect protocol.');
+        return;
+      }
+      window.location.assign(parsedAuthUrl.toString());
     } catch (err: any) {
       toast.error(err?.message || 'Failed to start OAuth login flow.');
     } finally {
@@ -1136,8 +1147,8 @@ export default function DependenciesTab({
       {/* Delete Confirmation Modal */}
       <ConfirmDialog
         isOpen={!!deleteTarget}
-        title="Remove Dependency"
-        message={`Are you sure you want to remove "${deleteTarget?.name}"? All snapshot baselines and change history for this MCP server will be deleted.`}
+        title="Remove Dependency?"
+        message={`Are you sure you want to remove "${deleteTarget?.name}"?`}
         confirmLabel="Remove"
         loading={deleting}
         onConfirm={handleDeleteDependency}
