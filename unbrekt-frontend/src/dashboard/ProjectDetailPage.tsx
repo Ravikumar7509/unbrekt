@@ -13,7 +13,7 @@ import { ErrorBox } from './components/ErrorBox';
 import { Spinner } from './components/Spinner';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { useToast } from '../shared/ui/useToast';
-import { ArrowLeft, Server, GitCompare, Bot, Layers, Sliders, Users, Trash2, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Trash2, ShieldAlert } from 'lucide-react';
 
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -23,7 +23,20 @@ export default function ProjectDetailPage() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const activeTab = searchParams.get('tab') || 'dependencies';
+  const tabs = useMemo(
+    () => [
+      { id: 'dependencies', label: 'Dependencies', fullLabel: 'MCP Servers & Dependencies' },
+      { id: 'changes', label: 'Changes', fullLabel: 'Changes & Drift' },
+      { id: 'agents', label: 'Agents', fullLabel: 'Agents Mapping' },
+      { id: 'graph', label: 'Impact Graph', fullLabel: 'Impact Graph' },
+      { id: 'integrations', label: 'Integrations', fullLabel: 'Integrations & PRs' },
+      { id: 'team', label: 'Team', fullLabel: 'Team Access' }
+    ],
+    []
+  );
+
+  const requestedTab = searchParams.get('tab') || 'dependencies';
+  const activeTab = tabs.some((t) => t.id === requestedTab) ? requestedTab : 'dependencies';
 
   const setTab = (tabName: string) => {
     setSearchParams({ tab: tabName });
@@ -31,18 +44,6 @@ export default function ProjectDetailPage() {
 
   const { data: project, error, errorStatus, loading, reload } = useApi<ProjectData>(
     id ? `/projects/${id}` : null
-  );
-
-  const tabs = useMemo(
-    () => [
-      { id: 'dependencies', label: 'Dependencies', icon: Server },
-      { id: 'changes', label: 'Changes & Drift', icon: GitCompare },
-      { id: 'agents', label: 'Agents Mapping', icon: Bot },
-      { id: 'graph', label: 'Impact Graph', icon: Layers },
-      { id: 'integrations', label: 'Integrations & PRs', icon: Sliders },
-      { id: 'team', label: 'Team Access', icon: Users }
-    ],
-    []
   );
 
   const handleConfirmDelete = async () => {
@@ -120,7 +121,7 @@ export default function ProjectDetailPage() {
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-200">
+    <div className="space-y-6 animate-in fade-in duration-200">
       {/* Top Breadcrumb & Title */}
       <div>
         <Link
@@ -159,86 +160,117 @@ export default function ProjectDetailPage() {
         </div>
       </div>
 
-      {/* Tabs Navigation (No horizontal clipping; wraps cleanly on smaller viewports) */}
-      <nav aria-label="Project sections" className="border-b border-[#DCD8CB] pb-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 py-2 font-mono text-[11px] sm:text-xs font-bold uppercase tracking-normal whitespace-nowrap rounded-lg border transition-colors cursor-pointer shrink-0 ${
-                  isActive
-                    ? 'border-[#0D0D0C] text-[#0D0D0C] bg-white shadow-2xs'
-                    : 'border-transparent text-[#6B675C] hover:text-[#0D0D0C] hover:bg-white/70 hover:border-[#DCD8CB]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {/* Tab Panels */}
+      {/* Connected Folder Tabs + Unified Content Card */}
       <div>
-        {activeTab === 'dependencies' && (
-          <DependenciesTab
-            projectId={project._id}
-            callerRole={project.callerRole}
-            onNavigateToChanges={() => setTab('changes')}
-          />
-        )}
+        <nav aria-label="Project sections">
+          {/* Mobile Switcher Attached to Top of Card */}
+          <div className="grid grid-cols-2 sm:hidden gap-1.5 p-1.5 rounded-t-2xl border border-b-0 border-[#DCD8CB] bg-[#EAE6DA]/70">
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
 
-        {activeTab === 'changes' && (
-          <ChangesTab
-            projectId={project._id}
-            onNavigateToAgents={() => setTab('agents')}
-          />
-        )}
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  title={tab.fullLabel}
+                  onClick={() => setTab(tab.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`px-3 py-2 font-sans text-xs whitespace-nowrap rounded-xl border transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-white text-[#0D0D0C] font-semibold border-[#DCD8CB] shadow-2xs'
+                      : 'bg-transparent text-[#6B675C] hover:text-[#0D0D0C] font-medium border-transparent'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
 
-        {activeTab === 'agents' && (
-          <AgentsTab
-            projectId={project._id}
-            initialAgents={project.agents || []}
-            defaultGithubRepo={project.githubRepo}
-            callerRole={project.callerRole}
-            onSaved={reload}
-          />
-        )}
+          {/* Desktop 1-Row Connected Folder Tabs (Exact Minimal Clone) */}
+          <div className="hidden sm:flex items-end gap-1 md:gap-2">
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
 
-        {activeTab === 'graph' && (
-          <GraphTab projectId={project._id} />
-        )}
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  title={tab.fullLabel}
+                  onClick={() => setTab(tab.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`px-3 md:px-4 py-2.5 font-sans text-xs md:text-sm whitespace-nowrap rounded-t-xl border border-b-0 transition-colors cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'bg-white text-[#0D0D0C] font-semibold border-[#DCD8CB] -mb-px relative z-10'
+                      : 'bg-transparent text-[#6B675C] hover:text-[#0D0D0C] font-medium border-transparent'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
 
-        {activeTab === 'integrations' && (
-          <IntegrationsTab
-            projectId={project._id}
-            initialSlackWebhook={project.slackWebhookUrl}
-            initialGithubRepo={project.githubRepo}
-            initialGithubToken={project.githubToken}
-            hasGithubToken={project.hasGithubToken}
-            initialGithubAuthMode={project.githubAuthMode}
-            initialGithubInstallationId={project.githubInstallationId}
-            callerRole={project.callerRole}
-            onUpdate={reload}
-          />
-        )}
+        {/* Connected Tab Content Panel */}
+        <div
+          className={`rounded-b-2xl sm:rounded-tr-2xl border border-[#DCD8CB] bg-white p-4 sm:p-6 shadow-xs ${
+            activeTab === 'dependencies' ? 'sm:rounded-tl-none' : 'sm:rounded-tl-2xl'
+          }`}
+        >
+          {activeTab === 'dependencies' && (
+            <DependenciesTab
+              projectId={project._id}
+              callerRole={project.callerRole}
+              onNavigateToChanges={() => setTab('changes')}
+            />
+          )}
 
-        {activeTab === 'team' && (
-          <TeamTab projectId={project._id} onUpdated={reload} />
-        )}
+          {activeTab === 'changes' && (
+            <ChangesTab
+              projectId={project._id}
+              onNavigateToAgents={() => setTab('agents')}
+            />
+          )}
+
+          {activeTab === 'agents' && (
+            <AgentsTab
+              projectId={project._id}
+              initialAgents={project.agents || []}
+              defaultGithubRepo={project.githubRepo}
+              callerRole={project.callerRole}
+              onSaved={reload}
+            />
+          )}
+
+          {activeTab === 'graph' && (
+            <GraphTab projectId={project._id} />
+          )}
+
+          {activeTab === 'integrations' && (
+            <IntegrationsTab
+              projectId={project._id}
+              initialSlackWebhook={project.slackWebhookUrl}
+              initialGithubRepo={project.githubRepo}
+              initialGithubToken={project.githubToken}
+              hasGithubToken={project.hasGithubToken}
+              initialGithubAuthMode={project.githubAuthMode}
+              initialGithubInstallationId={project.githubInstallationId}
+              callerRole={project.callerRole}
+              onUpdate={reload}
+            />
+          )}
+
+          {activeTab === 'team' && (
+            <TeamTab projectId={project._id} onUpdated={reload} />
+          )}
+        </div>
       </div>
 
       <ConfirmDialog
         isOpen={showDeleteConfirm}
         title="Delete Project"
-        message={`Are you sure you want to delete "${project.name}"? All registered dependencies, historical schema snapshots, and drift change records will be permanently purged.`}
+        message={`Delete "${project.name}"? All tools and scan history in this project will be lost.`}
         confirmLabel="Delete Project"
         confirmVariant="danger"
         loading={deleting}

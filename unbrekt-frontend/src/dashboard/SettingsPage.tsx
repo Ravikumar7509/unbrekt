@@ -528,7 +528,7 @@ export default function SettingsPage() {
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#DCD8CB]/50">
             <span className="text-[11px] font-mono text-[#6B675C] truncate">
-              Workspace profile details for {siteConfig.name}
+              Displayed on your profile
             </span>
 
             <Button type="submit" disabled={savingName} className="px-4 py-2 text-xs font-mono self-end sm:self-auto whitespace-nowrap shrink-0 shadow-xs">
@@ -600,7 +600,7 @@ export default function SettingsPage() {
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#DCD8CB]/50">
             <span className="text-[11px] font-mono text-[#6B675C]">
-              Updating your password rotates your session version and signs out other active browsers.
+              Updating your password signs you out on all other devices.
             </span>
 
             <Button type="submit" disabled={savingPassword} className="px-4 py-2 text-xs font-mono self-end sm:self-auto whitespace-nowrap shrink-0 shadow-xs">
@@ -679,7 +679,7 @@ export default function SettingsPage() {
           !twoFactorSetup ? (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <p className="text-xs font-mono text-[#6B675C] leading-relaxed max-w-xl">
-                Protect your account{user?.role === 'admin' ? ' and Super-Admin controls' : ''} with Google Authenticator, 1Password, or Authy 2FA codes on every sign-in.
+                Use Google Authenticator, 1Password, or Authy when signing in.
               </p>
               <Button
                 type="button"
@@ -990,8 +990,7 @@ export default function SettingsPage() {
         </div>
 
         <p className="text-xs font-mono text-[#6B675C] leading-relaxed">
-          Generate <code className="text-[#0D0D0C] font-bold">ubk_...</code> keys to run{' '}
-          <code className="text-[#0D0D0C]">npx @unbrekt/cli scan --stdio &quot;...&quot; --push</code> locally or inside CI/CD pipelines. API keys are limited to snapshot scans and cannot modify billing, passwords, or account settings.
+          Use API keys to run scans from your terminal or CI/CD. Keys can&apos;t access billing or account settings.
         </p>
 
         {newlyCreatedToken && (
@@ -1097,7 +1096,7 @@ export default function SettingsPage() {
           <div className="text-xs font-mono text-[#6B675C] py-3">Loading API keys...</div>
         ) : apiKeys.length === 0 ? (
           <div className="p-4 rounded-xl border border-dashed border-[#DCD8CB] bg-[#FAF9F5] text-xs font-mono text-[#6B675C] text-center">
-            No active CLI API keys yet. Create one above to push local <code className="text-[#0D0D0C]">stdio</code> MCP scans from CLI or CI.
+            No API keys yet. Create one above to run scans from your terminal or CI.
           </div>
         ) : (
           <div className="rounded-xl border border-[#DCD8CB] divide-y divide-[#DCD8CB] overflow-hidden">
@@ -1186,7 +1185,7 @@ export default function SettingsPage() {
               Delete Account & Workspaces
             </span>
             <p className="font-mono text-[11px] text-[#6B675C]">
-              Permanently purges all monitored MCP dependencies, historical schema snapshots, and change records.
+              Deletes your account along with all your projects and scan history.
             </p>
           </div>
 

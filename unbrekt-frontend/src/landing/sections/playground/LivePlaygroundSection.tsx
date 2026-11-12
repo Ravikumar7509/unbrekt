@@ -249,7 +249,7 @@ export default function LivePlaygroundSection() {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCD8CB] bg-[#FAF9F5] font-mono text-xs text-[#0D0D0C] focus:outline-hidden focus:border-[#0D0D0C]"
                 />
                 <p className="text-[11px] font-mono text-[#6B675C] leading-relaxed">
-                  Private IPs, localhost, and cloud metadata endpoints are strictly SSRF-blocked. Inspect local servers on your machine with{' '}
+                  Browser scans only work with public URLs. Use the CLI to test local servers:{' '}
                   <code className="text-[#0D0D0C] font-bold">npx @unbrekt/cli scan --stdio &quot;...&quot;</code>.
                 </p>
               </div>

@@ -60,9 +60,9 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
   return (
     <div className="space-y-6">
       {/* Top Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-[#DCD8CB]/70">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#DCD8CB]/70">
         <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
+          <h2 className="text-lg sm:text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
             Detected Changes &amp; Drift
           </h2>
           <p className="text-xs text-[#6B675C] font-mono mt-0.5">

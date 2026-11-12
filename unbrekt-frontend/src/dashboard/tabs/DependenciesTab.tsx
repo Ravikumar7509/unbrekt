@@ -344,7 +344,7 @@ export default function DependenciesTab({
 
       if (result.skippedStdio) {
         toast.info(
-          'Local stdio subprocesses run on your machine via CLI: unbrekt scan --stdio "<cmd>" --push --api-key ubk_...'
+          'Local servers run on your computer. Use the Unbrekt CLI to sync scans here.'
         );
       } else if (result.status === 'changed') {
         toast.warning(`Drift detected on ${dep.name}! ${result.changesCount || 'New'} change(s) found.`, {
@@ -388,9 +388,9 @@ export default function DependenciesTab({
   return (
     <div className="space-y-6">
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#DCD8CB]/70">
         <div className="min-w-0">
-          <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
+          <h2 className="text-lg sm:text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
             MCP Servers &amp; Dependencies
           </h2>
           <p className="text-xs text-[#6B675C] font-mono mt-0.5">
@@ -965,7 +965,7 @@ export default function DependenciesTab({
             <div className="p-3 rounded-lg bg-[#E3EFE7]/60 border border-[#1F5A3A]/20 flex items-start gap-2 text-[11px] font-mono text-[#1F5A3A]">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                Zero blind execution: Unbrekt verifies tool safety with <code className="font-bold">analyzeToolSecurity</code>, rejects mutating/destructive names or missing <code className="font-bold">readOnlyHint</code>, and halts before sending any <code className="font-bold">tools/call</code> request.
+                Safe checks only: Unbrekt verifies tool safety first, skips mutating or destructive tools, and stops before making any live <code className="font-bold">tools/call</code> test if risks appear.
               </span>
             </div>
 

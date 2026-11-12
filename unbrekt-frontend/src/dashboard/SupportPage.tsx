@@ -499,7 +499,7 @@ export default function SupportPage() {
             Privacy Policy
           </Link>
           <Link to="/terms" className="hover:text-[#0D0D0C] transition-colors">
-            Terms of Service
+            Terms &amp; Conditions
           </Link>
           <Link to="/refund-policy" className="hover:text-[#0D0D0C] transition-colors">
             Refund Policy

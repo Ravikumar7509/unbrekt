@@ -2,8 +2,9 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, FileText, CheckCircle2, AlertTriangle, ShieldCheck, Mail } from 'lucide-react';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
+import Footer from '../components/Footer';
 
-/** Terms of Service page detailing acceptable use, subscriptions, and SLA. */
+/** Terms & Conditions (Terms of Service) page detailing acceptable use, subscriptions, and SLA. */
 export default function TermsOfServicePage() {
   const lastUpdated = 'November 11, 2026';
 
@@ -31,10 +32,10 @@ export default function TermsOfServicePage() {
           <div className="mb-8 pb-6 border-b border-[#DCD8CB]">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#E3EFE7] border border-[#1F5A3A]/20 text-[11px] font-mono font-bold uppercase tracking-wider text-[#1F5A3A] mb-4">
               <FileText className="w-3.5 h-3.5" />
-              <span>Legal Agreement</span>
+              <span>Legal Agreement · Terms of Service</span>
             </div>
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C] mb-2">
-              Terms of Service
+              Terms &amp; Conditions
             </h1>
             <p className="text-xs font-mono text-[#6B675C]">
               Effective Date: {lastUpdated} · Version 2.1 · {siteConfig.url.replace(/^https?:\/\//, '')}
@@ -48,7 +49,7 @@ export default function TermsOfServicePage() {
                 <span>1. Acceptance of Terms</span>
               </h2>
               <p className="text-sm text-[#6B675C]">
-                By accessing or using {siteConfig.name} (including the web application, API endpoints, CLI scanner, and alert channels), you agree to be bound by these Terms of Service. If you are entering into this agreement on behalf of a company, organization, or legal entity, you represent that you possess the authority to bind such entity.
+                By accessing or using {siteConfig.name} (operated by {siteConfig.company}, including the web application, API endpoints, CLI scanner, and alert channels), you agree to be bound by these Terms &amp; Conditions (&ldquo;Terms of Service&rdquo;). If you are entering into this agreement on behalf of a company, organization, or legal entity, you represent that you possess the authority to bind such entity.
               </p>
             </section>
 
@@ -73,9 +74,9 @@ export default function TermsOfServicePage() {
               <ul className="list-disc pl-5 space-y-1.5 text-xs font-mono text-[#3A3832]">
                 <li>Configure {siteConfig.name} to scan endpoints or internal addresses that you do not own or possess explicit permission to audit.</li>
                 <li>Enable opt-in Read-Only Canary probes against non-idempotent, state-mutating, or billing-sensitive upstream tools, or connect GitHub repositories/PATs without authorization.</li>
-                <li>Attempt Server-Side Request Forgery (SSRF) against internal cloud metadata services (e.g. 169.254.169.254).</li>
-                <li>Execute automated denial-of-service, brute-force password spraying, scoped API key abuse, or unauthorized reverse-engineering against the {siteConfig.name} API.</li>
-                <li>Circumvent account tier limits or automated rate limiting algorithms.</li>
+                <li>Attempt unauthorized access to private internal networks or restricted cloud infrastructure.</li>
+                <li>Attempt automated denial-of-service attacks, unauthorized account access, or API key abuse against {siteConfig.name}.</li>
+                <li>Circumvent account tier limits or platform usage safeguards.</li>
               </ul>
             </section>
 
@@ -97,21 +98,41 @@ export default function TermsOfServicePage() {
               </p>
             </section>
 
+            <section className="space-y-3">
+              <h2 className="text-base sm:text-lg font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
+                6. Digital Delivery, Governing Law &amp; Jurisdiction
+              </h2>
+              <p className="text-sm text-[#6B675C]">
+                {siteConfig.name} is an entirely digital cloud software service with instant electronic account activation upon checkout confirmation—no physical shipping is involved. Cancellations and refund eligibility are governed by our{' '}
+                <Link to="/refund-policy" className="text-[#1F5A3A] underline font-medium">
+                  Refund &amp; Cancellation Policy
+                </Link>
+                . These Terms &amp; Conditions shall be governed by and construed in accordance with the applicable laws of {siteConfig.business.jurisdiction}, without regard to conflict-of-law principles.
+              </p>
+            </section>
+
             <section className="space-y-3 pt-2">
               <h2 className="text-base sm:text-lg font-bold font-sans text-[#0D0D0C] uppercase tracking-tight flex items-center gap-2">
                 <Mail className="w-4 h-4 text-[#1F5A3A]" />
-                <span>6. Inquiries &amp; Legal Notices</span>
+                <span>7. Inquiries &amp; Legal Notices</span>
               </h2>
               <p className="text-sm text-[#6B675C]">
-                All formal notices, copyright infringement notices, or contractual questions should be directed to the administrator:
+                All formal notices, copyright notices, billing grievances, or contractual questions should be directed to our administrative office or via our{' '}
+                <Link to="/contact" className="text-[#1F5A3A] underline font-medium">
+                  Contact Us
+                </Link>{' '}
+                page:
               </p>
               <div className="p-4 rounded-lg bg-[#F3F1EA] border border-[#DCD8CB] font-mono text-xs space-y-1 text-[#0D0D0C]">
+                <p><strong>Operating Entity:</strong> {siteConfig.company}</p>
                 <p><strong>Administrative &amp; Legal Contact:</strong> {siteConfig.supportEmail}</p>
               </div>
             </section>
           </article>
         </div>
       </main>
+
+      <Footer />
     </div>
   );
 }

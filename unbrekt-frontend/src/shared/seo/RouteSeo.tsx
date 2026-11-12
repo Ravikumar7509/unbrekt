@@ -36,6 +36,33 @@ function resolveRouteMetadata(pathname: string): RouteMetadata {
     };
   }
 
+  if (normalized === '/about') {
+    return {
+      title: `About Us — ${siteConfig.name}`,
+      description: `Learn about ${siteConfig.name} (${siteConfig.company}), our MCP schema drift & tool-poisoning intelligence platform, products, and security-first design.`,
+      canonicalPath: '/about',
+      robots: 'index, follow'
+    };
+  }
+
+  if (normalized === '/pricing' || normalized === '/products') {
+    return {
+      title: `Pricing & Plans — ${siteConfig.name}`,
+      description: `Compare ${siteConfig.name} SaaS plans across Free, Developer, Team, Pro, and Enterprise tiers with transparent digital delivery and cancellation terms.`,
+      canonicalPath: '/pricing',
+      robots: 'index, follow'
+    };
+  }
+
+  if (normalized === '/contact') {
+    return {
+      title: `Contact Us — ${siteConfig.name}`,
+      description: `Official contact channels, billing & refund support, and enterprise inquiry form for ${siteConfig.name}.`,
+      canonicalPath: '/contact',
+      robots: 'index, follow'
+    };
+  }
+
   if (normalized === '/docs') {
     return {
       title: `Documentation — ${siteConfig.name}`,
@@ -73,10 +100,10 @@ function resolveRouteMetadata(pathname: string): RouteMetadata {
     };
   }
 
-  if (normalized === '/terms') {
+  if (normalized === '/terms' || normalized === '/terms-and-conditions') {
     return {
-      title: `Terms of Service — ${siteConfig.name}`,
-      description: `${siteConfig.name} Terms of Service governing cloud MCP monitoring, CLI snapshot pushes, and billing subscriptions.`,
+      title: `Terms & Conditions — ${siteConfig.name}`,
+      description: `${siteConfig.name} Terms & Conditions (Terms of Service) governing cloud MCP monitoring, CLI snapshot pushes, digital delivery, and billing subscriptions.`,
       canonicalPath: '/terms',
       robots: 'index, follow'
     };
@@ -264,6 +291,10 @@ export function RouteSeo() {
     }
 
     syncStructuredData(Boolean(meta.includeStructuredData), baseUrl);
+
+    if (typeof window !== 'undefined' && !window.location.hash) {
+      window.scrollTo({ top: 0 });
+    }
   }, [pathname]);
 
   return null;

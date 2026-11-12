@@ -162,9 +162,9 @@ export default function IntegrationsTab({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#1F5A3A] shrink-0" />
-                <h3 className="font-extrabold text-base uppercase tracking-tight text-[#0D0D0C] font-sans truncate">
+                <h2 className="font-extrabold text-base uppercase tracking-tight text-[#0D0D0C] font-sans">
                   Slack Drift Alerting
-                </h3>
+                </h2>
               </div>
               <p className="text-xs sm:text-sm text-[#6B675C] mt-1">
                 Receive automated breaking schema drift alerts, tool-poisoning security warnings, and blast radius reports directly in your Slack channel.
@@ -211,9 +211,9 @@ export default function IntegrationsTab({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
                 <GitPullRequest className="w-4 h-4 text-[#0D0D0C] shrink-0" />
-                <h3 className="font-extrabold text-base uppercase tracking-tight text-[#0D0D0C] font-sans truncate">
+                <h2 className="font-extrabold text-base uppercase tracking-tight text-[#0D0D0C] font-sans">
                   GitHub Remediation &amp; PR Generator
-                </h3>
+                </h2>
               </div>
               <p className="text-xs sm:text-sm text-[#6B675C] mt-1">
                 When upstream tool contracts mutate, {siteConfig.name} generates multi-file remediation PRs (<code className="text-[#0D0D0C]">.mcp.json</code>, <code className="text-[#0D0D0C]">.d.ts</code>, <code className="text-[#0D0D0C]">security-quarantine.json</code>, <code className="text-[#0D0D0C]">@unbrekt-sync</code>, and <code className="text-[#0D0D0C]">.patch</code>) plus opt-in GitHub agent discovery.
@@ -264,7 +264,7 @@ export default function IntegrationsTab({
               <p className="text-[11px] font-mono text-[#1F5A3A] flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  Project token is securely encrypted on the server. Leave as-is to keep it, paste a new token to rotate, or click Clear Token.
+                  Token saved. Leave blank to keep it, paste a new one to replace it, or click Clear Token.
                 </span>
               </p>
             ) : (

@@ -83,7 +83,7 @@ export default function GetStarted() {
                     Encrypted, Scoped, and Deletable
                   </h3>
                   <p className="text-xs text-[#6B675C] mt-0.5 leading-relaxed">
-                    Bearer tokens, webhooks, and optional Project GitHub PATs use AES-256-GCM encryption; CLI API keys (ubk_) store SHA-256 hashes scoped strictly to snapshot pushes.
+                    Your tokens and webhooks stay encrypted at rest, and CLI keys only work for running scans.
                   </p>
                 </div>
               </div>
@@ -160,7 +160,7 @@ export default function GetStarted() {
                 </div>
                 <div className="text-[#27C93F] flex items-center gap-2">
                   <span className="font-bold">✓</span>
-                  <span>SHA-256 contract baseline saved (schemas &amp; descriptions only)</span>
+                  <span>Contract baseline saved (schemas &amp; descriptions only)</span>
                 </div>
 
                 <div className="pt-2">

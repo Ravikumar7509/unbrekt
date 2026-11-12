@@ -502,9 +502,9 @@ export default function GraphTab({ projectId }: GraphTabProps) {
         <div className="flex flex-wrap items-center justify-between px-4 py-3 border-b border-[#DCD8CB] bg-[#FAF9F5] gap-3">
           <div className="flex items-center gap-2.5">
             <Layers className="w-4 h-4 text-[#1F5A3A]" />
-            <h3 className="font-extrabold text-sm uppercase tracking-tight text-[#0D0D0C] font-sans">
+            <h2 className="font-extrabold text-sm uppercase tracking-tight text-[#0D0D0C] font-sans">
               End-to-End Blast Radius Topology
-            </h3>
+            </h2>
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3">

@@ -190,9 +190,9 @@ export default function TeamTab({ projectId, onUpdated }: TeamTabProps) {
       {/* Header + Seat Quota Meter */}
       <div className="rounded-2xl border border-[#DCD8CB] bg-white p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1 min-w-0 flex-1">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <Users className="w-4 h-4 text-[#1F5A3A] shrink-0" />
-            <h2 className="text-lg font-extrabold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
+            <h2 className="text-lg sm:text-xl font-extrabold font-sans uppercase tracking-tight text-[#0D0D0C]">
               Team Access &amp; Roles
             </h2>
             <span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase bg-[#ECE9DF] text-[#0D0D0C] whitespace-nowrap shrink-0">

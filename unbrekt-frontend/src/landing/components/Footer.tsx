@@ -2,7 +2,6 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
-import { openCookieSettingsModal } from '../../shared/ui/cookieConsentEvents';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -70,7 +69,11 @@ export default function Footer() {
               <li>{renderSectionLink('how', 'How it works')}</li>
               <li>{renderSectionLink('diff', 'Diff Viewer')}</li>
               <li>{renderSectionLink('blast-radius', 'Blast Radius')}</li>
-              <li>{renderSectionLink('pricing', 'Pricing')}</li>
+              <li>
+                <Link to="/pricing" className="hover:text-[#0D0D0C] transition-colors">
+                  Pricing
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -80,6 +83,11 @@ export default function Footer() {
               Resources
             </div>
             <ul className="space-y-2 text-xs font-medium">
+              <li>
+                <Link to={`${siteConfig.links.docs}#quickstart`} className="hover:text-[#0D0D0C] transition-colors">
+                  Quickstart Guide
+                </Link>
+              </li>
               <li>
                 <Link to={siteConfig.links.docs} className="hover:text-[#0D0D0C] transition-colors">
                   Documentation
@@ -95,8 +103,11 @@ export default function Footer() {
                   Supported Protocols
                 </Link>
               </li>
-              <li>{renderSectionLink('security', 'Read-Only Security')}</li>
-              <li>{renderSectionLink('contact', 'Contact Us')}</li>
+              <li>
+                <Link to={`${siteConfig.links.docs}#risk-engine`} className="hover:text-[#0D0D0C] transition-colors">
+                  Drift &amp; Risk Rules
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -106,19 +117,11 @@ export default function Footer() {
               Legal &amp; Compliance
             </div>
             <ul className="space-y-2 text-xs font-medium">
+              <li><Link to="/about" className="hover:text-[#0D0D0C] transition-colors">About Us</Link></li>
+              <li><Link to="/contact" className="hover:text-[#0D0D0C] transition-colors">Contact Us</Link></li>
               <li><Link to="/privacy" className="hover:text-[#0D0D0C] transition-colors">Privacy Policy</Link></li>
-              <li><Link to="/terms" className="hover:text-[#0D0D0C] transition-colors">Terms of Service</Link></li>
+              <li><Link to="/terms" className="hover:text-[#0D0D0C] transition-colors">Terms &amp; Conditions</Link></li>
               <li><Link to="/refund-policy" className="hover:text-[#0D0D0C] transition-colors">Refund &amp; Cancellation</Link></li>
-              <li><Link to="/cookie-policy" className="hover:text-[#0D0D0C] transition-colors">Cookie Policy</Link></li>
-              <li>
-                <button
-                  type="button"
-                  onClick={openCookieSettingsModal}
-                  className="hover:text-[#0D0D0C] transition-colors underline underline-offset-2 cursor-pointer"
-                >
-                  Cookie Preferences
-                </button>
-              </li>
             </ul>
           </div>
         </div>

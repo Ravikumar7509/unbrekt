@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
   plans as defaultPlans,
@@ -14,10 +14,13 @@ import { useCurrencyDetection } from './useCurrencyDetection';
 import { api } from '../../../shared/lib/api';
 
 /** Editorial pricing table with IP-based auto-currency detection and live Super-Admin dynamic pricing. */
-export default function PricingSection() {
+export default function PricingSection({ headingAs = 'h2' }: { headingAs?: 'h1' | 'h2' }) {
   const [isAnnual, setIsAnnual] = useState(true);
   const { currency } = useCurrencyDetection();
   const [dynamicPlans, setDynamicPlans] = useState<any[] | null>(null);
+  const location = useLocation();
+  const isOnLanding = location.pathname === '/' || location.pathname === '/landing';
+  const HeadingTag = headingAs;
 
   useEffect(() => {
     api<{ plans?: any[] }>('/billing/config')
@@ -99,9 +102,9 @@ export default function PricingSection() {
           className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12"
         >
           <div>
-            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
+            <HeadingTag className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
               Predictable Plans Built for Scale
-            </h2>
+            </HeadingTag>
             <p className="text-sm sm:text-base text-muted mt-2 font-medium">
               Start free with your primary MCP server, upgrade as your agent fleet expands.
             </p>
@@ -257,12 +260,21 @@ export default function PricingSection() {
                 {/* Action CTA */}
                 <div className="lg:w-44 shrink-0 flex items-center justify-start lg:justify-end">
                   {p.href.startsWith('#') ? (
-                    <a
-                      href={p.href}
-                      className="inline-flex items-center justify-center w-full lg:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#C8F031] text-[#0D0D0C] border border-[#DCD8CB] text-center"
-                    >
-                      {p.cta}
-                    </a>
+                    isOnLanding ? (
+                      <a
+                        href={p.href}
+                        className="inline-flex items-center justify-center w-full lg:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#C8F031] text-[#0D0D0C] border border-[#DCD8CB] text-center"
+                      >
+                        {p.cta}
+                      </a>
+                    ) : (
+                      <Link
+                        to="/contact"
+                        className="inline-flex items-center justify-center w-full lg:w-auto min-w-[145px] whitespace-nowrap px-4 py-2.5 rounded-md font-mono text-xs uppercase tracking-wide font-bold transition-colors bg-white hover:bg-[#C8F031] hover:text-[#0D0D0C] hover:border-[#C8F031] text-[#0D0D0C] border border-[#DCD8CB] text-center"
+                      >
+                        {p.cta}
+                      </Link>
+                    )
                   ) : (
                     <Link
                       to={p.href}

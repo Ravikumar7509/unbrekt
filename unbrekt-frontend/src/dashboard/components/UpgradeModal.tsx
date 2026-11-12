@@ -1187,7 +1187,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
                 <p className="text-xs text-[#6B675C] font-mono leading-relaxed">
                   {verificationStatus === 'completed'
                     ? 'Your workspace subscription has been upgraded and your new quota limits are active immediately:'
-                    : 'Your payment UTR reference has been queued for Super-Admin verification. Your tier capacities will unlock automatically upon approval:'}
+                    : 'Payment details received. Your plan will activate once verified:'}
                 </p>
               </div>
 

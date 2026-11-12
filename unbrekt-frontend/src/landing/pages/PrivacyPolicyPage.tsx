@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck, Lock, Eye, Trash2, Mail } from 'lucide-react';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
+import Footer from '../components/Footer';
 
 /** Privacy Policy page compliant with Google & GitHub OAuth verification guidelines. */
 export default function PrivacyPolicyPage() {
@@ -51,9 +52,9 @@ export default function PrivacyPolicyPage() {
                 {siteConfig.name} collects the minimum necessary data to provide automated MCP contract drift tracking, deterministic tool-poisoning inspection, CI/CD snapshot synchronization, and account security:
               </p>
               <ul className="list-disc pl-5 space-y-1.5 text-xs font-mono text-[#3A3832]">
-                <li><strong className="text-[#0D0D0C]">Account &amp; Billing Identifiers:</strong> Name, email address, password hash (bcrypt), optional TOTP 2FA secret, OAuth provider IDs (Google/GitHub), and Stripe/Razorpay customer &amp; subscription IDs when paid upgrades or auto-renew billing are selected.</li>
-                <li><strong className="text-[#0D0D0C]">MCP Contracts, CLI Pushes &amp; Opt-In Discovery:</strong> Endpoint URLs, read-only tool manifests/descriptions/schemas (including sanitized <code className="text-[#0D0D0C]">stdio://</code> descriptors pushed by <code className="text-[#0D0D0C]">@unbrekt/cli</code>—local <code className="text-[#0D0D0C]">stdio</code> commands are never executed on Unbrekt cloud infrastructure), encrypted bearer tokens, and optional opt-in GitHub repository metadata/matched agent mappings when initiated in a project.</li>
-                <li><strong className="text-[#0D0D0C]">Security, Canary &amp; Audit Metadata:</strong> Deterministic security rule matches (tool-poisoning findings &amp; evidence snippets), optional opt-in read-only canary status/latency results, IP addresses (for rate limiting), and audit timestamps. Your schemas are inspected server-side and are never forwarded to third-party LLM providers.</li>
+                <li><strong className="text-[#0D0D0C]">Account &amp; Billing Details:</strong> Name, email address, encrypted password credentials, optional two-factor authentication settings, sign-in provider IDs (Google/GitHub), and Stripe/Razorpay customer &amp; subscription IDs when paid upgrades or auto-renew billing are selected.</li>
+                <li><strong className="text-[#0D0D0C]">MCP Contracts, CLI Sync &amp; Opt-In Discovery:</strong> Endpoint URLs, read-only tool manifests/descriptions/schemas (including local snapshots synced via <code className="text-[#0D0D0C]">@unbrekt/cli</code>—local commands never execute on Unbrekt cloud servers), encrypted access tokens, and optional GitHub repository metadata/agent mappings when you enable them in a project.</li>
+                <li><strong className="text-[#0D0D0C]">Security, Canary &amp; Audit Metadata:</strong> Security rule matches (tool-poisoning findings &amp; evidence snippets), optional opt-in read-only canary status/latency results, IP addresses (for rate limiting), and activity timestamps. Your schemas are checked on our platform and never sent to third-party AI model providers.</li>
               </ul>
             </section>
 
@@ -63,12 +64,12 @@ export default function PrivacyPolicyPage() {
                 <span>2. Encryption &amp; Security Standards</span>
               </h2>
               <p className="text-sm text-[#6B675C]">
-                Security is our core product premise. All sensitive data entrusted to {siteConfig.name} is secured using industry-standard protocols:
+                Security is central to {siteConfig.name}. Sensitive credentials and workspace data are protected using industry-standard safeguards:
               </p>
               <ul className="list-disc pl-5 space-y-1.5 text-xs font-mono text-[#3A3832]">
-                <li><strong className="text-[#0D0D0C]">Zero Plaintext Secrets:</strong> Upstream bearer tokens, Slack webhook URLs, optional per-project GitHub Personal Access Tokens (PATs), and payment gateway keys are encrypted at rest with AES-256-GCM authenticated cipher. Scoped CLI API keys (<code className="text-[#0D0D0C]">ubk_...</code>) are stored strictly as one-way SHA-256 hashes and can only push schema snapshots.</li>
-                <li><strong className="text-[#0D0D0C]">Transport Security:</strong> All client-to-server and server-to-MCP communications are protected in transit via HTTPS/TLS encryption.</li>
-                <li><strong className="text-[#0D0D0C]">Anti-Abuse Protections:</strong> Server-side brute-force locking, timing-safe cryptographic comparisons, webhook signature verification, and DNS-pinning SSRF filtering to block private networks and cloud metadata addresses.</li>
+                <li><strong className="text-[#0D0D0C]">Encrypted Secrets:</strong> Upstream bearer tokens, Slack webhook URLs, optional per-project GitHub Personal Access Tokens (PATs), and billing credentials are encrypted at rest. Scoped CLI API keys (<code className="text-[#0D0D0C]">ubk_...</code>) are stored securely and only work for syncing scan results.</li>
+                <li><strong className="text-[#0D0D0C]">Transport Security:</strong> All connections between your browser, CLI, and monitored endpoints are encrypted in transit over HTTPS/TLS.</li>
+                <li><strong className="text-[#0D0D0C]">Account &amp; Network Protections:</strong> Built-in sign-in rate limiting, signed payment confirmations, and automated network checks that block private internal addresses.</li>
               </ul>
             </section>
 
@@ -77,7 +78,7 @@ export default function PrivacyPolicyPage() {
                 3. Google &amp; GitHub OAuth vs. Optional Project GitHub PATs
               </h2>
               <p className="text-sm text-[#6B675C]">
-                When you choose to sign in with Google or GitHub, we request only read-only identity and email permissions — Google (<code className="bg-[#F3F1EA] border border-[#DCD8CB] px-1.5 py-0.5 rounded font-mono text-xs text-[#0D0D0C]">openid, email, profile</code>) and GitHub (<code className="bg-[#F3F1EA] border border-[#DCD8CB] px-1.5 py-0.5 rounded font-mono text-xs text-[#0D0D0C]">read:user, user:email</code>). We never request repository write scopes during OAuth sign-in, and we never sell or transfer your OAuth data to third parties. If you opt in to private repository agent discovery or automated multi-file GitHub remediation PRs, you provide an explicit per-project Personal Access Token (PAT) inside Project Integrations, which is AES-256-GCM encrypted and removable at any time.
+                When you choose to sign in with Google or GitHub, we request only read-only identity and email permissions — Google (<code className="bg-[#F3F1EA] border border-[#DCD8CB] px-1.5 py-0.5 rounded font-mono text-xs text-[#0D0D0C]">openid, email, profile</code>) and GitHub (<code className="bg-[#F3F1EA] border border-[#DCD8CB] px-1.5 py-0.5 rounded font-mono text-xs text-[#0D0D0C]">read:user, user:email</code>). We never request repository write scopes during OAuth sign-in, and we never sell or transfer your OAuth data to third parties. If you opt in to private repository agent discovery or automated multi-file GitHub remediation PRs, you provide an explicit per-project Personal Access Token (PAT) inside Project Integrations, which stays encrypted at rest and can be removed anytime.
               </p>
             </section>
 
@@ -89,9 +90,9 @@ export default function PrivacyPolicyPage() {
                 We work with verified infrastructure partners who process data on our behalf under strict confidentiality agreements:
               </p>
               <ul className="list-disc pl-5 space-y-1.5 text-xs font-mono text-[#3A3832]">
-                <li><strong className="text-[#0D0D0C]">Database Hosting:</strong> Managed MongoDB cloud storage for workspace metadata, schema snapshots, API key hashes, and change records.</li>
-                <li><strong className="text-[#0D0D0C]">Payment Processors:</strong> Stripe and Razorpay process checkout orders and recurring subscription lifecycle webhooks when paid upgrades are selected.</li>
-                <li><strong className="text-[#0D0D0C]">Email Delivery:</strong> SMTP / transactional email delivery providers for one-time verification codes and critical drift alerts.</li>
+                <li><strong className="text-[#0D0D0C]">Cloud Hosting:</strong> Managed cloud hosting for workspace settings, scan history, API keys, and change logs.</li>
+                <li><strong className="text-[#0D0D0C]">Payment Processors:</strong> Stripe and Razorpay handle checkout orders and subscription billing when paid plans are selected.</li>
+                <li><strong className="text-[#0D0D0C]">Email Delivery:</strong> Transactional email delivery for verification codes and security alerts.</li>
                 <li><strong className="text-[#0D0D0C]">Web Analytics:</strong> {siteConfig.name} does not use tracking cookies, Google Analytics, or third-party behavioral trackers.</li>
               </ul>
             </section>
@@ -102,7 +103,7 @@ export default function PrivacyPolicyPage() {
                 <span>5. Data Retention &amp; Deletion Rights</span>
               </h2>
               <p className="text-sm text-[#6B675C]">
-                You maintain full ownership of your data. You may delete your account and all associated MCP snapshots, change logs, and configurations at any time directly through the {siteConfig.name} Settings console or by calling <code className="bg-[#F3F1EA] border border-[#DCD8CB] px-1.5 py-0.5 rounded font-mono text-xs text-[#0D0D0C]">DELETE /api/auth/me</code>. Upon confirmation, all associated user records are permanently deleted from active database collections.
+                You stay in full control of your data. You can delete your account along with all your projects, scan history, and change logs anytime directly from your {siteConfig.name} Account Settings. Once confirmed, all associated records are permanently removed.
               </p>
             </section>
 
@@ -122,6 +123,8 @@ export default function PrivacyPolicyPage() {
           </article>
         </div>
       </main>
+
+      <Footer />
     </div>
   );
 }

@@ -440,7 +440,7 @@ jobs:
                   <code className="text-[11px] font-normal px-1.5 py-0.5 rounded bg-white border border-[#DCD8CB] text-[#1F5A3A] whitespace-nowrap shrink-0">cli --stdio</code>
                 </div>
                 <p className="text-xs text-[#6B675C] leading-relaxed">
-                  Spawns local <code className="font-mono text-[#0D0D0C]">stdio</code> MCP commands safely on your machine/CI (<code className="font-mono text-[#0D0D0C]">shell: false</code>) and pushes normalized tool snapshots to <code className="font-mono text-[#0D0D0C]">POST /api/cli/push</code>.
+                  Runs local <code className="font-mono text-[#0D0D0C]">stdio</code> MCP commands safely on your machine or CI and syncs tool snapshots to Unbrekt Cloud.
                 </p>
               </div>
               <div className="p-4 rounded-lg border border-[#DCD8CB] bg-[#FAF9F5] space-y-2 min-w-0">
@@ -474,7 +474,7 @@ jobs:
             <div className="p-3.5 rounded-lg bg-[#E3EFE7]/60 border border-[#1F5A3A]/20 flex items-start gap-2.5 text-xs text-[#3A3832]">
               <AlertTriangle className="w-4 h-4 text-[#1F5A3A] shrink-0 mt-0.5" />
               <span>
-                <strong className="text-[#0D0D0C]">Security Separation for Local stdio:</strong> The Unbrekt SaaS backend never spawns child processes or executes <code className="font-mono text-[#0D0D0C]">stdio</code> commands on cloud servers. Run <code className="font-mono text-[#0D0D0C]">unbrekt scan --stdio &quot;...&quot; --push --api-key ubk_...</code> from your workstation or CI runner—only normalized JSON tool contracts are synced to the cloud, and scheduled cloud scans automatically skip <code className="font-mono text-[#0D0D0C]">stdio://</code> dependencies.
+                <strong className="text-[#0D0D0C]">Security Separation for Local stdio:</strong> Unbrekt Cloud never executes your local <code className="font-mono text-[#0D0D0C]">stdio</code> commands on cloud servers. Run <code className="font-mono text-[#0D0D0C]">unbrekt scan --stdio &quot;...&quot; --push --api-key ubk_...</code> from your workstation or CI runner—only tool contract definitions are synced to your project, and cloud scans automatically skip local <code className="font-mono text-[#0D0D0C]">stdio://</code> entries.
               </span>
             </div>
           </section>
@@ -506,7 +506,7 @@ jobs:
                 <tbody className="divide-y divide-[#DCD8CB] bg-white">
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">scan &lt;url&gt;</td>
-                    <td className="p-3 text-[#6B675C]">Fetch remote HTTP/SSE tools (or pair with <code className="text-[#0D0D0C]">--stdio</code>), scan poisoning patterns, and compute SHA-256 contract hash</td>
+                    <td className="p-3 text-[#6B675C]">Inspect remote HTTP/SSE tools (or pair with <code className="text-[#0D0D0C]">--stdio</code>), detect poisoning risks, and snapshot contracts</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">snapshot &lt;url&gt;</td>
@@ -518,11 +518,11 @@ jobs:
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--stdio &quot;&lt;cmd&gt;&quot;</td>
-                    <td className="p-3 text-[#6B675C]">Launch and inspect a local MCP <code className="text-[#0D0D0C]">stdio</code> subprocess safely with <code className="text-[#0D0D0C]">shell: false</code></td>
+                    <td className="p-3 text-[#6B675C]">Launch and inspect a local MCP <code className="text-[#0D0D0C]">stdio</code> server directly on your machine</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--push</td>
-                    <td className="text-[#6B675C] p-3">Push normalized tool contracts to Unbrekt Cloud (<code className="text-[#0D0D0C]">POST /api/cli/push</code>) to track history &amp; trigger alerts</td>
+                    <td className="text-[#6B675C] p-3">Sync tool contracts to Unbrekt Cloud to track history &amp; trigger alerts</td>
                   </tr>
                   <tr>
                     <td className="p-3 font-bold text-[#0D0D0C]">--api-key &lt;ubk_...&gt;</td>
@@ -581,10 +581,10 @@ jobs:
                 <span>04 · Drift &amp; Risk Engine</span>
               </div>
               <h2 className="text-2xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
-                Deterministic hashing &amp; severity classification
+                Consistent snapshots &amp; severity classification
               </h2>
               <p className="text-sm text-[#6B675C]">
-                Each scan sorts tools alphabetically, normalizes object keys deterministically, and computes a SHA-256 contract hash. If the hash matches the latest snapshot, status stays <code className="font-mono text-xs bg-[#F3F1EA] px-1.5 py-0.5 rounded border border-[#DCD8CB] text-[#0D0D0C]">unchanged</code>. When it differs, the diff engine classifies every change:
+                Each scan sorts tools alphabetically and compares their normalized contract baseline against your latest snapshot. If nothing changed, status stays <code className="font-mono text-xs bg-[#F3F1EA] px-1.5 py-0.5 rounded border border-[#DCD8CB] text-[#0D0D0C]">unchanged</code>. When it differs, the diff engine classifies every change:
               </p>
             </div>
 
@@ -655,10 +655,10 @@ jobs:
             </div>
 
             <ul className="list-disc pl-5 space-y-1.5 text-xs font-mono text-[#3A3832]">
-              <li><strong className="text-[#0D0D0C]">Opt-In GitHub Agent Discovery &amp; Multi-File PRs:</strong> Click <em>Discover from GitHub</em> in AgentsTab to parse repo <code className="text-[#0D0D0C]">mcp.json</code> configs and agent source files using public API or an AES-256-GCM encrypted per-project PAT. On drift or poisoning, PRs commit atomic multi-file remediation bundles (<code className="text-[#0D0D0C]">.unbrekt/contracts/*.mcp.json</code>, <code className="text-[#0D0D0C]">*.d.ts</code>, <code className="text-[#0D0D0C]">security-quarantine.json</code>, <code className="text-[#0D0D0C]">@unbrekt-sync</code> regions, and <code className="text-[#0D0D0C]">.patch</code>).</li>
-              <li><strong className="text-[#0D0D0C]">Opt-In Read-Only Canary Probes:</strong> Disabled by default (<code className="text-[#0D0D0C]">canaryEnabled: false</code>) and restricted to remote HTTP/SSE MCP endpoints. Automatically skips <code className="text-[#0D0D0C]">destructiveHint: true</code> tools, validates <code className="text-[#0D0D0C]">outputSchema</code>, and runs static <code className="text-[#0D0D0C]">analyzeToolSecurity</code> checks <em>before</em> any outbound <code className="text-[#0D0D0C]">tools/call</code> network request—blocking immediately if poisoning is flagged.</li>
-              <li><strong className="text-[#0D0D0C]">Minimum Risk Filtering &amp; Security Bypass:</strong> Filter schema drift alerts by <code className="text-[#0D0D0C]">low</code>/<code className="text-[#0D0D0C]">medium</code>/<code className="text-[#0D0D0C]">high</code>/<code className="text-[#0D0D0C]">critical</code> while keeping <code className="text-[#0D0D0C]">alwaysAlertOnSecurity</code> enabled for immediate Day-1 poisoning alerts.</li>
-              <li><strong className="text-[#0D0D0C]">Slack Block Kit &amp; Email Delivery:</strong> Sends structured alerts showing category (<code className="text-[#0D0D0C]">SECURITY</code> / <code className="text-[#0D0D0C]">SCHEMA</code> / <code className="text-[#0D0D0C]">MIXED</code>), confidence, affected agents, and field paths via HTTPS webhooks and Resend/SMTP relay.</li>
+              <li><strong className="text-[#0D0D0C]">Opt-In GitHub Agent Discovery &amp; Multi-File PRs:</strong> Click <em>Discover GitHub</em> in the Agents tab to scan repo <code className="text-[#0D0D0C]">mcp.json</code> configs and agent source files using a public repo or encrypted project token. On drift or poisoning, PRs commit multi-file fix bundles (<code className="text-[#0D0D0C]">.unbrekt/contracts/*.mcp.json</code>, <code className="text-[#0D0D0C]">*.d.ts</code>, <code className="text-[#0D0D0C]">security-quarantine.json</code>, <code className="text-[#0D0D0C]">@unbrekt-sync</code> regions, and <code className="text-[#0D0D0C]">.patch</code>).</li>
+              <li><strong className="text-[#0D0D0C]">Opt-In Read-Only Canary Probes:</strong> Off by default and available only for remote HTTP/SSE MCP endpoints. Automatically skips destructive tools, validates output schemas, and runs security checks <em>before</em> making any live <code className="text-[#0D0D0C]">tools/call</code> test—blocking immediately if poisoning is flagged.</li>
+              <li><strong className="text-[#0D0D0C]">Minimum Risk Filtering &amp; Security Alerts:</strong> Filter schema drift alerts by <code className="text-[#0D0D0C]">low</code>/<code className="text-[#0D0D0C]">medium</code>/<code className="text-[#0D0D0C]">high</code>/<code className="text-[#0D0D0C]">critical</code> while keeping immediate Day-1 alerts enabled for any security risk.</li>
+              <li><strong className="text-[#0D0D0C]">Slack &amp; Email Delivery:</strong> Sends structured alerts showing category (<code className="text-[#0D0D0C]">SECURITY</code> / <code className="text-[#0D0D0C]">SCHEMA</code> / <code className="text-[#0D0D0C]">MIXED</code>), confidence, affected agents, and changed fields via Slack webhooks and email notifications.</li>
             </ul>
           </section>
 
@@ -670,15 +670,15 @@ jobs:
                 <span>06 · Security, API Key &amp; Billing Boundaries</span>
               </div>
               <h2 className="text-2xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
-                What {siteConfig.name} stores, encrypts &amp; blocks
+                What {siteConfig.name} stores, protects &amp; restricts
               </h2>
             </div>
             <ul className="list-disc pl-5 space-y-2 text-xs font-mono text-[#3A3832] leading-relaxed">
-              <li><strong className="text-[#0D0D0C]">Read-Only Defaults &amp; Opt-In Scope:</strong> Standard scans store tool names, descriptions, annotations, schemas, canary pass/latency results (when enabled), and SHA-256 contract hashes. GitHub file discovery and live read-only canary checks execute only when explicitly opted in by the project owner.</li>
-              <li><strong className="text-[#0D0D0C]">Scoped CLI API Keys (<code className="text-[#0D0D0C]">ubk_...</code>):</strong> Shown once at creation, stored strictly as one-way SHA-256 hashes, and enforced by <code className="text-[#0D0D0C]">requireInteractiveSession</code> so keys can only call <code className="text-[#0D0D0C]">POST /api/cli/push</code>—never account, billing, key management, or admin endpoints.</li>
-              <li><strong className="text-[#0D0D0C]">Encrypted Credentials &amp; Minimal OAuth:</strong> Upstream auth tokens, Slack webhooks, and optional Project GitHub PATs are encrypted at rest with AES-256-GCM. GitHub Sign-In OAuth stays strictly minimal (<code className="text-[#0D0D0C]">read:user, user:email</code>).</li>
-              <li><strong className="text-[#0D0D0C]">SSRF &amp; Redirect Guardrails:</strong> DNS-pinned outbound requests block cloud metadata endpoints (<code className="text-[#0D0D0C]">169.254.169.254</code>), private RFC 1918 subnets in production, obfuscated IP encodings, cross-origin SSE endpoint redirects, and HTTP 3xx redirects.</li>
-              <li><strong className="text-[#0D0D0C]">Signed Billing Webhooks &amp; Self-Serve Cancel:</strong> Supports both One-Time Period Passes and Opt-In Recurring Subscriptions (Stripe &amp; Razorpay) verified via HMAC-SHA256 webhooks (<code className="text-[#0D0D0C]">/api/billing/webhook/stripe</code>, <code className="text-[#0D0D0C]">/api/billing/webhook/razorpay</code>) with instant self-serve cancellation in Settings.</li>
+              <li><strong className="text-[#0D0D0C]">Read-Only Defaults &amp; Opt-In Scope:</strong> Standard scans store tool names, descriptions, annotations, schemas, and canary results (when enabled). GitHub discovery and live read-only canary checks run only when explicitly enabled by the project owner.</li>
+              <li><strong className="text-[#0D0D0C]">Scoped CLI API Keys (<code className="text-[#0D0D0C]">ubk_...</code>):</strong> Shown once when created and limited strictly to pushing scan results—keys can never access billing, passwords, or account settings.</li>
+              <li><strong className="text-[#0D0D0C]">Encrypted Credentials &amp; Minimal OAuth:</strong> Upstream auth tokens, Slack webhooks, and optional Project GitHub tokens stay encrypted at rest. GitHub Sign-In OAuth stays strictly read-only (<code className="text-[#0D0D0C]">read:user, user:email</code>).</li>
+              <li><strong className="text-[#0D0D0C]">Public Endpoint Safeguards:</strong> Outbound scans allow public HTTPS servers only and block private internal networks, localhost, and unsafe redirects.</li>
+              <li><strong className="text-[#0D0D0C]">Flexible Billing &amp; Instant Cancel:</strong> Supports both One-Time Period Passes and Opt-In Recurring Subscriptions (Stripe &amp; Razorpay) with self-serve cancellation anytime in Settings.</li>
             </ul>
           </section>
         </main>

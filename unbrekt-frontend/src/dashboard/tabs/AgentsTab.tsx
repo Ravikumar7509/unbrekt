@@ -199,19 +199,19 @@ export default function AgentsTab({
 
   return (
     <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C] truncate">
+      {/* Top Header & Dedicated 1-Row Action Toolbar */}
+      <div className="space-y-3.5 pb-4 border-b border-[#DCD8CB]/70">
+        <div>
+          <h2 className="text-lg sm:text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
             Agent &amp; Workflow Mapping
           </h2>
-          <p className="text-xs text-[#6B675C] font-mono mt-0.5">
+          <p className="text-xs text-[#6B675C] font-mono mt-1 leading-relaxed">
             Define which AI agents call which tools to automatically compute blast radius when tools change.
           </p>
         </div>
 
         {canEditAgents && (
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               onClick={() => setDiscoveryOpen((v) => !v)}

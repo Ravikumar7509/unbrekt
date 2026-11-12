@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Menu, X, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
@@ -9,40 +9,71 @@ import { BrandLogo } from '../../shared/ui/BrandLogo';
 export default function NavBar() {
   const { isLoggedIn, user, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const location = useLocation();
+  const isOnLanding = location.pathname === '/' || location.pathname === '/landing';
 
   const handleHowItWorksClick = () => {
     window.dispatchEvent(new CustomEvent('unbrekt:topology-tab', { detail: 'overview' }));
+  };
+
+  const renderNavSectionLink = (id: string, label: string, isMobile = false) => {
+    const className = isMobile
+      ? 'py-1 text-[#0D0D0C] font-medium'
+      : 'hover:text-[#0D0D0C] transition-colors';
+
+    if (id === 'pricing' && !isOnLanding) {
+      return (
+        <Link
+          to="/pricing"
+          onClick={() => isMobile && setMobileMenuOpen(false)}
+          className={`${className} text-[#0D0D0C] font-semibold`}
+        >
+          {label}
+        </Link>
+      );
+    }
+
+    if (isOnLanding) {
+      return (
+        <a
+          href={`#${id}`}
+          onClick={() => {
+            if (id === 'how') handleHowItWorksClick();
+            if (isMobile) setMobileMenuOpen(false);
+          }}
+          className={className}
+        >
+          {label}
+        </a>
+      );
+    }
+
+    return (
+      <Link
+        to={isLoggedIn ? `/landing#${id}` : `/#${id}`}
+        onClick={() => isMobile && setMobileMenuOpen(false)}
+        className={className}
+      >
+        {label}
+      </Link>
+    );
   };
 
   return (
     <nav className={`sticky top-0 z-50 ${mobileMenuOpen ? 'bg-[#F3F1EA]' : 'bg-[#F3F1EA]/85 backdrop-blur-md'} border-b border-[#DCD8CB] transition-colors`}>
       <div className="max-w-7xl mx-auto px-6 h-[62px] flex items-center justify-between">
         {/* Brand Logo */}
-        <Link to="/" className="group">
+        <Link to={isOnLanding ? '/' : isLoggedIn ? '/landing' : '/'} className="group">
           <BrandLogo size="md" />
         </Link>
 
         {/* Center Desktop Navigation - Visible on >= 1024px */}
         <div className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#6B675C]">
-          <a
-            href="#how"
-            onClick={handleHowItWorksClick}
-            className="hover:text-[#0D0D0C] transition-colors"
-          >
-            How it works
-          </a>
-          <a href="#features" className="hover:text-[#0D0D0C] transition-colors">
-            Features
-          </a>
-          <a href="#security" className="hover:text-[#0D0D0C] transition-colors">
-            Security
-          </a>
-          <a href="#playground" className="hover:text-[#0D0D0C] transition-colors">
-            Playground
-          </a>
-          <a href="#pricing" className="hover:text-[#0D0D0C] transition-colors">
-            Pricing
-          </a>
+          {renderNavSectionLink('how', 'How it works')}
+          {renderNavSectionLink('features', 'Features')}
+          {renderNavSectionLink('security', 'Security')}
+          {renderNavSectionLink('playground', 'Playground')}
+          {renderNavSectionLink('pricing', 'Pricing')}
         </div>
 
         {/* Right Desktop CTA / Auth State - Visible on >= 1024px */}
@@ -121,44 +152,11 @@ export default function NavBar() {
               className="lg:hidden absolute top-full left-0 right-0 w-full bg-[#FAF9F5] border-b border-[#DCD8CB] px-6 py-6 flex flex-col gap-4 shadow-2xl z-50 max-h-[calc(100vh-62px)] overflow-y-auto"
             >
             <div className="flex flex-col gap-3 text-sm">
-              <a
-                href="#how"
-                onClick={() => {
-                  handleHowItWorksClick();
-                  setMobileMenuOpen(false);
-                }}
-                className="py-1 text-[#0D0D0C] font-medium"
-              >
-                How it works
-              </a>
-              <a
-                href="#features"
-                onClick={() => setMobileMenuOpen(false)}
-                className="py-1 text-[#0D0D0C] font-medium"
-              >
-                Features
-              </a>
-              <a
-                href="#security"
-                onClick={() => setMobileMenuOpen(false)}
-                className="py-1 text-[#0D0D0C] font-medium"
-              >
-                Security
-              </a>
-              <a
-                href="#playground"
-                onClick={() => setMobileMenuOpen(false)}
-                className="py-1 text-[#0D0D0C] font-medium"
-              >
-                Playground
-              </a>
-              <a
-                href="#pricing"
-                onClick={() => setMobileMenuOpen(false)}
-                className="py-1 text-[#0D0D0C] font-medium"
-              >
-                Pricing
-              </a>
+              {renderNavSectionLink('how', 'How it works', true)}
+              {renderNavSectionLink('features', 'Features', true)}
+              {renderNavSectionLink('security', 'Security', true)}
+              {renderNavSectionLink('playground', 'Playground', true)}
+              {renderNavSectionLink('pricing', 'Pricing', true)}
             </div>
 
             <div className="pt-4 border-t border-[#DCD8CB] flex flex-col gap-2.5">

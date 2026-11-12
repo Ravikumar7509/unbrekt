@@ -1,5 +1,8 @@
 User-agent: *
 Allow: /
+Allow: /about
+Allow: /pricing
+Allow: /contact
 Allow: /privacy
 Allow: /terms
 Allow: /refund-policy

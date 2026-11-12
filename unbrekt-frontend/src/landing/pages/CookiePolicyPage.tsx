@@ -3,6 +3,7 @@ import { ArrowLeft, Cookie, ShieldCheck, Sliders, Lock, Database } from 'lucide-
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
 import { openCookieSettingsModal } from '../../shared/ui/cookieConsentEvents';
+import Footer from '../components/Footer';
 
 /** Cookie & Browser Storage Governance Policy Page. */
 export default function CookiePolicyPage() {
@@ -127,6 +128,8 @@ export default function CookiePolicyPage() {
           </article>
         </div>
       </main>
+
+      <Footer />
     </div>
   );
 }

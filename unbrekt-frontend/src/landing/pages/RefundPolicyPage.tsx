@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { siteConfig } from '../../config/site';
 import { BrandLogo } from '../../shared/ui/BrandLogo';
+import Footer from '../components/Footer';
 
 /** Refund, Cancellation & Billing Policy Page compliant with Razorpay, Stripe & RBI payment regulations. */
 export default function RefundPolicyPage() {
@@ -123,6 +124,8 @@ export default function RefundPolicyPage() {
           </article>
         </div>
       </main>
+
+      <Footer />
     </div>
   );
 }

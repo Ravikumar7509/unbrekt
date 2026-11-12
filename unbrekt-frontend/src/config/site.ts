@@ -12,6 +12,11 @@ export interface SiteConfig {
   apiUrl: string;
   supportEmail: string;
   company: string;
+  business: {
+    phone: string;
+    address: string;
+    jurisdiction: string;
+  };
   links: {
     docs: string;
   };
@@ -51,6 +56,11 @@ export const siteConfig: SiteConfig = {
   apiUrl: resolveApiUrl(),
   supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || 'support@unbrekt.com',
   company: import.meta.env.VITE_LEGAL_ENTITY_NAME || 'Unbrekt',
+  business: {
+    phone: (import.meta.env.VITE_BUSINESS_PHONE || '').trim(),
+    address: (import.meta.env.VITE_BUSINESS_ADDRESS || '').trim(),
+    jurisdiction: (import.meta.env.VITE_BUSINESS_JURISDICTION || 'India').trim()
+  },
   links: {
     docs: import.meta.env.VITE_DOCS_URL || '/docs'
   },

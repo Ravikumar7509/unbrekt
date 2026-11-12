@@ -81,7 +81,7 @@ export default function SignupPage() {
     }
 
     if (!agreeTerms) {
-      toast.error('You must accept the Terms of Service to create an account.');
+      toast.error('You must accept the Terms & Conditions to create an account.');
       return;
     }
 
@@ -338,7 +338,7 @@ export default function SignupPage() {
                       rel="noopener noreferrer"
                       className="underline underline-offset-2 font-semibold text-[#0D0D0C] hover:text-[#1F5A3A]"
                     >
-                      Terms of Service
+                      Terms &amp; Conditions
                     </Link>
                     <label htmlFor="agreeTerms" className="cursor-pointer">
                       {' '}

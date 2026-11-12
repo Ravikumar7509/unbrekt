@@ -1,6 +1,9 @@
 import { Routes, Route } from 'react-router-dom';
 import LandingPage from './landing/LandingPage';
 import HomeRoute from './auth/HomeRoute';
+import AboutPage from './landing/pages/AboutPage';
+import ContactPage from './landing/pages/ContactPage';
+import PricingPage from './landing/pages/PricingPage';
 import PrivacyPolicyPage from './landing/pages/PrivacyPolicyPage';
 import TermsOfServicePage from './landing/pages/TermsOfServicePage';
 import RefundPolicyPage from './landing/pages/RefundPolicyPage';
@@ -46,8 +49,13 @@ export default function App() {
         {/* Public & Legal Compliance Pages */}
         <Route path="/" element={<HomeRoute />} />
         <Route path="/landing" element={<LandingPage />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/pricing" element={<PricingPage />} />
+        <Route path="/products" element={<PricingPage />} />
+        <Route path="/contact" element={<ContactPage />} />
         <Route path="/privacy" element={<PrivacyPolicyPage />} />
         <Route path="/terms" element={<TermsOfServicePage />} />
+        <Route path="/terms-and-conditions" element={<TermsOfServicePage />} />
         <Route path="/refund-policy" element={<RefundPolicyPage />} />
         <Route path="/cookie-policy" element={<CookiePolicyPage />} />
         <Route path="/docs" element={<DocumentationPage />} />
