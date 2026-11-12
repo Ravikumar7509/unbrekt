@@ -291,6 +291,7 @@ export default function AdminPage() {
   const [statusFilter, setStatusFilter] = useState('all');
 
   // Transactions filter & action lock
+  const [txSearch, setTxSearch] = useState('');
   const [txStatusFilter, setTxStatusFilter] = useState('all');
   const [updatingTxId, setUpdatingTxId] = useState<string | null>(null);
 
@@ -357,10 +358,12 @@ export default function AdminPage() {
   };
 
   const txQuery = useMemo(() => {
-    return txStatusFilter === 'all'
-      ? '/admin/transactions'
-      : `/admin/transactions?status=${txStatusFilter}`;
-  }, [txStatusFilter]);
+    const params = new URLSearchParams();
+    if (txSearch.trim()) params.set('search', txSearch.trim());
+    if (txStatusFilter !== 'all') params.set('status', txStatusFilter);
+    const qs = params.toString();
+    return qs ? `/admin/transactions?${qs}` : '/admin/transactions';
+  }, [txSearch, txStatusFilter]);
 
   const {
     data: transactions,
@@ -1783,8 +1786,8 @@ export default function AdminPage() {
               {/* SECTION 4: PAYMENTS & UPI UTR APPROVALS */}
               {activeTab === 'transactions' && (
                 <div className="space-y-4">
-                  <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-                    <div className="min-w-0 flex-1">
+                  <div className="bg-white rounded-xl border border-[#DCD8CB] p-4 space-y-3 shadow-2xs">
+                    <div className="min-w-0">
                       <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
                         Subscription Orders &amp; UPI UTR Verification Queue
                       </h3>
@@ -1792,18 +1795,41 @@ export default function AdminPage() {
                         Approving a pending UTR order automatically upgrades the user&apos;s workspace tier and dispatches a confirmation email.
                       </p>
                     </div>
-                    <select
-                      aria-label="Filter transactions by status"
-                      value={txStatusFilter}
-                      onChange={(e) => setTxStatusFilter(e.target.value)}
-                      className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] shrink-0"
-                    >
-                      <option value="all">All Transactions</option>
-                      <option value="pending_approval">Pending UTR Approval</option>
-                      <option value="completed">Completed</option>
-                      <option value="failed">Rejected / Failed</option>
-                      <option value="refunded">Refunded</option>
-                    </select>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-4 h-4 text-[#6B675C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          aria-label="Search transactions by order ID, email, payment ref, or plan"
+                          value={txSearch}
+                          onChange={(e) => setTxSearch(e.target.value)}
+                          placeholder="Search by Order ID, email, payment ref / UTR, or plan..."
+                          className="w-full pl-9 pr-8 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] focus:outline-none focus:border-[#0D0D0C]"
+                        />
+                        {txSearch && (
+                          <button
+                            type="button"
+                            aria-label="Clear transaction search"
+                            onClick={() => setTxSearch('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B675C] hover:text-[#0D0D0C] text-xs font-mono cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                      <select
+                        aria-label="Filter transactions by status"
+                        value={txStatusFilter}
+                        onChange={(e) => setTxStatusFilter(e.target.value)}
+                        className="px-3 py-2 text-xs font-mono bg-[#F3F1EA] rounded-lg border border-[#DCD8CB] shrink-0"
+                      >
+                        <option value="all">All Transactions</option>
+                        <option value="pending_approval">Pending UTR Approval</option>
+                        <option value="completed">Completed</option>
+                        <option value="failed">Rejected / Failed</option>
+                        <option value="refunded">Refunded</option>
+                      </select>
+                    </div>
                   </div>
 
                   {loadingTx ? (
@@ -1814,7 +1840,9 @@ export default function AdminPage() {
                     <ErrorBox message={txError} />
                   ) : !transactions || transactions.length === 0 ? (
                     <div className="bg-white rounded-xl border border-[#DCD8CB] p-12 text-center font-mono text-xs text-[#6B675C]">
-                      No payment transactions recorded yet.
+                      {txSearch.trim() || txStatusFilter !== 'all'
+                        ? 'No matching transactions found.'
+                        : 'No payment transactions recorded yet.'}
                     </div>
                   ) : (
                     <>

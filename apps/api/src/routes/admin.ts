@@ -710,9 +710,9 @@ adminRouter.post('/test-email', async (req: Request, res: Response): Promise<voi
 /** Lists all payment transactions and UPI UTR verification requests */
 adminRouter.get('/transactions', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { status } = req.query;
-    if (!isOptionalQueryString(status)) {
-      res.status(400).json({ error: 'Invalid transaction status query parameter' });
+    const { status, search } = req.query;
+    if (!isOptionalQueryString(status) || !isOptionalQueryString(search)) {
+      res.status(400).json({ error: 'Invalid transaction query parameter' });
       return;
     }
     if (status !== undefined && !ALLOWED_TX_STATUS_FILTERS.has(status)) {
@@ -723,6 +723,19 @@ adminRouter.get('/transactions', async (req: Request, res: Response): Promise<vo
     const query: Record<string, any> = {};
     if (status && status !== 'all') {
       query.status = status;
+    }
+    if (search) {
+      const safeTerm = escapeRegex(search.trim().slice(0, 100));
+      if (safeTerm) {
+        query.$or = [
+          { orderId: { $regex: safeTerm, $options: 'i' } },
+          { userEmail: { $regex: safeTerm, $options: 'i' } },
+          { paymentId: { $regex: safeTerm, $options: 'i' } },
+          { providerOrderId: { $regex: safeTerm, $options: 'i' } },
+          { providerSubscriptionId: { $regex: safeTerm, $options: 'i' } },
+          { plan: { $regex: safeTerm, $options: 'i' } }
+        ];
+      }
     }
 
     const transactions = await PaymentTransaction.find(query)
