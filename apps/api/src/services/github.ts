@@ -153,7 +153,7 @@ export function verifyGithubAppSetupState(
   token: string
 ): { projectId: string; userId: string; nonce: string } | null {
   try {
-    const decoded = jwt.verify(token, config.JWT_SECRET) as any;
+    const decoded = jwt.verify(token, config.JWT_SECRET, { algorithms: ['HS256'] }) as any;
     if (
       decoded?.purpose !== 'gh_app_install' ||
       typeof decoded?.projectId !== 'string' ||
@@ -242,7 +242,7 @@ export function verifyGithubAppSetupToken(
   expected: { projectId: string; userId: string; installationId: number }
 ): boolean {
   try {
-    const decoded = jwt.verify(token, config.JWT_SECRET) as any;
+    const decoded = jwt.verify(token, config.JWT_SECRET, { algorithms: ['HS256'] }) as any;
     return (
       decoded?.purpose === 'gh_app_verified_setup' &&
       decoded?.projectId === expected.projectId &&
@@ -932,7 +932,7 @@ async function fetchGithubFileText(
 ): Promise<string | null> {
   const res = await fetch(
     `https://api.github.com/repos/${ownerSeg}/${repoSeg}/contents/${encodeGithubPath(filePath)}?ref=${encodeURIComponent(ref)}`,
-    { headers }
+    { headers, signal: AbortSignal.timeout(10000) }
   );
   if (!res.ok) return null;
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
@@ -973,7 +973,8 @@ export async function discoverAgentsFromGithubRepo(
   }
 
   const repoRes = await fetch(`https://api.github.com/repos/${ownerSeg}/${repoSeg}`, {
-    headers: ghHeaders
+    headers: ghHeaders,
+    signal: AbortSignal.timeout(10000)
   });
 
   if (repoRes.status === 401 || repoRes.status === 404) {
@@ -1016,7 +1017,7 @@ export async function discoverAgentsFromGithubRepo(
 
   const treeRes = await fetch(
     `https://api.github.com/repos/${ownerSeg}/${repoSeg}/git/trees/${encodeURIComponent(defaultBranch)}?recursive=1`,
-    { headers: ghHeaders }
+    { headers: ghHeaders, signal: AbortSignal.timeout(12000) }
   );
 
   if (!treeRes.ok) {
@@ -1227,7 +1228,8 @@ export async function createGitHubPR(
       };
 
       const repoInfoRes = await fetch(`https://api.github.com/repos/${ownerSeg}/${repoSeg}`, {
-        headers: ghHeaders
+        headers: ghHeaders,
+        signal: AbortSignal.timeout(10000)
       });
       if (repoInfoRes.ok) {
         const repoInfo = (await repoInfoRes.json().catch(() => ({}))) as { default_branch?: string };
@@ -1238,7 +1240,7 @@ export async function createGitHubPR(
 
       const refRes = await fetch(
         `https://api.github.com/repos/${ownerSeg}/${repoSeg}/git/ref/heads/${encodeURIComponent(resolvedDefaultBranch)}`,
-        { headers: ghHeaders }
+        { headers: ghHeaders, signal: AbortSignal.timeout(10000) }
       );
 
       if (refRes.ok) {
@@ -1249,7 +1251,7 @@ export async function createGitHubPR(
       if (resolvedBaseSha) {
         const baseCommitRes = await fetch(
           `https://api.github.com/repos/${ownerSeg}/${repoSeg}/git/commits/${encodeURIComponent(resolvedBaseSha)}`,
-          { headers: ghHeaders }
+          { headers: ghHeaders, signal: AbortSignal.timeout(10000) }
         );
         if (baseCommitRes.ok) {
           const baseCommitData = (await baseCommitRes.json().catch(() => ({}))) as {
@@ -1359,7 +1361,8 @@ Review the updated \`.unbrekt/contracts/${safeDep}.mcp.json\`, generated TypeScr
           body: JSON.stringify({
             content: Buffer.from(file.content, 'utf8').toString('base64'),
             encoding: 'base64'
-          })
+          }),
+          signal: AbortSignal.timeout(10000)
         });
         if (!blobRes.ok) {
           throw new Error(`Failed creating Git blob for ${file.path} (HTTP ${blobRes.status})`);
@@ -1382,7 +1385,8 @@ Review the updated \`.unbrekt/contracts/${safeDep}.mcp.json\`, generated TypeScr
         body: JSON.stringify({
           ...(resolvedBaseTreeSha ? { base_tree: resolvedBaseTreeSha } : {}),
           tree: treeEntries
-        })
+        }),
+        signal: AbortSignal.timeout(10000)
       });
       if (!treeRes.ok) {
         throw new Error(`Failed creating Git tree (HTTP ${treeRes.status})`);
@@ -1399,7 +1403,8 @@ Review the updated \`.unbrekt/contracts/${safeDep}.mcp.json\`, generated TypeScr
           message: title,
           tree: treeData.sha,
           parents: [resolvedBaseSha]
-        })
+        }),
+        signal: AbortSignal.timeout(10000)
       });
       if (!commitRes.ok) {
         throw new Error(`Failed creating Git commit (HTTP ${commitRes.status})`);
@@ -1415,7 +1420,8 @@ Review the updated \`.unbrekt/contracts/${safeDep}.mcp.json\`, generated TypeScr
         body: JSON.stringify({
           ref: `refs/heads/${branchName}`,
           sha: commitData.sha
-        })
+        }),
+        signal: AbortSignal.timeout(10000)
       });
       if (!refCreateRes.ok) {
         throw new Error(`Failed creating branch ref (HTTP ${refCreateRes.status})`);
@@ -1429,7 +1435,8 @@ Review the updated \`.unbrekt/contracts/${safeDep}.mcp.json\`, generated TypeScr
           head: branchName,
           base: resolvedDefaultBranch,
           body: prBody
-        })
+        }),
+        signal: AbortSignal.timeout(12000)
       });
 
       if (prRes.ok) {

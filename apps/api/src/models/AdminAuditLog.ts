@@ -25,4 +25,7 @@ const AdminAuditLogSchema = new Schema<IAdminAuditLog>(
   { timestamps: false }
 );
 
+AdminAuditLogSchema.index({ createdAt: -1 });
+AdminAuditLogSchema.index({ action: 1, createdAt: -1 });
+
 export const AdminAuditLog = mongoose.model<IAdminAuditLog>('AdminAuditLog', AdminAuditLogSchema);

@@ -115,7 +115,68 @@ const envSchema = z.object({
   TRUST_CF_CONNECTING_IP: z
     .string()
     .default('false')
-    .transform((v) => v === 'true')
+    .transform((v) => v === 'true'),
+
+  // Durable Queue, Worker & Database Scaling Controls
+  ENABLE_EMBEDDED_WORKER: z
+    .string()
+    .default('true')
+    .transform((v) => v !== 'false'),
+  WORKER_CONCURRENCY: z
+    .string()
+    .default('5')
+    .transform((v) => Math.max(1, Math.min(50, Number(v) || 5))),
+  WORKER_POLL_INTERVAL_MS: z
+    .string()
+    .default('2000')
+    .transform((v) => Math.max(250, Math.min(30000, Number(v) || 2000))),
+  WORKER_LEASE_MS: z
+    .string()
+    .default('60000')
+    .transform((v) => Math.max(15000, Number(v) || 60000)),
+  WORKER_MAX_ATTEMPTS: z
+    .string()
+    .default('4')
+    .transform((v) => Math.max(1, Math.min(10, Number(v) || 4))),
+  MAX_TENANT_CONCURRENT_SCANS: z
+    .string()
+    .default('3')
+    .transform((v) => Math.max(1, Math.min(20, Number(v) || 3))),
+  MAX_TENANT_QUEUED_JOBS: z
+    .string()
+    .default('100')
+    .transform((v) => Math.max(10, Number(v) || 100)),
+  MAX_GLOBAL_QUEUED_JOBS: z
+    .string()
+    .default('10000')
+    .transform((v) => Math.max(100, Number(v) || 10000)),
+  MONGO_MAX_POOL_SIZE: z
+    .string()
+    .default('50')
+    .transform((v) => Math.max(5, Math.min(200, Number(v) || 50))),
+  MONGO_MIN_POOL_SIZE: z
+    .string()
+    .default('5')
+    .transform((v) => Math.max(0, Math.min(50, Number(v) || 5))),
+  MONGO_AUTO_INDEX: z
+    .string()
+    .default('true')
+    .transform((v) => v !== 'false'),
+  ALLOW_INSECURE_HTTP_DEPS: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
+  SNAPSHOT_RETENTION_DAYS: z
+    .string()
+    .default('180')
+    .transform((v) => Math.max(7, Number(v) || 180)),
+  LOG_RETENTION_DAYS: z
+    .string()
+    .default('90')
+    .transform((v) => Math.max(7, Number(v) || 90)),
+  METRICS_SECRET: z.string().optional(),
+  BASELINE_SIGNING_KEY: z.string().optional(),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info')
 });
 
 /** Validates and parses environment variables from process.env. */

@@ -1,12 +1,15 @@
 import crypto from 'node:crypto';
+import mongoose from 'mongoose';
 import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { config } from '../config.js';
 import { encryptToken } from '../lib/crypto.js';
 import { safeErrorMessage } from '../lib/security.js';
+import { logger } from '../lib/logger.js';
 import { Dependency } from '../models/Dependency.js';
 import { McpOAuthState } from '../models/McpOAuthState.js';
 import { exchangeMcpOAuthCode } from '../services/mcpOAuth.js';
+import { enqueueScanJob } from '../services/queue.js';
 import { runDependencyScan } from '../services/scan.js';
 
 function sanitizeOAuthFeedback(raw: string, fallback: string, maxLen = 300): string {
@@ -141,8 +144,20 @@ mcpOAuthCallbackRouter.get(
       };
       await dependency.save();
 
-      // Run an immediate baseline/refresh scan best-effort so status reflects live server tools right away
-      await runDependencyScan(dependency._id.toString()).catch(() => {});
+      // Enqueue high-priority initial/refresh scan via durable queue without blocking OAuth redirect
+      if (mongoose.connection.readyState === 1) {
+        await enqueueScanJob({
+          dependencyId: dependency._id,
+          projectId: dependency.projectId,
+          tenantUserId: stateDoc.userId,
+          trigger: 'oauth_callback'
+        }).catch((err) => {
+          logger.warn('mcp_oauth.enqueue_fallback', { error: err?.message });
+          void runDependencyScan(dependency._id.toString()).catch(() => {});
+        });
+      } else {
+        void runDependencyScan(dependency._id.toString()).catch(() => {});
+      }
 
       res.redirect(
         `${config.APP_URL}/app/projects/${projectIdStr}?tab=dependencies&oauth=connected&dep=${encodeURIComponent(

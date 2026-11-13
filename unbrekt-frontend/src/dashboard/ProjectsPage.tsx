@@ -695,15 +695,7 @@ export default function ProjectsPage() {
             {/* Template Auto-Provisioning Preview Banner */}
             {selectedTemplate && (
               <div className="p-3.5 rounded-xl border border-[#C8F031]/60 bg-[#F3F1EA] space-y-2 font-mono text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#0D0D0C] flex items-center gap-1.5 uppercase text-[11px]">
-                    <Zap className="w-3.5 h-3.5 text-[#1F5A3A]" />
-                    Auto-Provisioning Blueprint:
-                  </span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[#C8F031] text-[#0D0D0C]">
-                    Ready to Deploy
-                  </span>
-                </div>
+           
 
                 <div className="text-[11px] text-[#44423C] space-y-1">
                   <div>
@@ -758,7 +750,7 @@ export default function ProjectsPage() {
                   loading={submitting}
                   className="text-xs py-2 px-5 font-mono uppercase tracking-wider font-bold shadow-xs"
                 >
-                  {selectedTemplate ? 'Deploy Project & Map Agents' : 'Create Project'}
+                  {selectedTemplate ? 'Deploy Project' : 'Create Project'}
                 </Button>
               </div>
             </form>

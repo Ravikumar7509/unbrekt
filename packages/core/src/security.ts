@@ -146,6 +146,19 @@ function collectSchemaTextSamples(
     }
   }
 
+  for (const mapKey of ['$defs', 'definitions', 'patternProperties', 'dependentSchemas'] as const) {
+    const mapVal = node[mapKey];
+    if (mapVal && typeof mapVal === 'object' && !Array.isArray(mapVal)) {
+      for (const [key, sub] of Object.entries(mapVal)) {
+        const subPath = `${prefix}.${mapKey}.${key}`;
+        if (mapKey === 'patternProperties' && SUSPICIOUS_PARAM_NAME_REGEX.test(key)) {
+          suspiciousParams.push({ location: subPath, key });
+        }
+        collectSchemaTextSamples(sub as MCPToolProperty, subPath, samples, suspiciousParams, depth + 1);
+      }
+    }
+  }
+
   if (node.items) {
     if (Array.isArray(node.items)) {
       node.items.forEach((item, idx) =>
@@ -154,6 +167,12 @@ function collectSchemaTextSamples(
     } else if (typeof node.items === 'object') {
       collectSchemaTextSamples(node.items, `${prefix}.items`, samples, suspiciousParams, depth + 1);
     }
+  }
+
+  if (Array.isArray(node.prefixItems)) {
+    node.prefixItems.forEach((item, idx) =>
+      collectSchemaTextSamples(item, `${prefix}.prefixItems[${idx}]`, samples, suspiciousParams, depth + 1)
+    );
   }
 
   for (const combinator of ['anyOf', 'oneOf', 'allOf'] as const) {
@@ -165,14 +184,17 @@ function collectSchemaTextSamples(
     }
   }
 
-  if (node.additionalProperties && typeof node.additionalProperties === 'object') {
-    collectSchemaTextSamples(
-      node.additionalProperties,
-      `${prefix}.additionalProperties`,
-      samples,
-      suspiciousParams,
-      depth + 1
-    );
+  for (const singleKey of ['additionalProperties', 'propertyNames', 'not', 'contains', 'if', 'then', 'else'] as const) {
+    const sub = node[singleKey];
+    if (sub && typeof sub === 'object' && !Array.isArray(sub)) {
+      collectSchemaTextSamples(
+        sub as MCPToolProperty,
+        `${prefix}.${singleKey}`,
+        samples,
+        suspiciousParams,
+        depth + 1
+      );
+    }
   }
 }
 

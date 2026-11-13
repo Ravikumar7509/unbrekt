@@ -35,13 +35,41 @@ PRIVATE_RANGES.addSubnet('::', 96, 'ipv6'); // Deprecated IPv4-compatible IPv6
 PRIVATE_RANGES.addSubnet('2001::', 32, 'ipv6'); // Teredo
 PRIVATE_RANGES.addSubnet('2002::', 16, 'ipv6'); // 6to4
 
-function normalizeIpHost(ip: string): { addr: string; family: 'ipv4' | 'ipv6' } | null {
+/** Extracts embedded dotted or hex IPv4 from IPv4-mapped/compatible IPv6 forms (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:0001). */
+function extractEmbeddedIpv4FromIpv6(cleanIp: string): string | null {
+  const lower = cleanIp.toLowerCase();
+  const dottedMapped = /^(?:::ffff:|0:0:0:0:0:ffff:|::)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(lower);
+  if (dottedMapped && isIP(dottedMapped[1]) === 4) {
+    return dottedMapped[1];
+  }
+  const hexMapped = /^(?:::ffff:|0:0:0:0:0:ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
+  if (hexMapped) {
+    const hi = parseInt(hexMapped[1], 16);
+    const lo = parseInt(hexMapped[2], 16);
+    const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    if (isIP(ipv4) === 4) return ipv4;
+  }
+  return null;
+}
+
+function normalizeIpHost(ip: string): { addr: string; family: 'ipv4' | 'ipv6'; embeddedIpv4?: string } | null {
   const clean = ip.split('%')[0]?.trim().replace(/^\[|\]$/g, '');
   if (!clean) return null;
   const familyNum = isIP(clean);
   if (familyNum === 4) return { addr: clean, family: 'ipv4' };
-  if (familyNum === 6) return { addr: clean, family: 'ipv6' };
+  if (familyNum === 6) {
+    const embeddedIpv4 = extractEmbeddedIpv4FromIpv6(clean) ?? undefined;
+    return { addr: clean, family: 'ipv6', embeddedIpv4 };
+  }
   return null;
+}
+
+function isLoopbackHostOrIp(host: string): boolean {
+  const clean = host.split('%')[0]?.toLowerCase().replace(/^\[|\]$/g, '');
+  if (clean === 'localhost' || clean === '::1') return true;
+  if (clean.startsWith('127.') && isIP(clean) === 4) return true;
+  const embedded = extractEmbeddedIpv4FromIpv6(clean);
+  return Boolean(embedded && embedded.startsWith('127.'));
 }
 
 /** Checks whether a literal IP address falls inside forbidden metadata/multicast or private ranges. */
@@ -51,19 +79,28 @@ export function assertAllowedTargetIp(ip: string, blockPrivate: boolean): void {
     throw new Error('Target address is not a valid IP.');
   }
 
-  if (ALWAYS_BLOCKED_RANGES.check(parsed.addr, parsed.family)) {
+  if (
+    ALWAYS_BLOCKED_RANGES.check(parsed.addr, parsed.family) ||
+    (parsed.embeddedIpv4 && ALWAYS_BLOCKED_RANGES.check(parsed.embeddedIpv4, 'ipv4'))
+  ) {
     throw new Error('Access to internal cloud metadata or reserved network addresses is forbidden.');
   }
 
-  if (blockPrivate && PRIVATE_RANGES.check(parsed.addr, parsed.family)) {
+  if (
+    blockPrivate &&
+    (PRIVATE_RANGES.check(parsed.addr, parsed.family) ||
+      (parsed.embeddedIpv4 && PRIVATE_RANGES.check(parsed.embeddedIpv4, 'ipv4')))
+  ) {
     throw new Error('Access to private or loopback network addresses is forbidden.');
   }
 }
 
 export interface TargetUrlValidationOptions {
   blockPrivate?: boolean;
-  /** Require HTTPS protocol (e.g., when sending bearer auth tokens in production). */
+  /** Require HTTPS protocol (enforced automatically for remote production targets unless allowInsecureHttp is true). */
   requireHttps?: boolean;
+  /** Explicit policy exception allowing plaintext HTTP targets in production (disallowed when false). */
+  allowInsecureHttp?: boolean;
 }
 
 /** Synchronously validates outbound URL syntax, protocol, obfuscated IP encodings, and hostname literals against SSRF. */
@@ -80,8 +117,17 @@ export function validateSafeTargetUrl(
     throw new Error('Invalid endpoint URL format.');
   }
 
-  if (options.requireHttps && parsed.protocol !== 'https:') {
-    throw new Error('HTTPS endpoint URL is required when authentication tokens are configured.');
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const allowInsecurePolicy =
+    options.allowInsecureHttp === true || process.env.ALLOW_INSECURE_HTTP_DEPS === 'true';
+  const productionRequiresHttps =
+    process.env.NODE_ENV === 'production' &&
+    !allowInsecurePolicy &&
+    (!isLoopbackHostOrIp(host) || blockPrivate);
+  const requireHttps = options.requireHttps ?? productionRequiresHttps;
+
+  if (requireHttps && parsed.protocol !== 'https:') {
+    throw new Error('HTTPS endpoint URL is required in production (or when auth tokens are configured).');
   }
 
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
@@ -91,8 +137,6 @@ export function validateSafeTargetUrl(
   if (parsed.username || parsed.password) {
     throw new Error('Embedded credentials in target URLs are not permitted.');
   }
-
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
 
   // Block alternate IP encodings (pure decimal, hex, octal) and internal DNS suffixes
   if (
@@ -133,7 +177,8 @@ export async function validateSafeTargetUrlAsync(
   const blockPrivate = options.blockPrivate ?? process.env.NODE_ENV === 'production';
   const parsed = validateSafeTargetUrl(rawUrl, {
     blockPrivate,
-    requireHttps: options.requireHttps
+    requireHttps: options.requireHttps,
+    allowInsecureHttp: options.allowInsecureHttp
   });
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
 
@@ -177,6 +222,7 @@ export interface SafePinnedRequestOptions {
   timeoutMs?: number;
   blockPrivate?: boolean;
   requireHttps?: boolean;
+  allowInsecureHttp?: boolean;
 }
 
 export interface SafePinnedResponse {
@@ -208,7 +254,8 @@ export async function safePinnedRequest(
 ): Promise<SafePinnedResponse> {
   const { url, addresses } = await validateSafeTargetUrlAsync(rawUrl, {
     blockPrivate: options.blockPrivate,
-    requireHttps: options.requireHttps
+    requireHttps: options.requireHttps,
+    allowInsecureHttp: options.allowInsecureHttp
   });
 
   const timeoutMs = options.timeoutMs ?? 20000;
@@ -429,7 +476,7 @@ export async function fetchOpenAITools(
   urlOrJson: string,
   authToken?: string,
   timeoutMs: number = 20000,
-  requestOptions: { blockPrivate?: boolean } = {}
+  requestOptions: TargetUrlValidationOptions = {}
 ): Promise<MCPTool[]> {
   const trimmed = urlOrJson.trim();
   if (/^https?:\/\//i.test(trimmed)) {
@@ -443,7 +490,8 @@ export async function fetchOpenAITools(
       headers,
       timeoutMs,
       blockPrivate: requestOptions.blockPrivate,
-      requireHttps: process.env.NODE_ENV === 'production' && Boolean(authToken)
+      allowInsecureHttp: requestOptions.allowInsecureHttp,
+      requireHttps: requestOptions.requireHttps ?? (process.env.NODE_ENV === 'production' && Boolean(authToken) ? true : undefined)
     });
 
     if (res.status < 200 || res.status >= 300) {
@@ -465,7 +513,7 @@ export async function fetchApiTools(
   url: string,
   authToken?: string,
   timeoutMs: number = 20000,
-  requestOptions: { blockPrivate?: boolean } = {}
+  requestOptions: TargetUrlValidationOptions = {}
 ): Promise<MCPTool[]> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (authToken) {
@@ -477,7 +525,8 @@ export async function fetchApiTools(
     headers,
     timeoutMs,
     blockPrivate: requestOptions.blockPrivate,
-    requireHttps: process.env.NODE_ENV === 'production' && Boolean(authToken)
+    allowInsecureHttp: requestOptions.allowInsecureHttp,
+    requireHttps: requestOptions.requireHttps ?? (process.env.NODE_ENV === 'production' && Boolean(authToken) ? true : undefined)
   });
 
   if (res.status < 200 || res.status >= 300) {
@@ -524,12 +573,14 @@ async function fetchMCPToolsViaLegacySse(
   rawUrl: string,
   baseHeaders: Record<string, string>,
   timeoutMs: number,
-  requireHttps: boolean,
-  blockPrivate?: boolean
+  requireHttps: boolean | undefined,
+  blockPrivate?: boolean,
+  allowInsecureHttp?: boolean
 ): Promise<MCPTool[]> {
   const { url: baseUrl, addresses } = await validateSafeTargetUrlAsync(rawUrl, {
     requireHttps,
-    blockPrivate
+    blockPrivate,
+    allowInsecureHttp
   });
   const transport = baseUrl.protocol === 'https:' ? https : http;
   const primary = addresses[0];
@@ -740,10 +791,13 @@ export async function fetchMCPTools(
   url: string,
   authToken?: string,
   timeoutMs: number = 20000,
-  requestOptions: { blockPrivate?: boolean } = {}
+  requestOptions: TargetUrlValidationOptions = {}
 ): Promise<MCPTool[]> {
   const blockPrivate = requestOptions.blockPrivate;
-  const requireHttps = process.env.NODE_ENV === 'production' && Boolean(authToken);
+  const allowInsecureHttp = requestOptions.allowInsecureHttp;
+  const requireHttps =
+    requestOptions.requireHttps ??
+    (process.env.NODE_ENV === 'production' && Boolean(authToken) ? true : undefined);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
@@ -770,6 +824,7 @@ export async function fetchMCPTools(
     body: toolsListBody,
     timeoutMs,
     blockPrivate,
+    allowInsecureHttp,
     requireHttps
   });
 
@@ -786,32 +841,31 @@ export async function fetchMCPTools(
 
   // 2. Legacy HTTP+SSE endpoint detection (server rejects POST on GET-only /sse route with 405)
   if (directResponse.status === 405) {
-    return await fetchMCPToolsViaLegacySse(url, headers, timeoutMs, requireHttps, blockPrivate);
+    return await fetchMCPToolsViaLegacySse(url, headers, timeoutMs, requireHttps, blockPrivate, allowInsecureHttp);
   }
 
   // 3. Stateful Streamable HTTP initialize + Mcp-Session-Id handshake fallback
-  const initBody = JSON.stringify({
-    jsonrpc: '2.0',
-    id: 0,
-    method: 'initialize',
-    params: {
-      protocolVersion: '2025-03-26',
-      capabilities: {},
-      clientInfo: { name: 'unbrekt', version: '2.1.0' }
-    }
-  });
-
   const initResponse = await safePinnedRequest(url, {
     method: 'POST',
     headers,
-    body: initBody,
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 0,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'unbrekt', version: '2.1.0' }
+      }
+    }),
     timeoutMs,
     blockPrivate,
+    allowInsecureHttp,
     requireHttps
   });
 
   if (initResponse.status === 405) {
-    return await fetchMCPToolsViaLegacySse(url, headers, timeoutMs, requireHttps, blockPrivate);
+    return await fetchMCPToolsViaLegacySse(url, headers, timeoutMs, requireHttps, blockPrivate, allowInsecureHttp);
   }
 
   if (initResponse.status < 200 || initResponse.status >= 300) {
@@ -821,7 +875,7 @@ export async function fetchMCPTools(
       (initResponse.status === 404 || initResponse.status === 406) &&
       parsedTarget.pathname.toLowerCase().endsWith('/sse')
     ) {
-      return await fetchMCPToolsViaLegacySse(url, headers, timeoutMs, requireHttps, blockPrivate);
+      return await fetchMCPToolsViaLegacySse(url, headers, timeoutMs, requireHttps, blockPrivate, allowInsecureHttp);
     }
     throw new Error(
       `MCP Server responded with status ${initResponse.status}: ${initResponse.statusText}`
@@ -841,6 +895,7 @@ export async function fetchMCPTools(
     body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
     timeoutMs,
     blockPrivate,
+    allowInsecureHttp,
     requireHttps
   }).catch(() => {});
 
@@ -850,6 +905,7 @@ export async function fetchMCPTools(
     body: toolsListBody,
     timeoutMs,
     blockPrivate,
+    allowInsecureHttp,
     requireHttps
   });
 

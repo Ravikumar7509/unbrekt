@@ -19,10 +19,12 @@ import {
   BillingError,
   GatewayError,
   activatePaidTransaction,
+  claimWebhookEvent,
   computeServerOrderPricing,
   fetchGateway,
   invalidateRazorpayPlanId,
   recomputeUserFallbackPlan,
+  releaseWebhookEventClaim,
   resolveOrCreateRazorpayPlanId
 } from '../services/billingService.js';
 import {
@@ -1085,6 +1087,7 @@ billingRouter.post(
  * Handles both one-time Orders/Payments and recurring Subscriptions lifecycle events.
  */
 billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Promise<void> => {
+  let claimedEventId = '';
   try {
     if (!Buffer.isBuffer(req.body)) {
       res.status(400).json({ error: 'Raw webhook payload buffer is required.' });
@@ -1122,6 +1125,18 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
     }
 
     const eventType = String(event?.event || '');
+    const rawEventIdHeader = req.headers['x-razorpay-event-id'];
+    const rzpEventId =
+      (typeof rawEventIdHeader === 'string' && rawEventIdHeader.trim()) ||
+      (event?.event_id ? String(event.event_id).trim() : '') ||
+      crypto.createHash('sha256').update(req.body).digest('hex');
+
+    const claimed = await claimWebhookEvent('razorpay', rzpEventId, eventType);
+    if (!claimed) {
+      res.status(200).json({ received: true, duplicate: true, event: eventType });
+      return;
+    }
+    claimedEventId = rzpEventId;
     const paymentEntity = event?.payload?.payment?.entity;
     const orderEntity = event?.payload?.order?.entity;
     const subEntity = event?.payload?.subscription?.entity;
@@ -1335,6 +1350,9 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
 
     res.status(200).json({ received: true, event: eventType });
   } catch (err: any) {
+    if (claimedEventId) {
+      await releaseWebhookEventClaim('razorpay', claimedEventId);
+    }
     res.status(500).json({ error: safeErrorMessage(err, 'Razorpay webhook processing failed.') });
   }
 });
@@ -1345,6 +1363,7 @@ billingRouter.post('/webhook/razorpay', async (req: Request, res: Response): Pro
  * Handles both one-time Checkout payments and recurring Subscription invoice/lifecycle events.
  */
 billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promise<void> => {
+  let claimedEventId = '';
   try {
     if (!Buffer.isBuffer(req.body)) {
       res.status(400).json({ error: 'Raw webhook payload buffer is required.' });
@@ -1406,6 +1425,15 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
     }
 
     const eventType = String(event?.type || '');
+    const stripeEventId =
+      (event?.id ? String(event.id).trim() : '') ||
+      crypto.createHash('sha256').update(req.body).digest('hex');
+    const claimed = await claimWebhookEvent('stripe', stripeEventId, eventType);
+    if (!claimed) {
+      res.status(200).json({ received: true, duplicate: true, event: eventType });
+      return;
+    }
+    claimedEventId = stripeEventId;
     const obj = event?.data?.object;
 
     if (
@@ -1640,6 +1668,9 @@ billingRouter.post('/webhook/stripe', async (req: Request, res: Response): Promi
 
     res.status(200).json({ received: true, event: eventType });
   } catch (err: any) {
+    if (claimedEventId) {
+      await releaseWebhookEventClaim('stripe', claimedEventId);
+    }
     res.status(500).json({ error: safeErrorMessage(err, 'Stripe webhook processing failed.') });
   }
 });

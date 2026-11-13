@@ -57,7 +57,7 @@ export async function tryResolveAuth(req: Request): Promise<AuthUserPayload | nu
   if (!token || !transport) return null;
 
   try {
-    const decoded = jwt.verify(token, config.JWT_SECRET) as AuthUserPayload;
+    const decoded = jwt.verify(token, config.JWT_SECRET, { algorithms: ['HS256'] }) as AuthUserPayload;
     if (!decoded?.id) return null;
 
     const dbUser = await User.findById(decoded.id)
@@ -156,7 +156,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   }
 
   try {
-    const decoded = jwt.verify(token, config.JWT_SECRET) as AuthUserPayload;
+    const decoded = jwt.verify(token, config.JWT_SECRET, { algorithms: ['HS256'] }) as AuthUserPayload;
     const dbUser = await User.findById(decoded.id)
       .select('_id email plan role status tokenVersion')
       .lean();

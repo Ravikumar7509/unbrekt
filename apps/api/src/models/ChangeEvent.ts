@@ -15,6 +15,9 @@ export interface IChangeEvent extends Document {
   affectedAgents: string[];
   status: 'open' | 'acknowledged' | 'resolved' | 'muted';
   resolutionNote?: string;
+  ruleVersion?: string;
+  baselineSnapshotId?: Types.ObjectId;
+  approvedChange?: boolean;
   createdAt: Date;
 }
 
@@ -44,9 +47,18 @@ const ChangeEventSchema = new Schema<IChangeEvent>(
       default: 'open',
       index: true
     },
-    resolutionNote: { type: String }
+    resolutionNote: { type: String },
+    ruleVersion: { type: String, trim: true },
+    baselineSnapshotId: { type: Schema.Types.ObjectId, ref: 'Snapshot' },
+    approvedChange: { type: Boolean, default: false }
   },
   { timestamps: { createdAt: true, updatedAt: true } }
 );
+
+ChangeEventSchema.index({ projectId: 1, createdAt: -1 });
+ChangeEventSchema.index({ projectId: 1, status: 1, createdAt: -1 });
+ChangeEventSchema.index({ projectId: 1, category: 1, createdAt: -1 });
+ChangeEventSchema.index({ projectId: 1, risk: 1, createdAt: -1 });
+ChangeEventSchema.index({ dependencyId: 1, createdAt: -1 });
 
 export const ChangeEvent = mongoose.model<IChangeEvent>('ChangeEvent', ChangeEventSchema);

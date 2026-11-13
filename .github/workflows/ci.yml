@@ -39,3 +39,9 @@ jobs:
 
       - name: Run automated test suites
         run: npm test
+
+      - name: Production dependency security audit
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Verify production build artifacts
+        run: npm run preflight

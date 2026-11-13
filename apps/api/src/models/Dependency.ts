@@ -6,6 +6,16 @@ export type DependencySource = 'cloud' | 'cli' | 'dashboard';
 export type CanaryStatus = 'never' | 'passed' | 'failed' | 'blocked_security' | 'skipped';
 export type DependencyAuthType = 'none' | 'bearer' | 'oauth2';
 export type McpOAuthStatus = 'disconnected' | 'connected' | 'expired' | 'error';
+export type BaselineGovernanceStatus = 'unreviewed' | 'pending_approval' | 'approved' | 'drifted';
+
+export interface IBaselineHistoryEntry {
+  snapshotId: Types.ObjectId;
+  hash: string;
+  action: 'approved' | 'rollback';
+  actorEmail: string;
+  note?: string;
+  at: Date;
+}
 
 export interface IMcpOAuthConfig {
   issuer?: string;
@@ -43,7 +53,18 @@ export interface IDependency extends Document {
   lastCanaryCheckedAt?: Date;
   lastScanStatus?: 'first_snapshot' | 'unchanged' | 'changed' | 'error';
   lastError?: string;
+  lastErrorCode?: string;
   lastScannedAt?: Date;
+  lastScanExecutionId?: string;
+  lastAnalyzedRuleVersion?: string;
+  allowInsecureHttp?: boolean;
+  baselineStatus?: BaselineGovernanceStatus;
+  approvedBaselineSnapshotId?: Types.ObjectId;
+  latestSnapshotId?: Types.ObjectId;
+  baselineApprovedBy?: string;
+  baselineApprovedAt?: Date;
+  baselineIntegrityHash?: string;
+  baselineHistory?: IBaselineHistoryEntry[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -116,9 +137,41 @@ const DependencySchema = new Schema<IDependency>(
       default: 'first_snapshot'
     },
     lastError: { type: String },
-    lastScannedAt: { type: Date }
+    lastErrorCode: { type: String, trim: true },
+    lastScannedAt: { type: Date },
+    lastScanExecutionId: { type: String, trim: true },
+    lastAnalyzedRuleVersion: { type: String, trim: true },
+    allowInsecureHttp: { type: Boolean, default: false },
+    baselineStatus: {
+      type: String,
+      enum: ['unreviewed', 'pending_approval', 'approved', 'drifted'],
+      default: 'pending_approval',
+      index: true
+    },
+    approvedBaselineSnapshotId: { type: Schema.Types.ObjectId, ref: 'Snapshot' },
+    latestSnapshotId: { type: Schema.Types.ObjectId, ref: 'Snapshot' },
+    baselineApprovedBy: { type: String, trim: true },
+    baselineApprovedAt: { type: Date },
+    baselineIntegrityHash: { type: String, trim: true },
+    baselineHistory: {
+      type: [
+        {
+          snapshotId: { type: Schema.Types.ObjectId, ref: 'Snapshot', required: true },
+          hash: { type: String, required: true },
+          action: { type: String, enum: ['approved', 'rollback'], required: true },
+          actorEmail: { type: String, required: true },
+          note: { type: String },
+          at: { type: Date, required: true }
+        }
+      ],
+      default: []
+    }
   },
   { timestamps: true }
 );
+
+DependencySchema.index({ projectId: 1, createdAt: -1 });
+DependencySchema.index({ projectId: 1, name: 1 });
+DependencySchema.index({ transport: 1, lastScannedAt: 1 });
 
 export const Dependency = mongoose.model<IDependency>('Dependency', DependencySchema);

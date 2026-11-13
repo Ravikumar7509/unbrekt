@@ -1,5 +1,8 @@
+import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { PaymentTransaction } from '../models/PaymentTransaction.js';
+import { WebhookEvent, type WebhookProvider } from '../models/WebhookEvent.js';
+import { logger } from '../lib/logger.js';
 import {
   SystemConfig,
   applyDiscount,
@@ -1027,4 +1030,145 @@ export async function sweepExpiredSubscriptions(nowMs = Date.now()): Promise<{ c
   }
 
   return { checked: candidates.length, downgraded, renewed };
+}
+
+/**
+ * Claims an idempotency record for an inbound webhook delivery so replays return 200 without duplicate processing.
+ */
+export async function claimWebhookEvent(
+  provider: WebhookProvider,
+  eventId: string,
+  eventType: string
+): Promise<boolean> {
+  const cleanId = (eventId || '').trim();
+  if (!cleanId) return true;
+  if (
+    mongoose.connection.readyState !== 1 &&
+    typeof (WebhookEvent.create as any)?.mock === 'undefined'
+  ) {
+    return true;
+  }
+  try {
+    await WebhookEvent.create({
+      provider,
+      eventId: cleanId,
+      eventType: eventType || 'unknown',
+      processedAt: new Date()
+    });
+    return true;
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      logger.info('webhook.duplicate_ignored', { provider, eventId: cleanId, eventType });
+      return false;
+    }
+    throw err;
+  }
+}
+
+/** Releases a webhook idempotency claim when transient internal processing fails so gateway retries succeed. */
+export async function releaseWebhookEventClaim(
+  provider: WebhookProvider,
+  eventId: string
+): Promise<void> {
+  const cleanId = (eventId || '').trim();
+  if (!cleanId) return;
+  if (
+    mongoose.connection.readyState !== 1 &&
+    typeof (WebhookEvent.deleteOne as any)?.mock === 'undefined'
+  ) {
+    return;
+  }
+  await WebhookEvent.deleteOne({ provider, eventId: cleanId }).catch(() => {});
+}
+
+/**
+ * Reconciles stale pending Razorpay/Stripe checkout transactions against live provider APIs
+ * in case customer closed the browser or webhook delivery was missed.
+ */
+export async function reconcilePendingTransactions(
+  minAgeMinutes = 15,
+  limit = 50
+): Promise<{ checked: number; reconciled: number; expired: number }> {
+  const ageCutoff = new Date(Date.now() - Math.max(1, minAgeMinutes) * 60 * 1000);
+  const expireCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  const pending = await PaymentTransaction.find({
+    status: 'pending',
+    provider: { $in: ['razorpay', 'stripe'] },
+    createdAt: { $lte: ageCutoff }
+  })
+    .sort({ createdAt: 1 })
+    .limit(limit);
+
+  if (pending.length === 0) {
+    return { checked: 0, reconciled: 0, expired: 0 };
+  }
+
+  const runtime = await getEffectiveRuntimeConfig();
+  let reconciled = 0;
+  let expired = 0;
+
+  for (const tx of pending) {
+    try {
+      if (
+        tx.provider === 'razorpay' &&
+        tx.providerOrderId &&
+        runtime.razorpayKeyId &&
+        runtime.razorpayKeySecret
+      ) {
+        const auth = Buffer.from(`${runtime.razorpayKeyId}:${runtime.razorpayKeySecret}`, 'utf8').toString('base64');
+        const list = await fetchGateway<{ items?: any[] }>(
+          `https://api.razorpay.com/v1/orders/${encodeURIComponent(tx.providerOrderId)}/payments`,
+          { headers: { Authorization: `Basic ${auth}` } },
+          'Razorpay',
+          8000
+        ).catch(() => null);
+
+        const captured = list?.items?.find((p: any) => p.status === 'captured');
+        if (captured?.id) {
+          await activatePaidTransaction({
+            txId: tx._id,
+            paymentId: String(captured.id),
+            notes: 'Recovered by server-side Razorpay reconciliation job'
+          });
+          reconciled += 1;
+          continue;
+        }
+      } else if (
+        tx.provider === 'stripe' &&
+        tx.providerSessionId &&
+        runtime.stripeSecretKey
+      ) {
+        const session = await fetchGateway<any>(
+          `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(tx.providerSessionId)}`,
+          { headers: { Authorization: `Bearer ${runtime.stripeSecretKey}` } },
+          'Stripe',
+          8000
+        ).catch(() => null);
+
+        if (session?.payment_status === 'paid') {
+          await activatePaidTransaction({
+            txId: tx._id,
+            paymentId: String(session.payment_intent || session.id),
+            subscriptionId:
+              typeof session.subscription === 'string' ? session.subscription : undefined,
+            notes: 'Recovered by server-side Stripe reconciliation job'
+          });
+          reconciled += 1;
+          continue;
+        }
+      }
+
+      if (tx.createdAt && new Date(tx.createdAt).getTime() < expireCutoff.getTime()) {
+        tx.status = 'failed';
+        tx.notes = `${tx.notes ? `${tx.notes} | ` : ''}Auto-expired after 24h unresolved pending state`;
+        await tx.save();
+        expired += 1;
+      }
+    } catch (err: any) {
+      logger.warn('billing.reconcile_tx_error', { txId: String(tx._id), error: err?.message });
+    }
+  }
+
+  return { checked: pending.length, reconciled, expired };
 }

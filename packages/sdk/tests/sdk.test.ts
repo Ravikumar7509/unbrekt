@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import http from 'node:http';
 import { describe, it } from 'node:test';
 import {
   createUnbrektGuard,
+  UnbrektBaselineError,
   UnbrektDriftError,
   UnbrektSecurityError
 } from '../src/index.js';
@@ -146,6 +150,60 @@ describe('@unbrekt/sdk Runtime Agent Guardrail', () => {
     } finally {
       mockCloud.closeAllConnections?.();
       await new Promise<void>((resolve) => mockCloud.close(() => resolve()));
+    }
+  });
+
+  it('persists signed baseline across restarts, verifies HMAC integrity, and enforces explicit baseline approval', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'unbrekt-sdk-test-'));
+    const baselineFile = path.join(tmpDir, 'baseline.json');
+    const secret = 'test-baseline-hmac-signing-secret-32chars!';
+
+    try {
+      const guard1 = createUnbrektGuard({
+        baselineTools: CLEAN_TOOLS,
+        baselineFile,
+        baselineSigningSecret: secret,
+        approvedBaseline: false,
+        requireApprovedBaseline: true,
+        mode: 'enforce'
+      });
+
+      // Unapproved baseline rejects calls when requireApprovedBaseline=true
+      await assert.rejects(() => guard1.guardToolsList(CLEAN_TOOLS), UnbrektBaselineError);
+
+      await guard1.approveBaseline({ approvedBy: 'secops@unbrekt.com', note: 'Initial audit ok' });
+      const status1 = guard1.getBaselineStatus();
+      assert.equal(status1.status, 'approved');
+      assert.equal(status1.approvedBy, 'secops@unbrekt.com');
+      await guard1.guardToolsList(CLEAN_TOOLS);
+
+      // Restart: new guard instance with NO in-memory baselineTools loads persisted baseline from disk
+      const guard2 = createUnbrektGuard({
+        baselineFile,
+        baselineSigningSecret: secret,
+        requireApprovedBaseline: true,
+        mode: 'enforce'
+      });
+      await guard2.ready();
+      const status2 = guard2.getBaselineStatus();
+      assert.equal(status2.status, 'approved');
+      assert.equal(status2.approvedBy, 'secops@unbrekt.com');
+      await guard2.guardToolsList(CLEAN_TOOLS);
+
+      // Tampering with persisted baseline file MUST fail HMAC integrity verification
+      const rawContent = JSON.parse(await fs.readFile(baselineFile, 'utf8'));
+      rawContent.hash = 'tamperedhash0000';
+      await fs.writeFile(baselineFile, JSON.stringify(rawContent), 'utf8');
+
+      const guard3 = createUnbrektGuard({
+        baselineFile,
+        baselineSigningSecret: secret,
+        requireApprovedBaseline: true,
+        mode: 'enforce'
+      });
+      await assert.rejects(() => guard3.ready(), UnbrektBaselineError);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
 });

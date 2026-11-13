@@ -1,20 +1,25 @@
-import cron from 'node-cron';
+import cron, { type ScheduledTask } from 'node-cron';
 import { config } from './config.js';
-import { Dependency } from './models/Dependency.js';
-import { Project } from './models/Project.js';
-import { User } from './models/User.js';
-import { SystemConfig, getSystemConfig } from './models/SystemConfig.js';
+import { logger } from './lib/logger.js';
+import { SystemConfig } from './models/SystemConfig.js';
+import { sweepExpiredSubscriptions, reconcilePendingTransactions } from './services/billingService.js';
 import { getEffectiveRuntimeConfig } from './services/runtimeConfig.js';
-import { getDynamicPlanLimits, type PlanConfig } from './lib/plans.js';
-import { sweepExpiredSubscriptions } from './services/billingService.js';
-import { runDependencyScan } from './services/scan.js';
+import {
+  enqueueDueScheduledScans,
+  pruneExpiredOperationalData,
+  recoverStaleJobs,
+  startWorkerRuntime
+} from './services/queue.js';
 
 let isTickRunning = false;
 let lastBillingSweepAt = 0;
+let lastRetentionSweepAt = 0;
+let cronTask: ScheduledTask | null = null;
+let embeddedWorkerHandle: { stop: () => Promise<void>; workerId: string } | null = null;
 
 /**
  * Runs asynchronous items through a fixed-size worker pool while stopping cleanly
- * if a safety deadline is exceeded (preventing lock overrun across cron ticks).
+ * if a safety deadline is exceeded. Preserved for utilities and load/concurrency harnesses.
  */
 export async function runBoundedPool<T>(
   items: T[],
@@ -44,143 +49,100 @@ export async function runBoundedPool<T>(
   return { processed, deferred: Math.max(0, items.length - processed) };
 }
 
-/** Initiates periodic cron scanner running according to dynamic SystemConfig and environment configuration. */
-export function startScheduler(): void {
-  const cronPattern = config.SCAN_CRON || '*/5 * * * *';
+/** Runs one coordinator producer tick: acquires lease, sweeps billing/retention, and enqueues due scans. */
+export async function runSchedulerProducerTick(): Promise<void> {
+  if (isTickRunning) return;
+  isTickRunning = true;
+  let acquiredDistributedLock = false;
 
-  cron.schedule(cronPattern, async () => {
-    if (isTickRunning) {
+  try {
+    const runtime = await getEffectiveRuntimeConfig();
+    if (!runtime.scanEnabled) {
       return;
     }
-    isTickRunning = true;
-    let acquiredDistributedLock = false;
 
-    try {
-      const [sys, runtime] = await Promise.all([getSystemConfig(), getEffectiveRuntimeConfig()]);
-      if (!runtime.scanEnabled) {
-        return;
-      }
-
-      // Acquire short distributed lease so multiple API containers do not duplicate scheduled scans
-      const nowDate = new Date();
-      const lockUntil = new Date(nowDate.getTime() + 4 * 60 * 1000);
-      const claimed = await SystemConfig.findOneAndUpdate(
-        {
-          key: 'global',
-          $or: [
-            { schedulerLockUntil: { $exists: false } },
-            { schedulerLockUntil: null },
-            { schedulerLockUntil: { $lt: nowDate } }
-          ]
-        },
-        { $set: { schedulerLockUntil: lockUntil } },
-        { new: true }
-      );
-      if (!claimed) {
-        return;
-      }
-      acquiredDistributedLock = true;
-
-      console.log('[SCHEDULER] Running scheduled dependency scan check...');
-
-      // Throttled every 30 minutes: reconcile expired trials & missed cancellation webhooks
-      if (Date.now() - lastBillingSweepAt >= 30 * 60 * 1000) {
-        lastBillingSweepAt = Date.now();
-        await sweepExpiredSubscriptions().catch((err) =>
-          console.error('[SCHEDULER] Billing expiry sweep error:', err?.message)
-        );
-      }
-
-      // Sort by oldest scanned first; use lean() + batch preloads to eliminate N+1 DB queries
-      const dependencies = await Dependency.find()
-        .select('_id name projectId lastScannedAt transport url')
-        .sort({ lastScannedAt: 1 })
-        .lean();
-
-      if (dependencies.length === 0) return;
-
-      const projectIds = Array.from(new Set(dependencies.map((d) => d.projectId.toString())));
-      const projects = await Project.find({ _id: { $in: projectIds } })
-        .select('_id userId')
-        .lean();
-      const projectUserMap = new Map<string, string>();
-      for (const p of projects) {
-        projectUserMap.set(p._id.toString(), p.userId.toString());
-      }
-
-      const userIds = Array.from(new Set(projects.map((p) => p.userId.toString())));
-      const users = await User.find({ _id: { $in: userIds } })
-        .select('_id plan status')
-        .lean();
-      const userMap = new Map<string, { plan: string; status: string }>();
-      for (const u of users) {
-        userMap.set(u._id.toString(), { plan: u.plan || 'free', status: u.status });
-      }
-
-      const limitsCache = new Map<string, PlanConfig>();
-      const maxConcurrent = Math.max(1, sys.maxConcurrentScans || config.MAX_CONCURRENT_SCANS || 5);
-      const nowMs = Date.now();
-      const dueDependencies: Array<{ id: string; name: string }> = [];
-
-      for (const dep of dependencies) {
-        if (dep.transport === 'stdio' || dep.url?.startsWith('stdio://')) {
-          continue;
-        }
-
-        const ownerUserId = projectUserMap.get(dep.projectId.toString());
-        if (!ownerUserId) continue;
-
-        const user = userMap.get(ownerUserId);
-        if (!user || user.status === 'suspended') continue;
-
-        const plan = user.plan || 'free';
-        let limits = limitsCache.get(plan);
-        if (!limits) {
-          limits = await getDynamicPlanLimits(plan);
-          limitsCache.set(plan, limits);
-        }
-
-        const lastScanned = dep.lastScannedAt ? new Date(dep.lastScannedAt).getTime() : 0;
-        const intervalMs = limits.scanIntervalMinutes * 60 * 1000;
-
-        if (nowMs - lastScanned >= intervalMs) {
-          dueDependencies.push({ id: dep._id.toString(), name: dep.name });
-        }
-      }
-
-      if (dueDependencies.length > 0) {
-        // Leave 30s buffer before the 4-minute distributed lease expires
-        const tickDeadlineMs = Date.now() + 3.5 * 60 * 1000;
-        const summary = await runBoundedPool(
-          dueDependencies,
-          maxConcurrent,
-          async (item) => {
-            console.log(`[SCHEDULER] Scanning dependency "${item.name}" (${item.id})...`);
-            await runDependencyScan(item.id).catch((err) =>
-              console.error(`[SCHEDULER] Error scanning ${item.id}:`, err.message)
-            );
-          },
-          tickDeadlineMs
-        );
-        if (summary.deferred > 0) {
-          console.log(
-            `[SCHEDULER] Processed ${summary.processed} due dependencies within tick window; ${summary.deferred} deferred to next cycle.`
-          );
-        }
-      }
-    } catch (err: any) {
-      console.error('[SCHEDULER] Error in scheduler loop:', err.message);
-    } finally {
-      if (acquiredDistributedLock) {
-        await SystemConfig.updateOne({ key: 'global' }, { $set: { schedulerLockUntil: null } }).catch(
-          () => {}
-        );
-      }
-      isTickRunning = false;
+    const nowDate = new Date();
+    const lockUntil = new Date(nowDate.getTime() + 4 * 60 * 1000);
+    const claimed = await SystemConfig.findOneAndUpdate(
+      {
+        key: 'global',
+        $or: [
+          { schedulerLockUntil: { $exists: false } },
+          { schedulerLockUntil: null },
+          { schedulerLockUntil: { $lt: nowDate } }
+        ]
+      },
+      { $set: { schedulerLockUntil: lockUntil } },
+      { new: true }
+    );
+    if (!claimed) {
+      return;
     }
+    acquiredDistributedLock = true;
+
+    await recoverStaleJobs().catch(() => {});
+
+    // Throttled every 30 minutes: reconcile expired trials & pending checkout transactions
+    if (Date.now() - lastBillingSweepAt >= 30 * 60 * 1000) {
+      lastBillingSweepAt = Date.now();
+      await sweepExpiredSubscriptions().catch((err) =>
+        logger.error('scheduler.billing_sweep_error', { error: err?.message })
+      );
+      await reconcilePendingTransactions().catch((err) =>
+        logger.error('scheduler.reconcile_tx_error', { error: err?.message })
+      );
+    }
+
+    // Throttled every 12 hours: enforce data retention safely
+    if (Date.now() - lastRetentionSweepAt >= 12 * 60 * 60 * 1000) {
+      lastRetentionSweepAt = Date.now();
+      await pruneExpiredOperationalData().catch((err) =>
+        logger.error('scheduler.retention_error', { error: err?.message })
+      );
+    }
+
+    const summary = await enqueueDueScheduledScans();
+    logger.info('scheduler.tick_completed', summary);
+  } catch (err: any) {
+    logger.error('scheduler.tick_error', { error: err?.message });
+  } finally {
+    if (acquiredDistributedLock) {
+      await SystemConfig.updateOne({ key: 'global' }, { $set: { schedulerLockUntil: null } }).catch(
+        () => {}
+      );
+    }
+    isTickRunning = false;
+  }
+}
+
+/** Starts the scheduled producer cron and, unless disabled, the embedded queue worker runtime. */
+export function startScheduler(): void {
+  const cronPattern = config.SCAN_CRON || '*/5 * * * *';
+  cronTask = cron.schedule(cronPattern, () => {
+    void runSchedulerProducerTick();
   });
 
-  console.log(
-    `Scheduler started (Schedule: ${cronPattern}, Max Concurrent: ${config.MAX_CONCURRENT_SCANS})`
-  );
+  if (config.ENABLE_EMBEDDED_WORKER) {
+    embeddedWorkerHandle = startWorkerRuntime({
+      concurrency: config.WORKER_CONCURRENCY || config.MAX_CONCURRENT_SCANS
+    });
+  }
+
+  logger.info('scheduler.started', {
+    cronPattern,
+    embeddedWorker: config.ENABLE_EMBEDDED_WORKER,
+    workerConcurrency: config.WORKER_CONCURRENCY
+  });
+}
+
+/** Gracefully stops cron producer and drains any in-flight embedded worker jobs. */
+export async function stopScheduler(): Promise<void> {
+  if (cronTask) {
+    cronTask.stop();
+    cronTask = null;
+  }
+  if (embeddedWorkerHandle) {
+    await embeddedWorkerHandle.stop();
+    embeddedWorkerHandle = null;
+  }
 }

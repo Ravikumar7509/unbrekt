@@ -71,6 +71,8 @@ function main() {
     ['packages/core/dist/index.js', '@unbrekt/core'],
     ['packages/sdk/dist/index.js', '@unbrekt/sdk'],
     ['apps/api/dist/index.js', '@unbrekt/api'],
+    ['apps/api/dist/worker.js', '@unbrekt/api worker'],
+    ['apps/api/dist/scripts/ensureIndexes.js', '@unbrekt/api db:indexes'],
     ['unbrekt-frontend/dist/index.html', 'unbrekt-frontend']
   ];
   for (const [rel, label] of expectedArtifacts) {
@@ -169,6 +171,29 @@ function main() {
   }
   if ((env.GITHUB_APP_ID && !env.GITHUB_APP_PRIVATE_KEY) || (!env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY)) {
     check('WARN', 'GitHubApp', 'GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY should both be set together');
+  }
+
+  // 9. Worker separation, baseline integrity & observability
+  if (env.ENABLE_EMBEDDED_WORKER === 'false') {
+    check('PASS', 'Worker', 'ENABLE_EMBEDDED_WORKER=false (dedicated standalone worker process mode)');
+  } else if (isProd) {
+    check('WARN', 'Worker', 'ENABLE_EMBEDDED_WORKER is enabled — set ENABLE_EMBEDDED_WORKER=false and run dedicated `worker` service for horizontal isolation');
+  }
+
+  if (env.ALLOW_INSECURE_HTTP_DEPS === 'true') {
+    check(isProd ? 'WARN' : 'PASS', 'Security', 'ALLOW_INSECURE_HTTP_DEPS=true permits non-localhost http:// dependency targets');
+  }
+
+  if (isConfigured(env.METRICS_SECRET) && env.METRICS_SECRET.length >= 16) {
+    check('PASS', 'Metrics', 'METRICS_SECRET is configured for bearer-authenticated /metrics scraping');
+  } else if (isProd) {
+    check('WARN', 'Metrics', 'METRICS_SECRET unset — /metrics relies solely on superadmin session auth');
+  }
+
+  if (isConfigured(env.BASELINE_SIGNING_KEY) && env.BASELINE_SIGNING_KEY.length >= 32) {
+    check('PASS', 'Integrity', 'Dedicated BASELINE_SIGNING_KEY configured for HMAC-signed baselines');
+  } else if (isProd) {
+    check('WARN', 'Integrity', 'BASELINE_SIGNING_KEY unset — falling back to ENCRYPTION_KEY-derived baseline HMAC');
   }
 
   console.log('\nUnbrekt Production Preflight Check\n==================================');

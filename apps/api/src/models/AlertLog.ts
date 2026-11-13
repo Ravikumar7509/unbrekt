@@ -30,4 +30,7 @@ const AlertLogSchema = new Schema<IAlertLog>(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
+AlertLogSchema.index({ userId: 1, createdAt: -1 });
+AlertLogSchema.index({ createdAt: -1 });
+
 export const AlertLog = mongoose.model<IAlertLog>('AlertLog', AlertLogSchema);

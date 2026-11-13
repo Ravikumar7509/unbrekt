@@ -1,5 +1,83 @@
 version: '3.8'
 
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '20m'
+    max-file: '5'
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  PORT: 4730
+  MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_INITDB_ROOT_USERNAME:-unbrekt_admin}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/unbrekt?authSource=admin}
+  MONGO_MAX_POOL_SIZE: ${MONGO_MAX_POOL_SIZE:-25}
+  MONGO_MIN_POOL_SIZE: ${MONGO_MIN_POOL_SIZE:-5}
+  MONGO_AUTO_INDEX: ${MONGO_AUTO_INDEX:-false}
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET environment variable must be provided}
+  JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+  ADMIN_JWT_EXPIRES_IN: ${ADMIN_JWT_EXPIRES_IN:-1d}
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY environment variable must be provided}
+  BASELINE_SIGNING_KEY: ${BASELINE_SIGNING_KEY:-}
+  METRICS_SECRET: ${METRICS_SECRET:-}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+  TRUST_CF_CONNECTING_IP: ${TRUST_CF_CONNECTING_IP:-false}
+  ALLOW_INSECURE_HTTP_DEPS: ${ALLOW_INSECURE_HTTP_DEPS:-false}
+  API_URL: ${API_URL:-https://api.unbrekt.com}
+  APP_URL: ${APP_URL:-https://unbrekt.com}
+  SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
+  ADMIN_UPGRADE_SECRET: ${ADMIN_UPGRADE_SECRET:-}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+  GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  EMAIL_FROM: ${EMAIL_FROM:-Unbrekt <alerts@unbrekt.com>}
+  EMAIL_NOREPLY_FROM: ${EMAIL_NOREPLY_FROM:-Unbrekt <noreply@unbrekt.com>}
+  EMAIL_SUPPORT_FROM: ${EMAIL_SUPPORT_FROM:-Unbrekt <support@unbrekt.com>}
+  EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-support@unbrekt.com}
+  PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
+  PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-upi_qr}
+  UPI_VPA: ${UPI_VPA:-}
+  UPI_PAYEE_NAME: ${UPI_PAYEE_NAME:-Unbrekt}
+  RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+  RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+  RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+  STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+  TURNSTILE_ENABLED: ${TURNSTILE_ENABLED:-auto}
+  TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+  TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+  TURNSTILE_SECONDARY_SECRET_KEY: ${TURNSTILE_SECONDARY_SECRET_KEY:-}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-auto}
+  ENABLE_PUBLIC_SIGNUP: ${ENABLE_PUBLIC_SIGNUP:-true}
+  ENABLE_GOOGLE_AUTH: ${ENABLE_GOOGLE_AUTH:-true}
+  ENABLE_GITHUB_AUTH: ${ENABLE_GITHUB_AUTH:-true}
+  SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@unbrekt.com}
+  APP_TAGLINE: ${APP_TAGLINE:-Nothing breaks in production.}
+  SCAN_ENABLED: ${SCAN_ENABLED:-true}
+  SCAN_CRON: ${SCAN_CRON:-*/5 * * * *}
+  SCAN_TIMEOUT_MS: ${SCAN_TIMEOUT_MS:-20000}
+  MAX_CONCURRENT_SCANS: ${MAX_CONCURRENT_SCANS:-5}
+  WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
+  WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+  WORKER_LEASE_MS: ${WORKER_LEASE_MS:-60000}
+  WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:-3}
+  MAX_TENANT_CONCURRENT_SCANS: ${MAX_TENANT_CONCURRENT_SCANS:-3}
+  MAX_TENANT_QUEUED_JOBS: ${MAX_TENANT_QUEUED_JOBS:-250}
+  MAX_GLOBAL_QUEUED_JOBS: ${MAX_GLOBAL_QUEUED_JOBS:-5000}
+  SNAPSHOT_RETENTION_DAYS: ${SNAPSHOT_RETENTION_DAYS:-90}
+  LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-90}
+  GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+  GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
+  GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+  GITHUB_APP_WEBHOOK_SECRET: ${GITHUB_APP_WEBHOOK_SECRET:-}
+  ERROR_WEBHOOK_URL: ${ERROR_WEBHOOK_URL:-}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+
 services:
   mongodb:
     image: mongo:6.0
@@ -13,6 +91,7 @@ services:
       - '127.0.0.1:27017:27017'
     volumes:
       - mongo-data:/data/db
+    logging: *default-logging
     healthcheck:
       test: ['CMD-SHELL', 'mongosh --quiet -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand(''ping'').ok" | grep -q 1']
       interval: 10s
@@ -29,56 +108,46 @@ services:
     container_name: unbrekt-api
     restart: always
     environment:
-      NODE_ENV: production
-      PORT: 4730
-      MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_INITDB_ROOT_USERNAME:-unbrekt_admin}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/unbrekt?authSource=admin}
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET environment variable must be provided}
-      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
-      ADMIN_JWT_EXPIRES_IN: ${ADMIN_JWT_EXPIRES_IN:-1d}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY environment variable must be provided}
-      API_URL: ${API_URL:-https://api.unbrekt.com}
-      APP_URL: ${APP_URL:-https://unbrekt.com}
-      SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}
-      ADMIN_UPGRADE_SECRET: ${ADMIN_UPGRADE_SECRET:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
-      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
-      EMAIL_FROM: ${EMAIL_FROM:-Unbrekt <alerts@unbrekt.com>}
-      EMAIL_NOREPLY_FROM: ${EMAIL_NOREPLY_FROM:-Unbrekt <noreply@unbrekt.com>}
-      EMAIL_SUPPORT_FROM: ${EMAIL_SUPPORT_FROM:-Unbrekt <support@unbrekt.com>}
-      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-support@unbrekt.com}
-      PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-false}
-      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-upi_qr}
-      UPI_VPA: ${UPI_VPA:-}
-      UPI_PAYEE_NAME: ${UPI_PAYEE_NAME:-Unbrekt}
-      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
-      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
-      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
-      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
-      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
-      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
-      TURNSTILE_ENABLED: ${TURNSTILE_ENABLED:-auto}
-      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
-      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
-      TURNSTILE_SECONDARY_SECRET_KEY: ${TURNSTILE_SECONDARY_SECRET_KEY:-}
-      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-auto}
-      ENABLE_PUBLIC_SIGNUP: ${ENABLE_PUBLIC_SIGNUP:-true}
-      ENABLE_GOOGLE_AUTH: ${ENABLE_GOOGLE_AUTH:-true}
-      ENABLE_GITHUB_AUTH: ${ENABLE_GITHUB_AUTH:-true}
-      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@unbrekt.com}
-      APP_TAGLINE: ${APP_TAGLINE:-Nothing breaks in production.}
-      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
-      GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
-      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
-      GITHUB_APP_WEBHOOK_SECRET: ${GITHUB_APP_WEBHOOK_SECRET:-}
-      ERROR_WEBHOOK_URL: ${ERROR_WEBHOOK_URL:-}
-      SENTRY_DSN: ${SENTRY_DSN:-}
+      <<: *backend-env
+      ENABLE_EMBEDDED_WORKER: ${ENABLE_EMBEDDED_WORKER:-false}
     ports:
       - '127.0.0.1:4730:4730'
+    logging: *default-logging
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4730/readyz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - unbrekt-net
+
+  # Dedicated scanner worker pool — scale horizontally via: docker compose up -d --scale worker=3
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    command: ['node', 'apps/api/dist/worker.js']
+    restart: always
+    environment:
+      <<: *backend-env
+      ENABLE_EMBEDDED_WORKER: 'false'
+    logging: *default-logging
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "const fs=require('fs');const ok=fs.readdirSync('/proc').filter(d=>/^\\d+$/.test(d)).some(p=>{try{return fs.readFileSync('/proc/'+p+'/cmdline','utf8').includes('worker.js')}catch{return false}});process.exit(ok?0:1)"
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     depends_on:
       mongodb:
         condition: service_healthy
@@ -99,8 +168,10 @@ services:
     restart: always
     ports:
       - '127.0.0.1:7509:7509'
+    logging: *default-logging
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     networks:
       - unbrekt-net
 

@@ -28,7 +28,13 @@ import {
 import { canCreateProject, canAddDependency, getDynamicPlanLimits } from '../lib/plans.js';
 import { acquireQuotaLock } from '../lib/quotaLock.js';
 import { decryptToken, encryptToken } from '../lib/crypto.js';
-import { runDependencyScan } from '../services/scan.js';
+import { verifyBaselineRecordSignature } from '../lib/baselineSigning.js';
+import { enqueueScanJob } from '../services/queue.js';
+import {
+  approveDependencyBaseline,
+  rollbackDependencyBaseline,
+  runDependencyScan
+} from '../services/scan.js';
 import {
   dispatchEmail,
   sendSlackTestNotification,
@@ -455,14 +461,37 @@ projectsRouter.post(
   }
 );
 
+function parsePaginationQuery(req: Request, defaultLimit = 200) {
+  const hasExplicitPagination = req.query.page !== undefined || req.query.limit !== undefined;
+  const page = Math.max(1, Math.min(10_000, Math.floor(Number(req.query.page) || 1)));
+  const limit = Math.max(1, Math.min(200, Math.floor(Number(req.query.limit) || defaultLimit)));
+  const paginated = req.query.paginated === '1' || req.query.paginated === 'true';
+  return { page, limit, skip: (page - 1) * limit, hasExplicitPagination, paginated };
+}
+
 /** Returns all projects owned by or shared with the authenticated user. */
 projectsRouter.get('/', async (req: Request, res: Response): Promise<void> => {
   try {
-    const projects = await Project.find(buildAccessibleProjectFilter(req.user!.id))
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean();
-    res.status(200).json(projects.map((p) => sanitizeProjectForResponse(p, req.user!.id)));
+    const filter = buildAccessibleProjectFilter(req.user!.id);
+    const { page, limit, skip, paginated } = parsePaginationQuery(req);
+    const query = Project.find(filter).sort({ createdAt: -1 });
+    if (page > 1 && typeof (query as any).skip === 'function') {
+      query.skip(skip);
+    }
+    const projects = await query.limit(limit).lean();
+    const mapped = projects.map((p) => sanitizeProjectForResponse(p, req.user!.id));
+    res.setHeader('X-Page', String(page));
+    res.setHeader('X-Limit', String(limit));
+    if (paginated) {
+      const total = await Project.countDocuments(filter);
+      res.setHeader('X-Total-Count', String(total));
+      res.status(200).json({
+        items: mapped,
+        pagination: { page, limit, total, hasMore: skip + mapped.length < total }
+      });
+      return;
+    }
+    res.status(200).json(mapped);
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch projects') });
   }
@@ -631,10 +660,18 @@ projectsRouter.post(
   '/:id/members/invite',
   requireInteractiveSession,
   async (req: Request, res: Response): Promise<void> => {
+    let quotaLock: Awaited<ReturnType<typeof acquireQuotaLock>> | null = null;
     try {
       const access = await verifyProjectOwnership(req.params.id, req.user!.id, 'admin');
       if (!access.ok) {
         res.status(access.status).json({ error: access.error });
+        return;
+      }
+
+      const ownerQuotaId = access.project.userId.toString();
+      quotaLock = await acquireQuotaLock(ownerQuotaId);
+      if (!quotaLock.acquired) {
+        res.status(429).json({ error: 'Another team invite request is in progress. Please wait.' });
         return;
       }
 
@@ -716,6 +753,10 @@ projectsRouter.post(
       });
     } catch (err: any) {
       res.status(500).json({ error: safeErrorMessage(err, 'Failed to create team invitation') });
+    } finally {
+      if (quotaLock) {
+        await quotaLock.release();
+      }
     }
   }
 );
@@ -894,13 +935,28 @@ projectsRouter.get('/:id/dependencies', async (req: Request, res: Response): Pro
       return;
     }
 
-    const dependencies = await Dependency.find({ projectId: access.project._id })
-      .select(
-        '-encryptedAuthToken -encryptedOAuthAccessToken -encryptedOAuthRefreshToken -oauthConfig.encryptedClientSecret'
-      )
-      .limit(200)
-      .lean();
-    res.status(200).json(dependencies.map((d) => sanitizeDependencyForResponse(d)));
+    const filter = { projectId: access.project._id };
+    const { page, limit, skip, paginated } = parsePaginationQuery(req);
+    const query = Dependency.find(filter).select(
+      '-encryptedAuthToken -encryptedOAuthAccessToken -encryptedOAuthRefreshToken -oauthConfig.encryptedClientSecret'
+    );
+    if (page > 1 && typeof (query as any).skip === 'function') {
+      query.skip(skip);
+    }
+    const dependencies = await query.limit(limit).lean();
+    const mapped = dependencies.map((d) => sanitizeDependencyForResponse(d));
+    res.setHeader('X-Page', String(page));
+    res.setHeader('X-Limit', String(limit));
+    if (paginated) {
+      const total = await Dependency.countDocuments(filter);
+      res.setHeader('X-Total-Count', String(total));
+      res.status(200).json({
+        items: mapped,
+        pagination: { page, limit, total, hasMore: skip + mapped.length < total }
+      });
+      return;
+    }
+    res.status(200).json(mapped);
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch dependencies') });
   }
@@ -1413,7 +1469,7 @@ projectsRouter.delete(
   }
 );
 
-/** Manually triggers a dependency scan to inspect changes. */
+/** Manually triggers a dependency scan (synchronous by default, or durable queue when `?async=true`). */
 projectsRouter.post(
   '/:id/dependencies/:depId/scan',
   actionLimiter,
@@ -1440,10 +1496,200 @@ projectsRouter.post(
         return;
       }
 
+      const asyncMode = req.query.async === 'true' || req.body?.async === true;
+      if (asyncMode) {
+        const queued = await enqueueScanJob({
+          dependencyId: dependency._id,
+          projectId: access.project._id,
+          tenantUserId: access.project.userId,
+          trigger: 'manual'
+        });
+        res.status(202).json({ ...queued, status: queued.queued ? 'queued' : queued.reason });
+        return;
+      }
+
       const result = await runDependencyScan(dependency._id.toString());
       res.status(200).json(result);
     } catch (err: any) {
       res.status(500).json({ error: safeErrorMessage(err, 'Scan failed') });
+    }
+  }
+);
+
+const baselineActionSchema = z.object({
+  snapshotId: z.string().regex(/^[a-fA-F0-9]{24}$/, 'Invalid snapshot ID format').optional(),
+  note: z.string().max(400).optional()
+});
+
+const baselineRollbackSchema = z.object({
+  snapshotId: z.string().regex(/^[a-fA-F0-9]{24}$/, 'Valid historical snapshotId is required'),
+  note: z.string().max(400).optional()
+});
+
+/** Returns baseline trust status, approved snapshot integrity verification, and baseline history. */
+projectsRouter.get(
+  '/:id/dependencies/:depId/baseline',
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const access = await verifyProjectOwnership(req.params.id, req.user!.id, 'viewer');
+      if (!access.ok) {
+        res.status(access.status).json({ error: access.error });
+        return;
+      }
+      if (!isValidObjectId(req.params.depId)) {
+        res.status(404).json({ error: 'Dependency not found' });
+        return;
+      }
+      const dependency = await Dependency.findOne({
+        _id: req.params.depId,
+        projectId: access.project._id
+      }).lean();
+      if (!dependency) {
+        res.status(404).json({ error: 'Dependency not found' });
+        return;
+      }
+
+      const [approvedSnapshot, recentSnapshots] = await Promise.all([
+        dependency.approvedBaselineSnapshotId
+          ? Snapshot.findOne({
+              _id: dependency.approvedBaselineSnapshotId,
+              dependencyId: dependency._id
+            })
+              .select('_id hash ruleVersion integrityHash createdAt')
+              .lean()
+          : null,
+        Snapshot.find({ dependencyId: dependency._id })
+          .select('_id hash ruleVersion isApprovedBaseline commitState createdAt')
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .lean()
+      ]);
+
+      const integrityVerified = approvedSnapshot
+        ? verifyBaselineRecordSignature({
+            dependencyId: String(dependency._id),
+            snapshotId: String(approvedSnapshot._id),
+            hash: approvedSnapshot.hash,
+            ruleVersion: approvedSnapshot.ruleVersion,
+            signature: dependency.baselineIntegrityHash || approvedSnapshot.integrityHash
+          })
+        : false;
+
+      res.status(200).json({
+        dependencyId: String(dependency._id),
+        baselineStatus: dependency.baselineStatus || 'unreviewed',
+        approvedBaselineSnapshotId: dependency.approvedBaselineSnapshotId
+          ? String(dependency.approvedBaselineSnapshotId)
+          : null,
+        latestSnapshotId: dependency.latestSnapshotId ? String(dependency.latestSnapshotId) : null,
+        baselineApprovedBy: dependency.baselineApprovedBy || null,
+        baselineApprovedAt: dependency.baselineApprovedAt || null,
+        integrityVerified,
+        baselineHistory: dependency.baselineHistory || [],
+        recentSnapshots
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to inspect dependency baseline') });
+    }
+  }
+);
+
+/** Explicitly approves a snapshot as the signed trusted contract baseline for a dependency. */
+projectsRouter.post(
+  '/:id/dependencies/:depId/baseline/approve',
+  requireInteractiveSession,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const access = await verifyProjectOwnership(req.params.id, req.user!.id, 'admin');
+      if (!access.ok) {
+        res.status(access.status).json({ error: access.error });
+        return;
+      }
+      if (!isValidObjectId(req.params.depId)) {
+        res.status(404).json({ error: 'Dependency not found' });
+        return;
+      }
+      const parse = baselineActionSchema.safeParse(req.body || {});
+      if (!parse.success) {
+        res.status(400).json({ error: parse.error.issues[0]?.message || 'Invalid baseline approval payload' });
+        return;
+      }
+
+      const dependency = await Dependency.findOne({
+        _id: req.params.depId,
+        projectId: access.project._id
+      });
+      if (!dependency) {
+        res.status(404).json({ error: 'Dependency not found' });
+        return;
+      }
+
+      const result = await approveDependencyBaseline({
+        dependency,
+        snapshotId: parse.data.snapshotId,
+        actorEmail: req.user!.email,
+        note: parse.data.note
+      });
+
+      res.status(200).json({
+        success: true,
+        baselineStatus: dependency.baselineStatus,
+        ...result
+      });
+    } catch (err: any) {
+      res.status(err?.status || 500).json({
+        error: safeErrorMessage(err, 'Failed to approve dependency baseline')
+      });
+    }
+  }
+);
+
+/** Rolls back the active signed trust baseline to an earlier verified historical snapshot. */
+projectsRouter.post(
+  '/:id/dependencies/:depId/baseline/rollback',
+  requireInteractiveSession,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const access = await verifyProjectOwnership(req.params.id, req.user!.id, 'admin');
+      if (!access.ok) {
+        res.status(access.status).json({ error: access.error });
+        return;
+      }
+      if (!isValidObjectId(req.params.depId)) {
+        res.status(404).json({ error: 'Dependency not found' });
+        return;
+      }
+      const parse = baselineRollbackSchema.safeParse(req.body || {});
+      if (!parse.success) {
+        res.status(400).json({ error: parse.error.issues[0]?.message || 'Invalid baseline rollback payload' });
+        return;
+      }
+
+      const dependency = await Dependency.findOne({
+        _id: req.params.depId,
+        projectId: access.project._id
+      });
+      if (!dependency) {
+        res.status(404).json({ error: 'Dependency not found' });
+        return;
+      }
+
+      const result = await rollbackDependencyBaseline({
+        dependency,
+        snapshotId: parse.data.snapshotId,
+        actorEmail: req.user!.email,
+        note: parse.data.note
+      });
+
+      res.status(200).json({
+        success: true,
+        baselineStatus: dependency.baselineStatus,
+        ...result
+      });
+    } catch (err: any) {
+      res.status(err?.status || 500).json({
+        error: safeErrorMessage(err, 'Failed to roll back dependency baseline')
+      });
     }
   }
 );
@@ -1457,11 +1703,26 @@ projectsRouter.get('/:id/changes', async (req: Request, res: Response): Promise<
       return;
     }
 
-    const changes = await ChangeEvent.find({ projectId: access.project._id })
+    const filter = { projectId: access.project._id };
+    const { page, limit, skip, paginated } = parsePaginationQuery(req);
+    const query = ChangeEvent.find(filter)
       .populate('dependencyId', 'name url')
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean();
+      .sort({ createdAt: -1 });
+    if (page > 1 && typeof (query as any).skip === 'function') {
+      query.skip(skip);
+    }
+    const changes = await query.limit(limit).lean();
+    res.setHeader('X-Page', String(page));
+    res.setHeader('X-Limit', String(limit));
+    if (paginated) {
+      const total = await ChangeEvent.countDocuments(filter);
+      res.setHeader('X-Total-Count', String(total));
+      res.status(200).json({
+        items: changes,
+        pagination: { page, limit, total, hasMore: skip + changes.length < total }
+      });
+      return;
+    }
     res.status(200).json(changes);
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch change history') });

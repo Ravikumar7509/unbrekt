@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -5,13 +6,19 @@ import { rateLimit } from 'express-rate-limit';
 import mongoose from 'mongoose';
 import { safePinnedRequest, validateSafeTargetUrlAsync } from '@unbrekt/core';
 import { config } from './config.js';
+import { checkDbReadiness, connectDb, disconnectDb } from './lib/db.js';
+import { logger, runWithLogContext } from './lib/logger.js';
+import { formatPrometheusMetrics, getMetricsSnapshot, recordHttpMetric } from './lib/metrics.js';
+import { timingSafeCompareStrings } from './lib/security.js';
 import { dispatchSentryErrorEvent } from './lib/telemetry.js';
+import { tryResolveAuth } from './middleware/auth.js';
 import {
   CSRF_COOKIE_NAME,
   parseCookieValue,
   SESSION_COOKIE_NAME,
   verifyDoubleSubmitCsrf
 } from './lib/authCookies.js';
+import { getQueueOverviewStats } from './services/queue.js';
 import { getEffectiveRuntimeConfig } from './services/runtimeConfig.js';
 import authRouter from './routes/auth.js';
 import projectsRouter from './routes/projects.js';
@@ -24,13 +31,40 @@ import cliRouter from './routes/cli.js';
 import publicRouter from './routes/public.js';
 import mcpOAuthCallbackRouter from './routes/mcpOAuthCallback.js';
 import { billingRouter } from './routes/billing.js';
-import { startScheduler } from './scheduler.js';
+import { startScheduler, stopScheduler } from './scheduler.js';
 
 const app = express();
 
 // Trust configured reverse proxy hops (default 1: Cloudflare, NGINX, Render, Railway)
 app.set('trust proxy', config.TRUST_PROXY_HOPS);
 app.disable('x-powered-by');
+
+// Correlate every HTTP request with an X-Request-Id, AsyncLocalStorage log context & latency telemetry
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const rawReqId = req.headers['x-request-id'];
+  const requestId =
+    typeof rawReqId === 'string' && /^[A-Za-z0-9_.-]{8,64}$/.test(rawReqId.trim())
+      ? rawReqId.trim()
+      : crypto.randomUUID();
+  res.setHeader('X-Request-Id', requestId);
+  const startedAt = Date.now();
+
+  runWithLogContext({ service: 'api', requestId }, () => {
+    res.on('finish', () => {
+      const durationMs = Date.now() - startedAt;
+      recordHttpMetric(res.statusCode, durationMs);
+      if (res.statusCode >= 500) {
+        logger.error('http.request_error', {
+          method: req.method,
+          path: req.originalUrl || req.path,
+          statusCode: res.statusCode,
+          durationMs
+        });
+      }
+    });
+    next();
+  });
+});
 
 // HTTP security headers
 app.use(
@@ -66,7 +100,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token']
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Request-Id']
   })
 );
 
@@ -90,6 +124,8 @@ const SAFE_JSON_SCHEMA_DOLLAR_KEYS = new Set([
   '$anchor',
   '$dynamicRef',
   '$dynamicAnchor',
+  '$recursiveRef',
+  '$recursiveAnchor',
   '$vocabulary'
 ]);
 const SCHEMA_SUBTREE_KEYS = new Set(['tools', 'inputSchema', 'outputSchema', 'annotations']);
@@ -288,6 +324,99 @@ app.get('/health', async (_req: Request, res: Response) => {
   }
 });
 
+// Kubernetes / container liveness probe (process running)
+app.get('/healthz', (_req: Request, res: Response) => {
+  res.status(200).json({
+    ok: true,
+    status: 'alive',
+    pid: process.pid,
+    uptimeSeconds: Math.round(process.uptime())
+  });
+});
+
+// Readiness probe verifying live MongoDB ping connectivity and operational runtime state
+app.get('/readyz', async (_req: Request, res: Response) => {
+  const dbReady = await checkDbReadiness();
+  if (!dbReady.ok) {
+    res.status(503).json({
+      ok: false,
+      status: 'not_ready',
+      database: 'disconnected',
+      error: dbReady.error || 'Database readiness probe failed'
+    });
+    return;
+  }
+
+  const [runtime, queue] = await Promise.all([
+    getEffectiveRuntimeConfig().catch(() => null),
+    getQueueOverviewStats().catch(() => null)
+  ]);
+
+  res.status(200).json({
+    ok: !runtime?.maintenanceMode,
+    status: runtime?.maintenanceMode ? 'maintenance' : 'ready',
+    database: { status: 'connected', latencyMs: dbReady.latencyMs },
+    embeddedWorker: config.ENABLE_EMBEDDED_WORKER,
+    queue: queue
+      ? {
+          queued: queue.queued,
+          running: queue.running,
+          deadLetter: queue.deadLetter,
+          activeWorkers: queue.workers?.length || 0
+        }
+      : null
+  });
+});
+
+// Operational Prometheus / JSON metrics endpoint (protected by METRICS_SECRET or Admin session)
+app.get('/metrics', async (req: Request, res: Response) => {
+  const metricsSecret = (config.METRICS_SECRET || '').trim();
+  const headerSecret =
+    (typeof req.headers['x-metrics-secret'] === 'string' && req.headers['x-metrics-secret'].trim()) ||
+    (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : '');
+
+  let authorized = Boolean(
+    metricsSecret && headerSecret && timingSafeCompareStrings(headerSecret, metricsSecret)
+  );
+  if (!authorized) {
+    const authUser = await tryResolveAuth(req);
+    authorized = Boolean(authUser && authUser.role === 'admin');
+  }
+
+  if (!authorized) {
+    res.status(403).json({ error: 'Metrics access requires administrator privileges or METRICS_SECRET.' });
+    return;
+  }
+
+  const queue =
+    mongoose.connection.readyState === 1
+      ? await getQueueOverviewStats().catch(() => ({ queued: 0, running: 0, deadLetter: 0, completed: 0, outboxPending: 0, outboxDeadLetter: 0, workers: [] }))
+      : { queued: 0, running: 0, deadLetter: 0, completed: 0, outboxPending: 0, outboxDeadLetter: 0, workers: [] };
+
+  const wantsPrometheus =
+    req.query.format === 'prometheus' ||
+    (req.headers.accept || '').includes('text/plain') ||
+    (req.headers.accept || '').includes('application/openmetrics-text');
+
+  if (wantsPrometheus) {
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.status(200).send(formatPrometheusMetrics(queue));
+    return;
+  }
+
+  res.status(200).json({
+    metrics: getMetricsSnapshot(),
+    queue: {
+      queued: queue.queued,
+      running: queue.running,
+      deadLetter: queue.deadLetter,
+      outboxPending: queue.outboxPending,
+      outboxDeadLetter: queue.outboxDeadLetter,
+      activeWorkers: queue.workers?.length || 0
+    }
+  });
+});
+
 // Mount API routes
 app.use('/api/auth', authRouter);
 app.use('/api/projects', projectsRouter);
@@ -372,25 +501,43 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
   });
 });
 
-/** Initializes MongoDB connection, starts Express server, and fires background scheduler. */
+/** Initializes MongoDB connection, starts Express server, fires background scheduler, and wires clean shutdown. */
 async function bootstrap(): Promise<void> {
   try {
-    await mongoose.connect(config.MONGODB_URI, {
-      serverSelectionTimeoutMS: 5000
-    });
-    console.log('MongoDB connected');
+    await connectDb();
   } catch (err: any) {
-    console.error('MongoDB connection failed:', err.message);
-    console.warn(
-      'Tip: Verify your MONGODB_URI in apps/api/.env or ensure your MongoDB service / Atlas IP is configured.'
-    );
+    logger.error('db.bootstrap_error', { error: err?.message });
   }
 
-  // Start HTTP server
-  app.listen(config.PORT, () => {
-    console.log(`API on :${config.PORT} (${config.NODE_ENV}) | APP_URL=${config.APP_URL} | API_URL=${config.API_URL}`);
+  const server = app.listen(config.PORT, () => {
+    logger.info('api.listening', {
+      port: config.PORT,
+      env: config.NODE_ENV,
+      appUrl: config.APP_URL,
+      apiUrl: config.API_URL,
+      embeddedWorker: config.ENABLE_EMBEDDED_WORKER
+    });
     startScheduler();
   });
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info('api.shutdown_signal', { signal });
+
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      setTimeout(resolve, 10_000).unref();
+    });
+
+    await stopScheduler();
+    await disconnectDb();
+    process.exit(0);
+  };
+
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
 }
 
 if (config.NODE_ENV !== 'test' && process.env.UNBREKT_SKIP_BOOTSTRAP !== '1') {

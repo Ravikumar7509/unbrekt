@@ -1,6 +1,10 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   analyzeToolsSecurity,
   calculateToolsHash,
+  deterministicStringify,
   diffSnapshots,
   type ChangeItem,
   type DiffResult,
@@ -10,6 +14,23 @@ import {
 
 export type GuardMode = 'enforce' | 'monitor';
 export type BlockingSeverity = 'medium' | 'high' | 'critical';
+export type BaselineTrustStatus = 'none' | 'pending_approval' | 'approved';
+
+export interface PersistedBaselineRecord {
+  version: number;
+  status: Exclude<BaselineTrustStatus, 'none'>;
+  hash: string;
+  tools: MCPTool[];
+  approvedBy?: string;
+  approvedAt?: string;
+  savedAt: string;
+  signature?: string;
+}
+
+export interface BaselineStore {
+  load: () => PersistedBaselineRecord | null | Promise<PersistedBaselineRecord | null>;
+  save: (record: PersistedBaselineRecord) => void | Promise<void>;
+}
 
 export interface CloudPushConfig {
   /** Scoped Unbrekt CLI API key (`ubk_...`). */
@@ -29,11 +50,21 @@ export interface CloudPushConfig {
 export interface UnbrektGuardOptions {
   /** `enforce` (default) throws before poisoned/drifted calls execute; `monitor` emits telemetry and lets execution proceed. */
   mode?: GuardMode;
-  /** Initial trusted baseline tool schemas. When omitted and `pinFirstSnapshot` is true, the first verified `tools/list` becomes baseline. */
+  /** Initial trusted baseline tool schemas. When omitted and `pinFirstSnapshot` is true, first clean snapshot becomes pending baseline. */
   baselineTools?: MCPTool[];
   /** Optional SHA-256 contract hash expected when no baseline array is supplied. */
   baselineHash?: string;
-  /** Automatically pin the first verified snapshot as baseline in memory when `baselineTools` is not provided (default: `true`). */
+  /** Optional file path storing signed/persistent baseline state across restarts. */
+  baselineFile?: string;
+  /** Optional custom baseline store adapter (overrides `baselineFile`). */
+  baselineStore?: BaselineStore;
+  /** Optional HMAC-SHA256 signing secret protecting persisted baseline integrity against tampering. */
+  baselineSigningSecret?: string;
+  /** Require an explicitly approved baseline before allowing tool calls in enforce mode (default: `false`). */
+  requireApprovedBaseline?: boolean;
+  /** Whether initial `baselineTools` / `baselineHash` is already trusted (default: `true`; set `false` to require `approveBaseline()`). */
+  approvedBaseline?: boolean;
+  /** Automatically pin the first verified snapshot as baseline when no baseline is loaded (default: `true`). */
   pinFirstSnapshot?: boolean;
   /** Block/flag high/critical tool-poisoning findings (default: `true`). */
   failOnSecurity?: boolean;
@@ -52,6 +83,8 @@ export interface GuardVerificationResult {
   mode: GuardMode;
   hash: string;
   baselineHash?: string;
+  baselineStatus: BaselineTrustStatus;
+  unreviewedChanges: boolean;
   toolCount: number;
   securityFindings: SecurityFinding[];
   diff?: DiffResult;
@@ -88,12 +121,68 @@ export class UnbrektDriftError extends Error {
   }
 }
 
+/** Raised when baseline integrity signature fails or an approved baseline is required before tool execution. */
+export class UnbrektBaselineError extends Error {
+  readonly code = 'UNBREKT_BASELINE_UNTRUSTED';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnbrektBaselineError';
+  }
+}
+
 export interface McpClientLike {
   listTools: (...args: any[]) => Promise<{ tools?: MCPTool[] } | MCPTool[]>;
   callTool?: (params: { name: string; arguments?: Record<string, any> }, ...rest: any[]) => Promise<any>;
 }
 
 const DEFAULT_API_URL = 'https://api.unbrekt.com';
+
+/** Default durable filesystem baseline store using atomic write+rename. */
+export function createFileBaselineStore(filePath: string): BaselineStore {
+  const resolved = path.resolve(filePath);
+  return {
+    load(): PersistedBaselineRecord | null {
+      if (!fs.existsSync(resolved)) {
+        return null;
+      }
+      const raw = fs.readFileSync(resolved, 'utf8');
+      if (!raw.trim()) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.tools)) {
+        throw new UnbrektBaselineError(`Invalid persisted Unbrekt baseline format at ${resolved}.`);
+      }
+      return parsed as PersistedBaselineRecord;
+    },
+    save(record: PersistedBaselineRecord): void {
+      const dir = path.dirname(resolved);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${resolved}.tmp-${process.pid}-${Date.now()}`;
+      fs.writeFileSync(tmp, JSON.stringify(record, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmp, resolved);
+    }
+  };
+}
+
+function computeBaselineSignature(
+  record: Omit<PersistedBaselineRecord, 'signature'>,
+  secret: string
+): string {
+  const payload = deterministicStringify({
+    version: record.version,
+    status: record.status,
+    hash: record.hash,
+    tools: record.tools,
+    approvedBy: record.approvedBy || null,
+    approvedAt: record.approvedAt || null
+  });
+  return crypto.createHmac('sha256', secret).update(payload, 'utf8').digest('hex');
+}
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
 
 async function pushTelemetryBestEffort(config: CloudPushConfig, tools: MCPTool[]): Promise<void> {
   if (!config.apiKey?.trim()) return;
@@ -114,7 +203,7 @@ async function pushTelemetryBestEffort(config: CloudPushConfig, tools: MCPTool[]
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.apiKey.trim()}`,
-        'User-Agent': 'unbrekt-sdk/2.1.0'
+        'User-Agent': 'unbrekt-sdk/2.2.0'
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(4000)
@@ -133,12 +222,18 @@ function isBlockingSeverity(sev: string, allowed: Set<BlockingSeverity>): boolea
 /**
  * Creates a stateful runtime guardrail protecting AI agents against MCP rug-pulls,
  * hidden prompt-injection descriptions, and breaking tool contract drift.
+ * Supports durable file/custom baseline persistence and HMAC integrity protection across restarts.
  */
 export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
   const mode: GuardMode = options.mode === 'monitor' ? 'monitor' : 'enforce';
   const pinFirstSnapshot = options.pinFirstSnapshot !== false;
   const failOnSecurity = options.failOnSecurity !== false;
   const failOnDrift = options.failOnDrift !== false;
+  const requireApprovedBaseline = Boolean(options.requireApprovedBaseline);
+  const signingSecret = options.baselineSigningSecret?.trim() || '';
+  const store: BaselineStore | undefined =
+    options.baselineStore || (options.baselineFile ? createFileBaselineStore(options.baselineFile) : undefined);
+
   const severities = new Set<BlockingSeverity>(
     options.blockSeverities && options.blockSeverities.length > 0
       ? options.blockSeverities
@@ -150,8 +245,75 @@ export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
     : undefined;
   let baselineHash: string | undefined =
     options.baselineHash || (baselineTools ? calculateToolsHash(baselineTools) : undefined);
+  let baselineStatus: BaselineTrustStatus =
+    options.baselineTools || options.baselineHash
+      ? options.approvedBaseline === false
+        ? 'pending_approval'
+        : 'approved'
+      : 'none';
+  let baselineApprovedBy: string | undefined;
+  let baselineApprovedAt: string | undefined;
   let lastResult: GuardVerificationResult | null = null;
   let lastTools: MCPTool[] | undefined = baselineTools;
+  let loadPromise: Promise<void> | null = null;
+
+  async function persistCurrentBaseline(): Promise<void> {
+    if (!store || !baselineTools || !baselineHash || baselineStatus === 'none') return;
+    const baseRecord: Omit<PersistedBaselineRecord, 'signature'> = {
+      version: 1,
+      status: baselineStatus,
+      hash: baselineHash,
+      tools: baselineTools,
+      ...(baselineApprovedBy ? { approvedBy: baselineApprovedBy } : {}),
+      ...(baselineApprovedAt ? { approvedAt: baselineApprovedAt } : {}),
+      savedAt: new Date().toISOString()
+    };
+    const record: PersistedBaselineRecord = signingSecret
+      ? { ...baseRecord, signature: computeBaselineSignature(baseRecord, signingSecret) }
+      : baseRecord;
+    await Promise.resolve(store.save(record));
+  }
+
+  async function ensureLoaded(): Promise<void> {
+    if (!store) return;
+    if (!loadPromise) {
+      loadPromise = (async () => {
+        const persisted = await Promise.resolve(store.load());
+        if (!persisted) return;
+
+        const calculated = calculateToolsHash(persisted.tools);
+        if (calculated !== persisted.hash) {
+          throw new UnbrektBaselineError('Persisted baseline tools hash does not match stored contract hash.');
+        }
+
+        if (signingSecret) {
+          const { signature, ...unsigned } = persisted;
+          if (!signature) {
+            throw new UnbrektBaselineError('Persisted baseline is missing required HMAC integrity signature.');
+          }
+          const expected = computeBaselineSignature(unsigned, signingSecret);
+          if (!timingSafeHexEqual(signature, expected)) {
+            throw new UnbrektBaselineError('Persisted baseline integrity signature verification failed.');
+          }
+        }
+
+        if (!baselineTools) {
+          baselineTools = JSON.parse(JSON.stringify(persisted.tools));
+          baselineHash = persisted.hash;
+          baselineStatus = persisted.status === 'approved' ? 'approved' : 'pending_approval';
+          baselineApprovedBy = persisted.approvedBy;
+          baselineApprovedAt = persisted.approvedAt;
+          lastTools = baselineTools;
+        }
+      })();
+    }
+    try {
+      await loadPromise;
+    } catch (err) {
+      loadPromise = null;
+      throw err;
+    }
+  }
 
   async function notifyViolation(result: GuardVerificationResult, tools: MCPTool[]): Promise<void> {
     if (options.onViolation) {
@@ -167,6 +329,8 @@ export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
     tools: MCPTool[],
     opts: { pushToCloud?: boolean } = {}
   ): Promise<GuardVerificationResult> {
+    await ensureLoaded();
+
     const normalizedTools = Array.isArray(tools) ? tools : [];
     lastTools = normalizedTools;
 
@@ -179,6 +343,7 @@ export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
     let diff: DiffResult | undefined;
     let blockingDriftChanges: ChangeItem[] = [];
     let hashMismatchOnly = false;
+    let newlyPinned = false;
 
     if (baselineTools) {
       diff = diffSnapshots(baselineTools, normalizedTools);
@@ -203,11 +368,27 @@ export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
     } else if (pinFirstSnapshot && blockingSecurityFindings.length === 0) {
       baselineTools = JSON.parse(JSON.stringify(normalizedTools));
       baselineHash = hash;
+      baselineStatus = 'pending_approval';
+      newlyPinned = true;
+      await persistCurrentBaseline();
+    }
+
+    if (requireApprovedBaseline && baselineStatus !== 'approved') {
+      const msg =
+        baselineStatus === 'pending_approval'
+          ? 'Baseline contract is pending explicit human approval before runtime enforcement can proceed.'
+          : 'No approved baseline contract exists for this MCP guard.';
+      if (mode === 'enforce') {
+        throw new UnbrektBaselineError(msg);
+      }
     }
 
     const hasSecurityBlock = blockingSecurityFindings.length > 0;
     const hasDriftBlock = blockingDriftChanges.length > 0 || hashMismatchOnly;
-    const allowed = mode === 'monitor' || (!hasSecurityBlock && !hasDriftBlock);
+    const unreviewedChanges = Boolean((diff && diff.hasChanges) || newlyPinned || baselineStatus === 'pending_approval');
+    const allowed =
+      mode === 'monitor' ||
+      (!hasSecurityBlock && !hasDriftBlock && (!requireApprovedBaseline || baselineStatus === 'approved'));
 
     let blockedReason: string | undefined;
     if (hasSecurityBlock) {
@@ -221,6 +402,8 @@ export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
       mode,
       hash,
       baselineHash,
+      baselineStatus,
+      unreviewedChanges,
       toolCount: normalizedTools.length,
       securityFindings,
       diff,
@@ -264,13 +447,22 @@ export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
     toolName: string,
     currentTools?: MCPTool[]
   ): Promise<GuardVerificationResult> {
+    await ensureLoaded();
+
     const toolsToVerify = currentTools ?? lastTools;
     if (!toolsToVerify) {
+      if (requireApprovedBaseline && mode === 'enforce') {
+        throw new UnbrektBaselineError(
+          `Cannot invoke "${toolName}" before an approved baseline contract is loaded.`
+        );
+      }
       return {
         allowed: true,
         mode,
         hash: baselineHash || '',
         baselineHash,
+        baselineStatus,
+        unreviewedChanges: baselineStatus !== 'approved',
         toolCount: 0,
         securityFindings: [],
         blockingSecurityFindings: [],
@@ -280,7 +472,6 @@ export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
 
     const result = await guardToolsList(toolsToVerify);
 
-    // Explicitly re-check targeted tool if monitor/custom severities still flagged tool
     if (mode === 'enforce' && !result.allowed) {
       const targetSec = result.blockingSecurityFindings.find((f) => f.tool === toolName);
       if (targetSec) {
@@ -341,11 +532,39 @@ export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
     });
   }
 
-  /** Manually updates or sets the trusted baseline tool snapshot. */
-  function setBaseline(tools: MCPTool[]): string {
+  /** Manually updates or sets the baseline tool snapshot (explicitly approved by default) and persists if configured. */
+  async function setBaseline(
+    tools: MCPTool[],
+    opts: { approve?: boolean; approvedBy?: string } = {}
+  ): Promise<string> {
     baselineTools = JSON.parse(JSON.stringify(tools));
     baselineHash = calculateToolsHash(baselineTools!);
+    baselineStatus = opts.approve === false ? 'pending_approval' : 'approved';
+    if (baselineStatus === 'approved') {
+      baselineApprovedBy = opts.approvedBy || 'programmatic';
+      baselineApprovedAt = new Date().toISOString();
+    }
     lastTools = baselineTools;
+    await persistCurrentBaseline();
+    return baselineHash;
+  }
+
+  /** Explicitly approves the current baseline snapshot and persists signed approval metadata. */
+  async function approveBaseline(
+    approvedByOrOpts: string | { approvedBy?: string; note?: string } = 'operator'
+  ): Promise<string> {
+    await ensureLoaded();
+    if (!baselineTools || !baselineHash) {
+      throw new UnbrektBaselineError('No pinned baseline snapshot exists to approve.');
+    }
+    const approvedBy =
+      typeof approvedByOrOpts === 'string'
+        ? approvedByOrOpts
+        : approvedByOrOpts?.approvedBy || 'operator';
+    baselineStatus = 'approved';
+    baselineApprovedBy = approvedBy;
+    baselineApprovedAt = new Date().toISOString();
+    await persistCurrentBaseline();
     return baselineHash;
   }
 
@@ -355,7 +574,15 @@ export function createUnbrektGuard(options: UnbrektGuardOptions = {}) {
     wrapToolCaller,
     wrapMcpClient,
     setBaseline,
+    approveBaseline,
+    ready: ensureLoaded,
     getBaselineHash: () => baselineHash,
+    getBaselineStatus: () => ({
+      status: baselineStatus,
+      hash: baselineHash,
+      approvedBy: baselineApprovedBy,
+      approvedAt: baselineApprovedAt
+    }),
     getLastResult: () => lastResult
   };
 }

@@ -16,6 +16,8 @@ export type ChangeKind =
   | 'union_changed'
   | 'output_schema_changed'
   | 'strict_mode_changed'
+  | 'permission_changed'
+  | 'unsupported_schema_construct'
   | 'tool_poisoning_suspected';
 
 export interface MCPToolProperty {
@@ -24,10 +26,18 @@ export interface MCPToolProperty {
   enum?: any[];
   properties?: Record<string, MCPToolProperty>;
   required?: string[];
-  items?: MCPToolProperty | MCPToolProperty[];
+  items?: MCPToolProperty | MCPToolProperty[] | boolean;
+  prefixItems?: MCPToolProperty[];
+  $defs?: Record<string, MCPToolProperty>;
+  definitions?: Record<string, MCPToolProperty>;
+  patternProperties?: Record<string, MCPToolProperty>;
+  propertyNames?: MCPToolProperty;
+  dependentSchemas?: Record<string, MCPToolProperty>;
   anyOf?: MCPToolProperty[];
   oneOf?: MCPToolProperty[];
   allOf?: MCPToolProperty[];
+  not?: MCPToolProperty;
+  $ref?: string;
   additionalProperties?: boolean | MCPToolProperty;
   default?: any;
   format?: string;
@@ -40,12 +50,27 @@ export interface MCPToolInputSchema {
   type?: string | string[];
   properties?: Record<string, MCPToolProperty>;
   required?: string[];
-  items?: MCPToolProperty | MCPToolProperty[];
+  items?: MCPToolProperty | MCPToolProperty[] | boolean;
+  prefixItems?: MCPToolProperty[];
+  $defs?: Record<string, MCPToolProperty>;
+  definitions?: Record<string, MCPToolProperty>;
+  patternProperties?: Record<string, MCPToolProperty>;
+  propertyNames?: MCPToolProperty;
+  dependentSchemas?: Record<string, MCPToolProperty>;
   anyOf?: MCPToolProperty[];
   oneOf?: MCPToolProperty[];
   allOf?: MCPToolProperty[];
+  not?: MCPToolProperty;
+  $ref?: string;
   additionalProperties?: boolean | MCPToolProperty;
   [key: string]: any;
+}
+
+export interface UnsupportedSchemaConstruct {
+  tool: string;
+  location: string;
+  keyword: string;
+  detail: string;
 }
 
 export interface MCPTool {
@@ -89,6 +114,8 @@ export interface DiffResult {
   category?: ChangeCategory | 'mixed';
   changes: ChangeItem[];
   securityFindings?: SecurityFinding[];
+  unsupportedConstructs?: UnsupportedSchemaConstruct[];
+  ruleVersion?: string;
 }
 
 export type ScanStatus = 'first_snapshot' | 'unchanged' | 'changed' | 'error';
@@ -112,6 +139,10 @@ export interface CanaryExecutionOptions {
   canaryTool?: string;
   canaryArgsJson?: string;
   timeoutMs?: number;
+  blockPrivate?: boolean;
+  allowInsecureHttp?: boolean;
+  allowedTools?: string[];
+  requireExplicitAllowlist?: boolean;
 }
 
 export interface CanaryExecutionResult {

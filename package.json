@@ -17,6 +17,9 @@
     "lint": "npm --prefix unbrekt-frontend run lint",
     "test": "npm --workspace=packages/core test && npm --workspace=packages/sdk test && npm --workspace=packages/cli test && npm --workspace=apps/api test",
     "preflight": "node scripts/preflight-check.mjs",
-    "start:api": "npm --workspace=apps/api run start"
+    "start:api": "npm --workspace=apps/api run start",
+    "start:worker": "npm --workspace=apps/api run worker",
+    "db:indexes": "npm --workspace=apps/api run db:indexes",
+    "test:load": "npm --workspace=apps/api run test:load"
   }
 }

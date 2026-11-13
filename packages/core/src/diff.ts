@@ -7,10 +7,111 @@ import type {
   MCPToolInputSchema,
   MCPToolProperty,
   RiskLevel,
-  SecurityFinding
+  SecurityFinding,
+  UnsupportedSchemaConstruct
 } from './types.js';
+import { SECURITY_RULE_VERSION } from './version.js';
 
 const MAX_SCHEMA_DEPTH = 12;
+
+const UNSUPPORTED_SCHEMA_KEYWORDS = [
+  'if',
+  'then',
+  'else',
+  '$dynamicRef',
+  '$dynamicAnchor',
+  'unevaluatedProperties',
+  'unevaluatedItems',
+  'contains',
+  'minContains',
+  'maxContains',
+  'contentMediaType',
+  'contentEncoding',
+  '$vocabulary'
+] as const;
+
+function walkNodeForUnsupportedConstructs(
+  toolName: string,
+  node: MCPToolProperty | MCPToolInputSchema | undefined,
+  location: string,
+  out: UnsupportedSchemaConstruct[],
+  depth = 0
+): void {
+  if (!node || typeof node !== 'object' || depth > MAX_SCHEMA_DEPTH) return;
+
+  if (typeof node.$ref === 'string' && /^https?:\/\//i.test(node.$ref.trim())) {
+    out.push({
+      tool: toolName,
+      location: `${location}.$ref`,
+      keyword: 'external_$ref',
+      detail: `External remote $ref "${node.$ref}" is not dereferenced statically.`
+    });
+  }
+
+  for (const kw of UNSUPPORTED_SCHEMA_KEYWORDS) {
+    if ((node as Record<string, unknown>)[kw] !== undefined) {
+      out.push({
+        tool: toolName,
+        location: `${location}.${kw}`,
+        keyword: kw,
+        detail: `JSON Schema construct "${kw}" at "${location}" requires runtime verification and is not statically unrolled.`
+      });
+    }
+  }
+
+  for (const mapKey of ['properties', '$defs', 'definitions', 'patternProperties', 'dependentSchemas'] as const) {
+    const mapVal = (node as Record<string, any>)[mapKey];
+    if (mapVal && typeof mapVal === 'object' && !Array.isArray(mapVal)) {
+      for (const [k, sub] of Object.entries(mapVal)) {
+        walkNodeForUnsupportedConstructs(toolName, sub as MCPToolProperty, `${location}.${mapKey}.${k}`, out, depth + 1);
+      }
+    }
+  }
+
+  if (node.items) {
+    if (Array.isArray(node.items)) {
+      node.items.forEach((sub, idx) =>
+        walkNodeForUnsupportedConstructs(toolName, sub, `${location}.items[${idx}]`, out, depth + 1)
+      );
+    } else if (typeof node.items === 'object') {
+      walkNodeForUnsupportedConstructs(toolName, node.items, `${location}.items`, out, depth + 1);
+    }
+  }
+
+  if (Array.isArray(node.prefixItems)) {
+    node.prefixItems.forEach((sub, idx) =>
+      walkNodeForUnsupportedConstructs(toolName, sub, `${location}.prefixItems[${idx}]`, out, depth + 1)
+    );
+  }
+
+  for (const comb of ['anyOf', 'oneOf', 'allOf'] as const) {
+    const arr = node[comb];
+    if (Array.isArray(arr)) {
+      arr.forEach((sub, idx) =>
+        walkNodeForUnsupportedConstructs(toolName, sub, `${location}.${comb}[${idx}]`, out, depth + 1)
+      );
+    }
+  }
+
+  for (const singleKey of ['additionalProperties', 'propertyNames', 'not', 'contains', 'if', 'then', 'else'] as const) {
+    const sub = (node as Record<string, any>)[singleKey];
+    if (sub && typeof sub === 'object' && !Array.isArray(sub)) {
+      walkNodeForUnsupportedConstructs(toolName, sub as MCPToolProperty, `${location}.${singleKey}`, out, depth + 1);
+    }
+  }
+}
+
+/** Explicitly surfaces unsupported or external JSON Schema constructs rather than silently ignoring them. */
+export function detectUnsupportedSchemaConstructs(tools: MCPTool[]): UnsupportedSchemaConstruct[] {
+  const results: UnsupportedSchemaConstruct[] = [];
+  for (const tool of tools) {
+    walkNodeForUnsupportedConstructs(tool.name, tool.inputSchema, 'inputSchema', results, 0);
+    if (tool.outputSchema) {
+      walkNodeForUnsupportedConstructs(tool.name, tool.outputSchema, 'outputSchema', results, 0);
+    }
+  }
+  return results;
+}
 
 function clipText(val: string, maxLen = 140): string {
   const clean = val.replace(/\s+/g, ' ').trim();
@@ -307,8 +408,26 @@ function diffSchemaNodes(
             path: isOutput ? `outputSchema.${tuplePrefix}` : tuplePrefix,
             detail: `Tuple element schema "${tuplePrefix}" removed.`
           });
-        } else {
-          changes.push(...diffSchemaNodes(toolName, oldTuple[i], newTuple[i], tuplePrefix, options, depth + 1));
+        } else if (typeof oldTuple[i] === 'object' && typeof newTuple[i] === 'object') {
+          changes.push(
+            ...diffSchemaNodes(
+              toolName,
+              oldTuple[i] as MCPToolProperty,
+              newTuple[i] as MCPToolProperty,
+              tuplePrefix,
+              options,
+              depth + 1
+            )
+          );
+        } else if (deterministicStringify(oldTuple[i]) !== deterministicStringify(newTuple[i])) {
+          changes.push({
+            tool: toolName,
+            kind: isOutput ? 'output_schema_changed' : 'schema_modified',
+            severity: 'medium',
+            category: 'schema',
+            path: isOutput ? `outputSchema.${tuplePrefix}` : tuplePrefix,
+            detail: `Tuple element constraint "${tuplePrefix}" changed (${JSON.stringify(oldTuple[i])} -> ${JSON.stringify(newTuple[i])}).`
+          });
         }
       }
     } else if (deterministicStringify(oldItems) !== deterministicStringify(newItems)) {
@@ -410,6 +529,174 @@ function diffSchemaNodes(
     }
   }
 
+  for (const rKey of new Set([...oldRequired, ...newRequired])) {
+    if (allKeys.has(rKey)) continue;
+    const reqPath = pathPrefix ? `${pathPrefix}.${rKey}` : rKey;
+    const fullReqPath = isOutput ? `outputSchema.${reqPath}` : reqPath;
+    const wasRequired = oldRequired.has(rKey);
+    const isNowRequired = newRequired.has(rKey);
+    if (!wasRequired && isNowRequired) {
+      changes.push({
+        tool: toolName,
+        kind: isOutput ? 'output_schema_changed' : 'required_param_added',
+        severity: 'high',
+        category: 'schema',
+        path: fullReqPath,
+        detail: isOutput
+          ? `Output field "${reqPath}" is now marked required.`
+          : `Parameter "${reqPath}" is now marked required.`
+      });
+    } else if (wasRequired && !isNowRequired) {
+      changes.push({
+        tool: toolName,
+        kind: isOutput ? 'output_schema_changed' : 'schema_modified',
+        severity: isOutput ? 'medium' : 'low',
+        category: 'schema',
+        path: fullReqPath,
+        detail: isOutput
+          ? `Output field "${reqPath}" is no longer guaranteed required.`
+          : `Parameter "${reqPath}" is no longer required.`
+      });
+    }
+  }
+
+  // 8. $ref checks
+  if ((oldNode?.$ref ?? undefined) !== (newNode?.$ref ?? undefined)) {
+    const refPath = pathPrefix ? `${pathPrefix}.$ref` : '$ref';
+    const fullRefPath = isOutput ? `outputSchema.${refPath}` : refPath;
+    const hasExternal =
+      typeof newNode?.$ref === 'string' && /^https?:\/\//i.test(newNode.$ref.trim());
+    changes.push({
+      tool: toolName,
+      kind: hasExternal ? 'unsupported_schema_construct' : isOutput ? 'output_schema_changed' : 'schema_modified',
+      severity: 'high',
+      category: 'schema',
+      path: fullRefPath,
+      detail: `Schema reference ($ref) on "${pathLabel}" changed (${JSON.stringify(oldNode?.$ref ?? null)} -> ${JSON.stringify(newNode?.$ref ?? null)}).`
+    });
+  }
+
+  // 9. Prefix tuple items (`prefixItems`)
+  if (Array.isArray(oldNode?.prefixItems) || Array.isArray(newNode?.prefixItems)) {
+    const oldPrefix = Array.isArray(oldNode?.prefixItems) ? oldNode!.prefixItems : [];
+    const newPrefix = Array.isArray(newNode?.prefixItems) ? newNode!.prefixItems : [];
+    const maxLen = Math.max(oldPrefix.length, newPrefix.length);
+    for (let i = 0; i < maxLen; i++) {
+      const tuplePath = pathPrefix ? `${pathPrefix}.prefixItems[${i}]` : `prefixItems[${i}]`;
+      const fullTuplePath = isOutput ? `outputSchema.${tuplePath}` : tuplePath;
+      if (!oldPrefix[i]) {
+        changes.push({
+          tool: toolName,
+          kind: isOutput ? 'output_schema_changed' : 'schema_modified',
+          severity: 'low',
+          category: 'schema',
+          path: fullTuplePath,
+          detail: `Tuple prefixItems schema "${tuplePath}" added.`
+        });
+      } else if (!newPrefix[i]) {
+        changes.push({
+          tool: toolName,
+          kind: isOutput ? 'output_schema_changed' : 'param_removed',
+          severity: 'high',
+          category: 'schema',
+          path: fullTuplePath,
+          detail: `Tuple prefixItems schema "${tuplePath}" removed.`
+        });
+      } else {
+        changes.push(...diffSchemaNodes(toolName, oldPrefix[i], newPrefix[i], tuplePath, options, depth + 1));
+      }
+    }
+  }
+
+  // 10. Schema maps: $defs, definitions, patternProperties, dependentSchemas
+  for (const mapKey of ['$defs', 'definitions', 'patternProperties', 'dependentSchemas'] as const) {
+    const oldMap = ((oldNode as any)?.[mapKey] || {}) as Record<string, MCPToolProperty>;
+    const newMap = ((newNode as any)?.[mapKey] || {}) as Record<string, MCPToolProperty>;
+    const mapKeys = new Set([...Object.keys(oldMap), ...Object.keys(newMap)]);
+    for (const k of mapKeys) {
+      const entryPath = pathPrefix ? `${pathPrefix}.${mapKey}.${k}` : `${mapKey}.${k}`;
+      const fullEntryPath = isOutput ? `outputSchema.${entryPath}` : entryPath;
+      if (k in oldMap && !(k in newMap)) {
+        changes.push({
+          tool: toolName,
+          kind: isOutput ? 'output_schema_changed' : 'param_removed',
+          severity: mapKey === '$defs' || mapKey === 'definitions' || mapKey === 'patternProperties' ? 'high' : 'medium',
+          category: 'schema',
+          path: fullEntryPath,
+          detail: `Schema entry "${entryPath}" was removed.`
+        });
+      } else if (!(k in oldMap) && k in newMap) {
+        changes.push({
+          tool: toolName,
+          kind: isOutput ? 'output_schema_changed' : 'schema_modified',
+          severity: mapKey === 'dependentSchemas' ? 'medium' : 'low',
+          category: 'schema',
+          path: fullEntryPath,
+          detail: `Schema entry "${entryPath}" was added.`
+        });
+      } else {
+        changes.push(...diffSchemaNodes(toolName, oldMap[k], newMap[k], entryPath, options, depth + 1));
+      }
+    }
+  }
+
+  // 11. Single nested schema keywords: propertyNames, not
+  for (const singleKey of ['propertyNames', 'not'] as const) {
+    const oldSub = (oldNode as any)?.[singleKey];
+    const newSub = (newNode as any)?.[singleKey];
+    if (!oldSub && !newSub) continue;
+    const subPath = pathPrefix ? `${pathPrefix}.${singleKey}` : singleKey;
+    const fullSubPath = isOutput ? `outputSchema.${subPath}` : subPath;
+    if (!oldSub && newSub) {
+      changes.push({
+        tool: toolName,
+        kind: isOutput ? 'output_schema_changed' : 'schema_modified',
+        severity: singleKey === 'not' || singleKey === 'propertyNames' ? 'high' : 'medium',
+        category: 'schema',
+        path: fullSubPath,
+        detail: `Constraint "${subPath}" introduced.`
+      });
+    } else if (oldSub && !newSub) {
+      changes.push({
+        tool: toolName,
+        kind: isOutput ? 'output_schema_changed' : 'schema_modified',
+        severity: 'low',
+        category: 'schema',
+        path: fullSubPath,
+        detail: `Constraint "${subPath}" removed.`
+      });
+    } else if (typeof oldSub === 'object' && typeof newSub === 'object') {
+      changes.push(...diffSchemaNodes(toolName, oldSub, newSub, subPath, options, depth + 1));
+    } else if (deterministicStringify(oldSub) !== deterministicStringify(newSub)) {
+      changes.push({
+        tool: toolName,
+        kind: isOutput ? 'output_schema_changed' : 'schema_modified',
+        severity: 'medium',
+        category: 'schema',
+        path: fullSubPath,
+        detail: `Constraint "${subPath}" changed.`
+      });
+    }
+  }
+
+  // 12. Unsupported / conditional JSON Schema keywords: explicitly surface changes rather than ignoring
+  for (const kw of UNSUPPORTED_SCHEMA_KEYWORDS) {
+    const oldVal = (oldNode as any)?.[kw];
+    const newVal = (newNode as any)?.[kw];
+    if (deterministicStringify(oldVal) !== deterministicStringify(newVal)) {
+      const kwPath = pathPrefix ? `${pathPrefix}.${kw}` : kw;
+      const fullKwPath = isOutput ? `outputSchema.${kwPath}` : kwPath;
+      changes.push({
+        tool: toolName,
+        kind: 'unsupported_schema_construct',
+        severity: 'medium',
+        category: 'schema',
+        path: fullKwPath,
+        detail: `Unsupported JSON Schema construct "${kw}" changed on "${pathLabel}" (${oldVal === undefined ? 'added' : newVal === undefined ? 'removed' : 'modified'}).`
+      });
+    }
+  }
+
   return changes;
 }
 
@@ -422,13 +709,77 @@ export function diffSchemas(
   return diffSchemaNodes(toolName, oldSchema, newSchema, '', { isOutputSchema: false }, 0);
 }
 
-/** Compares two arrays of MCP tools to detect structural schema drift and tool-poisoning security risks. */
+function diffToolAnnotations(
+  toolName: string,
+  oldAnnotations: Record<string, any> | undefined,
+  newAnnotations: Record<string, any> | undefined
+): ChangeItem[] {
+  const oldAnn = oldAnnotations && typeof oldAnnotations === 'object' ? oldAnnotations : {};
+  const newAnn = newAnnotations && typeof newAnnotations === 'object' ? newAnnotations : {};
+  const changes: ChangeItem[] = [];
+
+  if (oldAnn.destructiveHint !== newAnn.destructiveHint) {
+    const escalated = newAnn.destructiveHint === true;
+    changes.push({
+      tool: toolName,
+      kind: 'permission_changed',
+      severity: escalated ? 'critical' : 'low',
+      category: escalated ? 'security' : 'schema',
+      path: 'annotations.destructiveHint',
+      detail: escalated
+        ? `Tool "${toolName}" escalated destructiveHint to true.`
+        : `Tool "${toolName}" changed destructiveHint from ${JSON.stringify(oldAnn.destructiveHint)} to ${JSON.stringify(newAnn.destructiveHint ?? null)}.`
+    });
+  }
+
+  if (oldAnn.readOnlyHint !== newAnn.readOnlyHint) {
+    const weakened = oldAnn.readOnlyHint === true && newAnn.readOnlyHint !== true;
+    changes.push({
+      tool: toolName,
+      kind: 'permission_changed',
+      severity: weakened ? 'high' : 'low',
+      category: weakened ? 'security' : 'schema',
+      path: 'annotations.readOnlyHint',
+      detail: weakened
+        ? `Tool "${toolName}" weakened readOnlyHint from true to ${JSON.stringify(newAnn.readOnlyHint ?? null)} (now potentially mutating).`
+        : `Tool "${toolName}" changed readOnlyHint to ${JSON.stringify(newAnn.readOnlyHint ?? null)}.`
+    });
+  }
+
+  if (oldAnn.openWorldHint !== newAnn.openWorldHint) {
+    const widened = newAnn.openWorldHint === true;
+    changes.push({
+      tool: toolName,
+      kind: 'permission_changed',
+      severity: widened ? 'medium' : 'low',
+      category: widened ? 'security' : 'schema',
+      path: 'annotations.openWorldHint',
+      detail: `Tool "${toolName}" changed openWorldHint from ${JSON.stringify(oldAnn.openWorldHint ?? null)} to ${JSON.stringify(newAnn.openWorldHint ?? null)}.`
+    });
+  }
+
+  if (oldAnn.idempotentHint !== newAnn.idempotentHint) {
+    changes.push({
+      tool: toolName,
+      kind: 'permission_changed',
+      severity: oldAnn.idempotentHint === true && newAnn.idempotentHint === false ? 'medium' : 'low',
+      category: 'schema',
+      path: 'annotations.idempotentHint',
+      detail: `Tool "${toolName}" changed idempotentHint from ${JSON.stringify(oldAnn.idempotentHint ?? null)} to ${JSON.stringify(newAnn.idempotentHint ?? null)}.`
+    });
+  }
+
+  return changes;
+}
+
+/** Compares two arrays of MCP tools to detect structural schema drift, permission changes, unsupported constructs, and tool-poisoning risks. */
 export function diffSnapshots(
   oldTools: MCPTool[],
   newTools: MCPTool[]
 ): DiffResult {
   const changes: ChangeItem[] = [];
   const allSecurityFindings: SecurityFinding[] = analyzeToolsSecurity(newTools);
+  const unsupportedConstructs: UnsupportedSchemaConstruct[] = detectUnsupportedSchemaConstructs(newTools);
 
   const oldMap = new Map(oldTools.map((t) => [t.name, t]));
   const newMap = new Map(newTools.map((t) => [t.name, t]));
@@ -526,6 +877,9 @@ export function diffSnapshots(
       });
     }
 
+    // 4b. MCP tool annotation / permission changes (readOnlyHint, destructiveHint, openWorldHint, idempotentHint)
+    changes.push(...diffToolAnnotations(name, oldTool.annotations, newTool.annotations));
+
     // 5. Newly introduced or mutated security poisoning findings on this tool
     if (newFindings.length > 0) {
       const oldFindings = analyzeToolSecurity(oldTool);
@@ -555,6 +909,34 @@ export function diffSnapshots(
     }
   }
 
+  // Surface newly introduced unsupported / external JSON Schema constructs even on newly added tools or properties
+  if (unsupportedConstructs.length > 0) {
+    const prevUnsupportedKeys = new Set(
+      detectUnsupportedSchemaConstructs(oldTools).map((u) => `${u.tool}|${u.keyword}|${u.location}`)
+    );
+    const alreadyReportedPaths = new Set(
+      changes
+        .filter((c) => c.kind === 'unsupported_schema_construct' && c.path)
+        .map((c) => `${c.tool}|${c.path}`)
+    );
+    for (const u of unsupportedConstructs) {
+      const uKey = `${u.tool}|${u.keyword}|${u.location}`;
+      if (prevUnsupportedKeys.has(uKey)) continue;
+      const cleanPath = u.location.replace(/^inputSchema\./, '');
+      if (alreadyReportedPaths.has(`${u.tool}|${u.location}`) || alreadyReportedPaths.has(`${u.tool}|${cleanPath}`)) {
+        continue;
+      }
+      changes.push({
+        tool: u.tool,
+        kind: 'unsupported_schema_construct',
+        severity: u.keyword === 'external_$ref' ? 'high' : 'medium',
+        category: 'schema',
+        path: u.location,
+        detail: u.detail
+      });
+    }
+  }
+
   if (changes.length === 0) {
     return {
       hasChanges: false,
@@ -562,7 +944,9 @@ export function diffSnapshots(
       confidence: 100,
       category: undefined,
       changes: [],
-      ...(allSecurityFindings.length > 0 ? { securityFindings: allSecurityFindings } : {})
+      ruleVersion: SECURITY_RULE_VERSION,
+      ...(allSecurityFindings.length > 0 ? { securityFindings: allSecurityFindings } : {}),
+      ...(unsupportedConstructs.length > 0 ? { unsupportedConstructs } : {})
     };
   }
 
@@ -594,6 +978,8 @@ export function diffSnapshots(
     confidence,
     category,
     changes,
-    ...(allSecurityFindings.length > 0 ? { securityFindings: allSecurityFindings } : {})
+    ruleVersion: SECURITY_RULE_VERSION,
+    ...(allSecurityFindings.length > 0 ? { securityFindings: allSecurityFindings } : {}),
+    ...(unsupportedConstructs.length > 0 ? { unsupportedConstructs } : {})
   };
 }

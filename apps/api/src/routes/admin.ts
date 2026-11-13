@@ -26,6 +26,9 @@ import {
   sanitizePlanTiers
 } from '../models/SystemConfig.js';
 import { isValidObjectId, maskAlertRecipient, safeErrorMessage } from '../lib/security.js';
+import { ScanJob } from '../models/ScanJob.js';
+import { AlertOutbox } from '../models/AlertOutbox.js';
+import { getQueueOverviewStats } from '../services/queue.js';
 import { runDependencyScan } from '../services/scan.js';
 import { dispatchEmail, dispatchEmailDetailed } from '../services/notify.js';
 import { extractClientIp } from '../services/turnstile.js';
@@ -38,6 +41,7 @@ import {
   GatewayError,
   activatePaidTransaction,
   issueGatewayRefund,
+  reconcilePendingTransactions,
   recomputeUserFallbackPlan
 } from '../services/billingService.js';
 
@@ -462,8 +466,42 @@ adminRouter.get('/system-config', async (_req: Request, res: Response): Promise<
 });
 
 /** Updates operational Super-Admin switches & plan pricing while keeping all API keys/secrets strictly in .env. */
+const updateSystemConfigSchema = z.object({
+  paymentsAdminEnabled: z.boolean().optional(),
+  paymentsEnabled: z.boolean().optional(),
+  paymentProvider: z.enum(['upi_qr', 'razorpay', 'stripe', 'manual']).optional(),
+  trialAdminEnabled: z.boolean().optional(),
+  trialEnabled: z.boolean().optional(),
+  trialDays: z.number().finite().min(1).max(30).optional(),
+  trialEligiblePlans: z.array(z.enum(['developer', 'team', 'pro'])).optional(),
+  turnstileAdminEnabled: z.boolean().optional(),
+  turnstileEnabled: z.boolean().optional(),
+  emailProvider: z.enum(['auto', 'resend_only', 'smtp_only', 'disabled']).optional(),
+  enablePublicSignupAdmin: z.boolean().optional(),
+  enablePublicSignup: z.boolean().optional(),
+  enableGoogleAuthAdmin: z.boolean().optional(),
+  enableGoogleAuth: z.boolean().optional(),
+  enableGithubAuthAdmin: z.boolean().optional(),
+  enableGithubAuth: z.boolean().optional(),
+  jwtExpiresIn: z.string().max(32).optional(),
+  adminJwtExpiresIn: z.string().max(32).optional(),
+  scanAdminEnabled: z.boolean().optional(),
+  scanEnabled: z.boolean().optional(),
+  scanTimeoutMs: z.number().finite().min(3000).max(60000).optional(),
+  maxConcurrentScans: z.number().finite().min(1).max(50).optional(),
+  maintenanceMode: z.boolean().optional(),
+  maintenanceMessage: z.string().max(500).optional(),
+  plans: z.array(z.record(z.string(), z.unknown())).optional()
+});
+
 adminRouter.put('/system-config', async (req: Request, res: Response): Promise<void> => {
   try {
+    const parse = updateSystemConfigSchema.safeParse(req.body || {});
+    if (!parse.success) {
+      res.status(400).json({ error: parse.error.issues[0]?.message || 'Invalid system configuration payload' });
+      return;
+    }
+
     const {
       paymentsAdminEnabled,
       paymentsEnabled,
@@ -490,7 +528,7 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       maintenanceMode,
       maintenanceMessage,
       plans
-    } = req.body || {};
+    } = parse.data;
 
     const updateFields: Record<string, any> = {
       updatedBy: req.user?.email || 'admin'
@@ -506,7 +544,7 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       updateFields.paymentsEnabled = nextPaymentsAdmin;
     }
 
-    if (['upi_qr', 'razorpay', 'stripe', 'manual'].includes(paymentProvider)) {
+    if (paymentProvider) {
       updateFields.paymentProvider = paymentProvider;
     }
 
@@ -538,7 +576,7 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       updateFields.turnstileEnabled = nextTurnstileAdmin;
     }
 
-    if (['auto', 'resend_only', 'smtp_only', 'disabled'].includes(emailProvider)) {
+    if (emailProvider) {
       updateFields.emailProvider = emailProvider;
     }
 
@@ -1210,6 +1248,77 @@ adminRouter.delete('/inquiries/:id', async (req: Request, res: Response): Promis
     res.status(200).json({ success: true });
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to delete inquiry') });
+  }
+});
+
+/** Inspects durable scan queue depth, dead-letter jobs, alert outbox backlog, and active worker heartbeats. */
+adminRouter.get('/queue', async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const [overview, deadLetterJobs, deadLetterOutbox] = await Promise.all([
+      getQueueOverviewStats(),
+      ScanJob.find({ status: 'dead_letter' })
+        .sort({ finishedAt: -1, updatedAt: -1 })
+        .limit(50)
+        .lean(),
+      AlertOutbox.find({ status: 'dead_letter' })
+        .select('-payload.slackWebhookEncrypted')
+        .sort({ updatedAt: -1 })
+        .limit(50)
+        .lean()
+    ]);
+    res.status(200).json({ ...overview, deadLetterJobs, deadLetterOutbox });
+  } catch (err: any) {
+    res.status(500).json({ error: safeErrorMessage(err, 'Failed to inspect worker queue status') });
+  }
+});
+
+/** Re-queues a dead-lettered ScanJob for immediate retry and records an admin audit entry. */
+adminRouter.post('/queue/:jobId/retry', async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!isValidObjectId(req.params.jobId)) {
+      res.status(400).json({ error: 'Invalid job ID format' });
+      return;
+    }
+
+    const updated = await ScanJob.findOneAndUpdate(
+      { _id: req.params.jobId, status: 'dead_letter' },
+      {
+        $set: {
+          status: 'queued',
+          attempts: 0,
+          nextRunAt: new Date(),
+          lockedUntil: undefined,
+          workerId: undefined,
+          lastError: undefined,
+          lastErrorCode: undefined
+        }
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      res.status(404).json({ error: 'Dead-lettered job not found or already re-queued' });
+      return;
+    }
+
+    await recordAdminAudit(req, 'queue.job.retry', 'scan_job', updated._id.toString(), {
+      dependencyId: updated.dependencyId.toString()
+    });
+
+    res.status(200).json({ success: true, job: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: safeErrorMessage(err, 'Failed to re-queue scan job') });
+  }
+});
+
+/** Runs manual gateway reconciliation for stale pending Razorpay/Stripe checkout transactions. */
+adminRouter.post('/billing/reconcile', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const result = await reconcilePendingTransactions(5, 50);
+    await recordAdminAudit(req, 'billing.reconcile', 'system', 'payments', result);
+    res.status(200).json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(500).json({ error: safeErrorMessage(err, 'Payment reconciliation failed') });
   }
 });
 

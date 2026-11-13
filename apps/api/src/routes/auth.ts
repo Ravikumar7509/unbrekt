@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
+import mongoose from 'mongoose';
 import { Router, type Request, type Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { User } from '../models/User.js';
+import { AdminAuditLog } from '../models/AdminAuditLog.js';
 import { Otp } from '../models/Otp.js';
 import { OAuthCode } from '../models/OAuthCode.js';
 import { Inquiry } from '../models/Inquiry.js';
@@ -84,6 +86,23 @@ const authLimiter = rateLimit({
   statusCode: 429,
   message: { error: 'Too many requests. Please try again in 15 minutes.' }
 });
+
+const emailCooldownMap = new Map<string, number>();
+
+function checkAndMarkEmailCooldown(email: string, action: 'otp' | 'reset', cooldownMs = 45_000): boolean {
+  if (process.env.NODE_ENV === 'test') return true;
+  const key = `${action}:${email.toLowerCase().trim()}`;
+  const now = Date.now();
+  const until = emailCooldownMap.get(key) || 0;
+  if (until > now) return false;
+  if (emailCooldownMap.size > 5000) {
+    for (const [k, v] of emailCooldownMap.entries()) {
+      if (v <= now) emailCooldownMap.delete(k);
+    }
+  }
+  emailCooldownMap.set(key, now + cooldownMs);
+  return true;
+}
 
 /** Serializes safe public user profile including effective administrative role, 2FA, and subscription state. */
 function serializeUserResponse(user: {
@@ -204,7 +223,7 @@ async function finalizeAuthenticatedSession(
       tv: user.tokenVersion ?? 0
     },
     config.JWT_SECRET,
-    { expiresIn: duration as jwt.SignOptions['expiresIn'] }
+    { algorithm: 'HS256', expiresIn: duration as jwt.SignOptions['expiresIn'] }
   );
 
   const csrfToken = setSessionCookies(req, res, token, duration);
@@ -224,7 +243,7 @@ function issue2faChallengeToken(user: { _id: any; tokenVersion?: number }): stri
       tv: user.tokenVersion ?? 0
     },
     config.JWT_SECRET,
-    { expiresIn: '5m' }
+    { algorithm: 'HS256', expiresIn: '5m' }
   );
 }
 
@@ -410,6 +429,11 @@ authRouter.post('/send-signup-otp', authLimiter, async (req: Request, res: Respo
 
     const { name, email, password } = parse.data;
     const normalizedEmail = email.toLowerCase().trim();
+
+    if (!checkAndMarkEmailCooldown(normalizedEmail, 'otp')) {
+      res.status(429).json({ error: 'Please wait a moment before requesting another verification code.' });
+      return;
+    }
 
     const existing = await User.findOne({ email: normalizedEmail });
     if (existing) {
@@ -695,7 +719,10 @@ authRouter.get('/google/callback', authLimiter, async (req: Request, res: Respon
       return;
     }
 
-    const decodedState = jwt.verify(state, config.JWT_SECRET) as { provider?: string; nonce?: string };
+    const decodedState = jwt.verify(state, config.JWT_SECRET, { algorithms: ['HS256'] }) as {
+      provider?: string;
+      nonce?: string;
+    };
     if (decodedState.provider !== 'google') {
       res.redirect(`${config.APP_URL}/login?oauth_error=${encodeURIComponent('OAuth state provider mismatch.')}`);
       return;
@@ -715,7 +742,8 @@ authRouter.get('/google/callback', authLimiter, async (req: Request, res: Respon
         client_secret: runtime.googleClientSecret || '',
         redirect_uri: `${config.API_URL}/api/auth/google/callback`,
         grant_type: 'authorization_code'
-      })
+      }),
+      signal: AbortSignal.timeout(10000)
     });
 
     const tokenData = await tokenRes.json().catch(() => ({} as any));
@@ -727,7 +755,8 @@ authRouter.get('/google/callback', authLimiter, async (req: Request, res: Respon
     }
 
     const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${tokenData.access_token}` }
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      signal: AbortSignal.timeout(10000)
     });
     const profile = await profileRes.json().catch(() => ({} as any));
     const googleVerified = profile.email_verified === true || profile.email_verified === 'true';
@@ -807,7 +836,8 @@ authRouter.post('/google', authLimiter, async (req: Request, res: Response): Pro
           client_secret: runtime.googleClientSecret || '',
           redirect_uri: redirectUri || 'postmessage',
           grant_type: 'authorization_code'
-        })
+        }),
+        signal: AbortSignal.timeout(10000)
       });
       const tokenData = await tokenRes.json().catch(() => ({} as any));
       if (!tokenRes.ok || !tokenData.access_token) {
@@ -816,7 +846,8 @@ authRouter.post('/google', authLimiter, async (req: Request, res: Response): Pro
       }
 
       const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: `Bearer ${tokenData.access_token}` }
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        signal: AbortSignal.timeout(10000)
       });
       const profile = await profileRes.json().catch(() => ({} as any));
       const isVerified = profile.email_verified === true || profile.email_verified === 'true';
@@ -830,7 +861,8 @@ authRouter.post('/google', authLimiter, async (req: Request, res: Response): Pro
       picture = profile.picture || '';
     } else if (credential && typeof credential === 'string') {
       const verifyRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
+        { signal: AbortSignal.timeout(10000) }
       );
       const tokenInfo = await verifyRes.json().catch(() => ({} as any));
       const isVerified = tokenInfo.email_verified === true || tokenInfo.email_verified === 'true';
@@ -854,7 +886,8 @@ authRouter.post('/google', authLimiter, async (req: Request, res: Response): Pro
       picture = tokenInfo.picture || '';
     } else if (accessToken && typeof accessToken === 'string') {
       const infoRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`
+        `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`,
+        { signal: AbortSignal.timeout(10000) }
       );
       const infoData = await infoRes.json().catch(() => ({} as any));
       if (!infoRes.ok || infoData.aud !== runtime.googleClientId) {
@@ -863,7 +896,8 @@ authRouter.post('/google', authLimiter, async (req: Request, res: Response): Pro
       }
 
       const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: `Bearer ${accessToken}` }
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10000)
       });
       const profile = await profileRes.json().catch(() => ({} as any));
       const isVerified = profile.email_verified === true || profile.email_verified === 'true';
@@ -960,7 +994,8 @@ async function exchangeGitHubCode(code: string, clientId: string, clientSecret: 
       client_id: clientId,
       client_secret: clientSecret,
       code
-    })
+    }),
+    signal: AbortSignal.timeout(10000)
   });
 
   const tokenData = await tokenRes.json().catch(() => ({} as any));
@@ -975,8 +1010,8 @@ async function exchangeGitHubCode(code: string, clientId: string, clientSecret: 
   };
 
   const [userRes, emailsRes] = await Promise.all([
-    fetch('https://api.github.com/user', { headers: ghHeaders }),
-    fetch('https://api.github.com/user/emails', { headers: ghHeaders })
+    fetch('https://api.github.com/user', { headers: ghHeaders, signal: AbortSignal.timeout(10000) }),
+    fetch('https://api.github.com/user/emails', { headers: ghHeaders, signal: AbortSignal.timeout(10000) })
   ]);
 
   const ghUser = await userRes.json().catch(() => ({} as any));
@@ -1037,7 +1072,10 @@ authRouter.get('/github/callback', authLimiter, async (req: Request, res: Respon
       return;
     }
 
-    const decodedState = jwt.verify(state, config.JWT_SECRET) as { provider?: string; nonce?: string };
+    const decodedState = jwt.verify(state, config.JWT_SECRET, { algorithms: ['HS256'] }) as {
+      provider?: string;
+      nonce?: string;
+    };
     if (decodedState.provider !== 'github') {
       res.redirect(`${config.APP_URL}/login?oauth_error=${encodeURIComponent('OAuth state mismatch.')}`);
       return;
@@ -1207,7 +1245,9 @@ authRouter.post('/2fa/verify-login', authLimiter, async (req: Request, res: Resp
 
     let decoded: { id?: string; purpose?: string; tv?: number };
     try {
-      decoded = jwt.verify(parse.data.challengeToken, config.JWT_SECRET) as {
+      decoded = jwt.verify(parse.data.challengeToken, config.JWT_SECRET, {
+        algorithms: ['HS256']
+      }) as {
         id?: string;
         purpose?: string;
         tv?: number;
@@ -1837,7 +1877,14 @@ authRouter.post('/forgot-password', authLimiter, async (req: Request, res: Respo
     }
 
     const { email } = parse.data;
-    const user = await User.findOne({ email: email.toLowerCase().trim() });
+    const normalizedEmail = email.toLowerCase().trim();
+    if (!checkAndMarkEmailCooldown(normalizedEmail, 'reset')) {
+      res.status(200).json({
+        message: 'If an account with this email address exists, a password reset link has been sent.'
+      });
+      return;
+    }
+    const user = await User.findOne({ email: normalizedEmail });
 
     if (!user || user.status === 'suspended') {
       // Return identical 200 response to prevent user email enumeration
@@ -1917,6 +1964,20 @@ const upgradePlanSchema = z.object({
 });
 
 /** Upgrades the authenticated user's subscription plan (requires verified payment/admin secret). */
+/** Rotates an active interactive session cookie/JWT against fresh database user state. */
+authRouter.post('/refresh', requireAuth, requireInteractiveSession, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const user = await User.findById(req.user!.id);
+    if (!user || user.status === 'suspended') {
+      res.status(401).json({ error: 'Session is no longer valid.', code: 'SESSION_REVOKED' });
+      return;
+    }
+    await finalizeAuthenticatedSession(req, res, user, 200, { refreshed: true });
+  } catch (err: any) {
+    res.status(500).json({ error: safeErrorMessage(err, 'Failed to refresh session') });
+  }
+});
+
 authRouter.post('/upgrade', authLimiter, requireAuth, requireInteractiveSession, async (req: Request, res: Response): Promise<void> => {
   try {
     const providedSecret = req.headers['x-admin-upgrade-secret'];
@@ -1947,8 +2008,24 @@ authRouter.post('/upgrade', authLimiter, requireAuth, requireInteractiveSession,
       return;
     }
 
+    const prevPlan = user.plan;
     user.plan = plan;
     await user.save();
+
+    if (
+      mongoose.connection.readyState === 1 ||
+      typeof (AdminAuditLog.create as any)?.mock !== 'undefined'
+    ) {
+      await AdminAuditLog.create({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        action: 'auth.direct_plan_upgrade',
+        targetType: 'user',
+        targetId: String(user._id),
+        targetLabel: user.email,
+        details: { previousPlan: prevPlan, newPlan: plan, usedSecret: hasValidSecret }
+      }).catch(() => {});
+    }
 
     await finalizeAuthenticatedSession(req, res, user, 200);
   } catch (err: any) {

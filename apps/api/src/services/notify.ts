@@ -2,8 +2,20 @@ import nodemailer from 'nodemailer';
 import { safePinnedRequest, validateSafeTargetUrl, validateSafeTargetUrlAsync } from '@unbrekt/core';
 import { config } from '../config.js';
 import { escapeHtml } from '../lib/security.js';
+import { logger } from '../lib/logger.js';
 import type { IChangeEvent } from '../models/ChangeEvent.js';
 import { getEffectiveRuntimeConfig } from './runtimeConfig.js';
+
+function sanitizeSlackText(input: string, maxLength = 300): string {
+  const cleaned = String(input || '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .trim();
+  if (cleaned.length <= maxLength) return cleaned;
+  return `${cleaned.slice(0, maxLength - 3)}...`;
+}
 
 export interface AlertContent {
   subject: string;
@@ -35,6 +47,9 @@ function getSmtpTransporter(smtpUser?: string, smtpPass?: string) {
   if (!user || !pass) return null;
   return nodemailer.createTransport({
     service: 'gmail',
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     auth: {
       user,
       pass
@@ -104,15 +119,15 @@ export async function dispatchEmailDetailed(
       });
 
       if (res.ok) {
-        console.log(`[EMAIL] Sent via Resend to ${safeTo} (from: ${safeFrom})`);
+        logger.info('email.sent', { provider: 'resend' });
         return { ok: true, provider: 'resend' };
       }
       const errorData = await res.json().catch(() => ({} as any));
       lastError = errorData?.message || res.statusText || `Resend HTTP ${res.status}`;
-      console.warn(`[EMAIL] Resend API responded with error: ${lastError}`);
+      logger.warn('email.provider_error', { provider: 'resend', error: lastError });
     } catch (err: any) {
       lastError = err.message || 'Resend request error';
-      console.warn(`[EMAIL] Resend error: ${lastError}`);
+      logger.warn('email.provider_error', { provider: 'resend', error: lastError });
     }
   }
 
@@ -130,11 +145,11 @@ export async function dispatchEmailDetailed(
           ...(safeReplyTo ? { replyTo: safeReplyTo } : {}),
           ...(html ? { html } : {})
         });
-        console.log(`[EMAIL] Sent via Gmail SMTP fallback to ${safeTo}`);
+        logger.info('email.sent', { provider: 'smtp' });
         return { ok: true, provider: 'smtp' };
       } catch (err: any) {
         lastError = err.message || 'Gmail SMTP error';
-        console.error(`[EMAIL] Gmail SMTP error: ${lastError}`);
+        logger.error('email.provider_error', { provider: 'smtp', error: lastError });
       }
     }
   }
@@ -375,31 +390,34 @@ export async function sendSlackAlert(
       ? '#E56D00'
       : '#1F5A3A';
 
+  const safeProjectName = sanitizeSlackText(projectName, 120);
+  const safeDepName = sanitizeSlackText(depName, 120);
   const agentsList =
     changeEvent.affectedAgents.length > 0
-      ? changeEvent.affectedAgents.map((a) => `\`${a}\``).join(', ')
+      ? changeEvent.affectedAgents.slice(0, 20).map((a) => `\`${sanitizeSlackText(a, 80)}\``).join(', ')
       : '_None directly mapped_';
 
   const category = resolveEventCategory(changeEvent);
   const headerText =
     category === 'security'
-      ? `🛡️ Security Alert (Poisoning): ${depName}`
+      ? `🛡️ Security Alert (Poisoning): ${safeDepName}`
       : category === 'mixed'
-      ? `🚨 Security & Schema Drift: ${depName}`
-      : `🚨 Schema Drift Detected: ${depName}`;
+      ? `🚨 Security & Schema Drift: ${safeDepName}`
+      : `🚨 Schema Drift Detected: ${safeDepName}`;
 
   const fallbackText =
     category === 'security'
-      ? `[Unbrekt SECURITY ALERT - ${changeEvent.risk.toUpperCase()}] Tool-poisoning risk in ${depName} (${projectName})`
-      : `[Unbrekt Alert - ${changeEvent.risk.toUpperCase()}] Contract drift in ${depName} (${projectName})`;
+      ? `[Unbrekt SECURITY ALERT - ${changeEvent.risk.toUpperCase()}] Tool-poisoning risk in ${safeDepName} (${safeProjectName})`
+      : `[Unbrekt Alert - ${changeEvent.risk.toUpperCase()}] Contract drift in ${safeDepName} (${safeProjectName})`;
 
   const changesList = changeEvent.changes
+    .slice(0, 15)
     .map((c: any) => {
       const catTag = c.category === 'security' || c.kind === 'tool_poisoning_suspected' ? 'SECURITY' : 'SCHEMA';
-      const pathTag = c.path ? ` (${c.path})` : '';
-      return `• *[${catTag}][${c.severity.toUpperCase()}]* \`${c.tool}${pathTag}\`: ${c.detail}`;
+      const pathTag = c.path ? ` (${sanitizeSlackText(c.path, 80)})` : '';
+      return `• *[${catTag}][${String(c.severity || 'medium').toUpperCase()}]* \`${sanitizeSlackText(c.tool, 80)}${pathTag}\`: ${sanitizeSlackText(c.detail, 240)}`;
     })
-    .join('\n');
+    .join('\n') || '_No change details recorded._';
 
   const payload = {
     text: fallbackText,
@@ -411,7 +429,7 @@ export async function sendSlackAlert(
             type: 'header',
             text: {
               type: 'plain_text',
-              text: headerText,
+              text: headerText.slice(0, 150),
               emoji: true
             }
           },
@@ -420,7 +438,7 @@ export async function sendSlackAlert(
             fields: [
               {
                 type: 'mrkdwn',
-                text: `*Project:*\n${projectName}`
+                text: `*Project:*\n${safeProjectName}`
               },
               {
                 type: 'mrkdwn',

@@ -79,6 +79,8 @@ PaymentTransactionSchema.index(
     }
   }
 );
+PaymentTransactionSchema.index({ userId: 1, createdAt: -1 });
+PaymentTransactionSchema.index({ status: 1, createdAt: -1 });
 
 export const PaymentTransaction = mongoose.model<IPaymentTransaction>(
   'PaymentTransaction',
