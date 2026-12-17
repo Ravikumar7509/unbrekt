@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import NavBar from './components/NavBar';
 import HeroSection from './sections/hero/HeroSection';
 import SystemTopologySection from './sections/topology/SystemTopologySection';
-import GapSection from './sections/gap/GapSection';
+import ScopeSection from './sections/scope/ScopeSection';
 import ImpactSection from './sections/impact/ImpactSection';
 import GetStarted from './sections/get-started/GetStarted';
 import LivePlaygroundSection from './sections/playground/LivePlaygroundSection';
@@ -39,8 +39,8 @@ export default function LandingPage() {
         {/* 2. Unified Master System Topology Canvas (Combines Diff, Blast Radius & How It Works) */}
         <SystemTopologySection />
 
-        {/* 3. Gap Comparison: Vendor vs Unbrekt Alert */}
-        <GapSection />
+        {/* 3. Why Unbrekt: Manual AI Checks vs Always-On Monitoring */}
+        <ScopeSection />
 
         {/* 4. Impact Report Chain & 4 Questions ("From change to fix, in one chain.") */}
         <ImpactSection />

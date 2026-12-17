@@ -71,7 +71,7 @@ export default function NavBar() {
         <div className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#6B675C]">
           {renderNavSectionLink('how', 'How it works')}
           {renderNavSectionLink('features', 'Features')}
-          {renderNavSectionLink('security', 'Security')}
+          {renderNavSectionLink('why-unbrekt', 'Why Unbrekt')}
           {renderNavSectionLink('playground', 'Playground')}
           {renderNavSectionLink('pricing', 'Pricing')}
         </div>
@@ -154,7 +154,7 @@ export default function NavBar() {
             <div className="flex flex-col gap-3 text-sm">
               {renderNavSectionLink('how', 'How it works', true)}
               {renderNavSectionLink('features', 'Features', true)}
-              {renderNavSectionLink('security', 'Security', true)}
+              {renderNavSectionLink('why-unbrekt', 'Why Unbrekt', true)}
               {renderNavSectionLink('playground', 'Playground', true)}
               {renderNavSectionLink('pricing', 'Pricing', true)}
             </div>
