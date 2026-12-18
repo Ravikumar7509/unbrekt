@@ -168,13 +168,13 @@ export default function LivePlaygroundSection() {
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#DCD8CB] text-xs font-mono text-[#0D0D0C] shadow-2xs mb-3">
               <Sparkles className="w-3.5 h-3.5 text-[#1F5A3A]" />
-              <span className="font-semibold">Live MCP Firewall Playground · No Signup Needed</span>
+              <span className="font-semibold">Live Playground · No Signup Needed</span>
             </div>
             <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0D0D0C] font-sans">
-              Inspect any MCP contract for rug-pulls &amp; drift right now.
+              Test any tool schema for breaking changes &amp; prompt risks.
             </h2>
             <p className="text-sm sm:text-base text-[#6B675C] mt-2 leading-relaxed">
-              Test a real <code className="text-[#0D0D0C] font-mono">tools/list</code> payload or scan a public HTTPS MCP endpoint with our deterministic prompt-injection firewall and schema diff engine.
+              Paste a <code className="text-[#0D0D0C] font-mono">tools/list</code> JSON or enter a public HTTPS MCP URL to see what Unbrekt catches in milliseconds.
             </p>
           </div>
 
@@ -185,7 +185,7 @@ export default function LivePlaygroundSection() {
               className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg bg-[#FDE7E2] hover:bg-[#fbd3c9] text-[#D8341B] border border-[#D8341B]/30 text-xs font-mono font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               <ShieldAlert className="w-3.5 h-3.5" />
-              <span>Test Rug-Pull Attack</span>
+              <span>Test Broken + Poisoned Tool</span>
             </button>
             <button
               type="button"
@@ -193,7 +193,7 @@ export default function LivePlaygroundSection() {
               className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg bg-[#E3EFE7] hover:bg-[#d3e8da] text-[#1F5A3A] border border-[#1F5A3A]/30 text-xs font-mono font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Test Clean Contract</span>
+              <span>Test Clean Tool</span>
             </button>
           </div>
         </div>

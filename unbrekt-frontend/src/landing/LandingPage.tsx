@@ -2,11 +2,10 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import NavBar from './components/NavBar';
 import HeroSection from './sections/hero/HeroSection';
+import LivePlaygroundSection from './sections/playground/LivePlaygroundSection';
 import SystemTopologySection from './sections/topology/SystemTopologySection';
 import ScopeSection from './sections/scope/ScopeSection';
-import ImpactSection from './sections/impact/ImpactSection';
 import GetStarted from './sections/get-started/GetStarted';
-import LivePlaygroundSection from './sections/playground/LivePlaygroundSection';
 import PricingSection from './sections/pricing/PricingSection';
 import ContactSection from './sections/contact/ContactSection';
 import FinalCta from './sections/final-cta/FinalCta';
@@ -33,25 +32,22 @@ export default function LandingPage() {
       <NavBar />
 
       <main>
-        {/* 1. Hero Section with Background Dependency Graph */}
+        {/* 1. Hero Section with Instant "200 OK vs Broken Agent" Visual Proof */}
         <HeroSection />
 
-        {/* 2. Unified Master System Topology Canvas (Combines Diff, Blast Radius & How It Works) */}
-        <SystemTopologySection />
-
-        {/* 3. Why Unbrekt: Manual AI Checks vs Always-On Monitoring */}
-        <ScopeSection />
-
-        {/* 4. Impact Report Chain & 4 Questions ("From change to fix, in one chain.") */}
-        <ImpactSection />
-
-        {/* 5. Get Started CLI Scanner & Trust Points */}
-        <GetStarted />
-
-        {/* 6. Live No-Signup Security & Schema Playground */}
+        {/* 2. Live No-Signup Security & Schema Playground (Try in 5 seconds) */}
         <LivePlaygroundSection />
 
-        {/* 10. Pricing Plans with Toggle */}
+        {/* 3. Interactive Pipeline Map (Diff, Blast Radius & How It Works) */}
+        <SystemTopologySection />
+
+        {/* 4. Why Unbrekt: Manual AI Checks vs Always-On Monitoring */}
+        <ScopeSection />
+
+        {/* 5. Get Started CLI Scanner & Security Pillars */}
+        <GetStarted />
+
+        {/* 6. Pricing Plans with Toggle */}
         <PricingSection />
 
         {/* 11. Contact Inquiry Form */}

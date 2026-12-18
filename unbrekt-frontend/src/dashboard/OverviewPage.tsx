@@ -114,26 +114,59 @@ export default function OverviewPage() {
 
       {/* Empty State Banner if no servers registered */}
       {hasNoData ? (
-        <div className="rounded-xl border border-[#DCD8CB] bg-white p-8 sm:p-12 text-center shadow-xs">
-          <div className="w-14 h-14 rounded-2xl bg-[#C8F031]/25 border border-[#C8F031] flex items-center justify-center mx-auto mb-4 text-[#0D0D0C]">
-            <Server className="w-7 h-7" />
+        <div className="rounded-2xl border border-[#DCD8CB] bg-white p-6 sm:p-10 shadow-xs space-y-8">
+          <div className="text-center max-w-xl mx-auto">
+            <div className="w-12 h-12 rounded-xl bg-[#C8F031] flex items-center justify-center mx-auto mb-4 text-[#0D0D0C]">
+              <Server className="w-6 h-6" />
+            </div>
+            <h2 className="text-xl sm:text-2xl font-extrabold font-sans text-[#0D0D0C] tracking-tight">
+              Start monitoring in 3 quick steps
+            </h2>
+            <p className="text-xs sm:text-sm text-[#6B675C] mt-2 leading-relaxed">
+              {siteConfig.name} checks your MCP endpoints, OpenAI tools, and API schemas on a schedule so you catch breaking changes before your agents fail.
+            </p>
           </div>
-          <h2 className="text-xl font-bold font-sans text-[#0D0D0C] uppercase tracking-tight">
-            Connect your first MCP server
-          </h2>
-          <p className="text-xs sm:text-sm font-mono text-[#6B675C] max-w-lg mx-auto mt-2 leading-relaxed">
-            {siteConfig.name} monitors MCP Streamable HTTP / SSE servers, local CLI <code className="text-[#0D0D0C]">stdio</code> servers, OpenAI tool schemas, and OpenAPI JSON contracts for breaking schema drift and hidden tool poisoning.
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-4 rounded-xl bg-[#FAF9F5] border border-[#DCD8CB] space-y-1.5">
+              <span className="inline-block px-2 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] font-mono text-[10px] font-bold">
+                STEP 01
+              </span>
+              <h3 className="font-bold text-sm text-[#0D0D0C]">Add an MCP or API URL</h3>
+              <p className="text-xs text-[#6B675C] leading-relaxed">
+                Connect an HTTP/SSE endpoint, OpenAI tool schema, or push snapshots from the local CLI.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-[#FAF9F5] border border-[#DCD8CB] space-y-1.5">
+              <span className="inline-block px-2 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] font-mono text-[10px] font-bold">
+                STEP 02
+              </span>
+              <h3 className="font-bold text-sm text-[#0D0D0C]">Map your AI agents</h3>
+              <p className="text-xs text-[#6B675C] leading-relaxed">
+                Link which agents use which tools so alerts tell you exactly what breaks.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-[#FAF9F5] border border-[#DCD8CB] space-y-1.5">
+              <span className="inline-block px-2 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] font-mono text-[10px] font-bold">
+                STEP 03
+              </span>
+              <h3 className="font-bold text-sm text-[#0D0D0C]">Get Slack &amp; PR alerts</h3>
+              <p className="text-xs text-[#6B675C] leading-relaxed">
+                Receive instant drift &amp; tool-poisoning warnings before customers notice.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <Button onClick={() => navigate('/welcome')}>
               Launch Quick Setup Wizard
             </Button>
             <button
               type="button"
               onClick={() => navigate('/app/projects')}
-              className="px-4 py-2.5 rounded-lg border border-[#DCD8CB] text-xs font-mono font-bold text-[#0D0D0C] bg-white hover:bg-[#F3F1EA] transition-colors"
+              className="px-4 py-2.5 rounded-lg border border-[#DCD8CB] text-xs font-mono font-bold text-[#0D0D0C] bg-white hover:bg-[#F3F1EA] transition-colors cursor-pointer"
             >
-              Browse Projects
+              Create First Project
             </button>
           </div>
         </div>

@@ -258,6 +258,7 @@ export default function SystemTopologySection() {
   return (
     <section id="how" className="py-20 sm:py-24 bg-[#F3F1EA] border-b border-[#DCD8CB] scroll-mt-12 relative overflow-x-clip">
       <div id="features" className="relative -top-24 pointer-events-none" />
+      <div id="blast-radius" className="relative -top-24 pointer-events-none" />
       {/* Subtle blueprint grid pattern */}
       <div 
         className="absolute inset-0 pointer-events-none opacity-[0.035]"
