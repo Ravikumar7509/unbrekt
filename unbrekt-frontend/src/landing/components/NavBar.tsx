@@ -69,7 +69,6 @@ export default function NavBar() {
 
         {/* Center Desktop Navigation - Visible on >= 1024px */}
         <div className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#6B675C]">
-          {renderNavSectionLink('playground', 'Playground')}
           {renderNavSectionLink('how', 'How it works')}
           {renderNavSectionLink('features', 'Features')}
           {renderNavSectionLink('why-unbrekt', 'Why Unbrekt')}
@@ -152,7 +151,6 @@ export default function NavBar() {
               className="lg:hidden absolute top-full left-0 right-0 w-full bg-[#FAF9F5] border-b border-[#DCD8CB] px-6 py-6 flex flex-col gap-4 shadow-2xl z-50 max-h-[calc(100vh-62px)] overflow-y-auto"
             >
             <div className="flex flex-col gap-3 text-sm">
-              {renderNavSectionLink('playground', 'Playground', true)}
               {renderNavSectionLink('how', 'How it works', true)}
               {renderNavSectionLink('features', 'Features', true)}
               {renderNavSectionLink('why-unbrekt', 'Why Unbrekt', true)}
