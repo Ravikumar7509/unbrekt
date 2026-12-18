@@ -50,7 +50,6 @@ export default function DashboardLayout() {
     if (location.pathname.startsWith('/app/projects/')) return 'Project Workspace';
     if (location.pathname === '/app/changes') return 'Changes';
     if (location.pathname.startsWith('/app/changes/')) return 'Change Details';
-    if (location.pathname.startsWith('/app/impact')) return 'Blast Radius';
     if (location.pathname === '/app/alerts') return 'Alerts';
     if (location.pathname === '/app/billing') return 'Plans & Billing';
     if (location.pathname === '/app/settings') return 'Settings';

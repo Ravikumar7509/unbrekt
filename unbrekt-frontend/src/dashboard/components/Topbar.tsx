@@ -25,8 +25,6 @@ export const Topbar: FC<TopbarProps> = ({ onOpenMobileMenu, title = 'Overview' }
 
   const activeProjectId = location.pathname.startsWith('/app/projects/')
     ? location.pathname.split('/app/projects/')[1]?.split('?')[0]?.split('/')[0]
-    : location.pathname.startsWith('/app/impact/')
-    ? location.pathname.split('/app/impact/')[1]?.split('?')[0]?.split('/')[0]
     : 'all';
 
   const currentSelectValue = (projects || []).some((p) => p._id === activeProjectId)

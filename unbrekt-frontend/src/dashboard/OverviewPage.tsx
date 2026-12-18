@@ -463,10 +463,10 @@ export default function OverviewPage() {
                     Agents Status
                   </h2>
                   <Link
-                    to="/app/impact"
+                    to="/app/projects"
                     className="text-xs font-semibold text-[#6B675C] hover:text-[#0D0D0C]"
                   >
-                    Blast Radius
+                    Manage
                   </Link>
                 </div>
 

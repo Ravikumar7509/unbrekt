@@ -6,7 +6,6 @@ import {
   LayoutDashboard,
   FolderGit2,
   GitCompare,
-  GitFork,
   Bell,
   Settings,
   LifeBuoy,
@@ -100,12 +99,6 @@ export const Sidebar: FC<SidebarProps> = ({
       icon: GitCompare,
       badge: openRisks > 0 ? openRisks : null,
       isActive: location.pathname.startsWith('/app/changes')
-    },
-    {
-      label: 'Blast Radius',
-      to: '/app/impact',
-      icon: GitFork,
-      isActive: location.pathname.startsWith('/app/impact')
     },
     {
       label: 'Alerts',

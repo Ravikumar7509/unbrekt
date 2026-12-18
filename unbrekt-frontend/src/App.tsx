@@ -28,7 +28,6 @@ import SettingsPage from './dashboard/SettingsPage';
 import BillingPage from './dashboard/BillingPage';
 import SupportPage from './dashboard/SupportPage';
 import WelcomePage from './dashboard/WelcomePage';
-import ImpactPage from './dashboard/ImpactPage';
 import { CookieConsentBanner } from './shared/ui/CookieConsentBanner';
 import { PublicConfigProvider } from './shared/hooks/PublicConfigProvider';
 import { RouteSeo } from './shared/seo/RouteSeo';
@@ -86,8 +85,6 @@ export default function App() {
             <Route path="projects/:id" element={<ProjectDetailPage />} />
             <Route path="changes" element={<ChangesPage />} />
             <Route path="changes/:id" element={<ChangeDetailPage />} />
-            <Route path="impact" element={<ImpactPage />} />
-            <Route path="impact/:id" element={<ImpactPage />} />
             <Route path="alerts" element={<AlertsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="billing" element={<BillingPage />} />
