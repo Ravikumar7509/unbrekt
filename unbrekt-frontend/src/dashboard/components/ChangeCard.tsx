@@ -134,10 +134,10 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ change, onNavigateToAgen
           <div className="text-sm font-semibold text-[#0D0D0C] font-mono truncate">
             {change.changes?.length || 0}{' '}
             {change.category === 'security'
-              ? `tool security alert${change.changes?.length === 1 ? '' : 's'} detected`
+              ? `security warning${change.changes?.length === 1 ? '' : 's'} detected`
               : change.category === 'mixed'
               ? `security & schema finding${change.changes?.length === 1 ? '' : 's'} detected`
-              : `upstream schema change${change.changes?.length === 1 ? '' : 's'} recorded`}
+              : `schema change${change.changes?.length === 1 ? '' : 's'} detected`}
           </div>
         </div>
 

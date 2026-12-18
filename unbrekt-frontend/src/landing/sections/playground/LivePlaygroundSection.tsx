@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { api } from '../../../shared/lib/api';
 import { useToast } from '../../../shared/ui/useToast';
-import { siteConfig } from '../../../config/site';
 
 interface PlaygroundFinding {
   tool: string;
@@ -103,6 +102,7 @@ export default function LivePlaygroundSection() {
   const [includeBaseline, setIncludeBaseline] = useState(true);
   const [publicUrl, setPublicUrl] = useState('');
   const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState('');
   const [result, setResult] = useState<PlaygroundResult | null>(null);
   const toast = useToast();
 
@@ -119,6 +119,7 @@ export default function LivePlaygroundSection() {
 
     try {
       setScanning(true);
+      setScanError('');
       const data = await api<PlaygroundResult>('/public/playground-scan', {
         method: 'POST',
         body:
@@ -133,7 +134,9 @@ export default function LivePlaygroundSection() {
       });
       setResult(data);
     } catch (err: any) {
-      toast.error(err?.message || 'Playground scan failed.');
+      const msg = err?.message || 'Scan failed. Check your input and try again.';
+      setScanError(msg);
+      toast.error(msg);
       setResult(null);
     } finally {
       setScanning(false);
@@ -298,7 +301,7 @@ export default function LivePlaygroundSection() {
 
             <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[#DCD8CB]">
               <span className="text-[11px] font-mono text-[#6B675C]">
-                Ephemeral analysis · zero payloads saved
+                Live check · nothing is saved
               </span>
               <button
                 type="button"
@@ -307,19 +310,29 @@ export default function LivePlaygroundSection() {
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
               >
                 {scanning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-                <span>{scanning ? 'Inspecting...' : 'Run Firewall Scan'}</span>
+                <span>{scanning ? 'Scanning...' : 'Run Scan'}</span>
               </button>
             </div>
           </div>
 
           {/* Results Column */}
           <div className="lg:col-span-6 rounded-2xl bg-[#0D0D0C] border border-[#2A2B31] text-[#F3F1EA] p-5 shadow-xl flex flex-col justify-between gap-4 font-mono text-xs min-w-0">
-            {!result ? (
+            {scanError ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-10 px-4 space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-[#D8341B]/20 text-[#FF7A66] flex items-center justify-center">
+                  <ShieldAlert className="w-6 h-6" />
+                </div>
+                <div className="text-sm font-bold text-white">Scan could not complete</div>
+                <p className="text-xs text-[#FF9A8A] max-w-md leading-relaxed break-words">
+                  {scanError}
+                </p>
+              </div>
+            ) : !result ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4 space-y-3 text-[#A8A59A]">
                 <ShieldCheck className="w-10 h-10 text-[#C8F031]" />
-                <div className="text-sm font-bold text-white">Ready to verify your agent contract</div>
+                <div className="text-sm font-bold text-white">Ready to verify your tool schema</div>
                 <p className="text-xs max-w-md leading-relaxed">
-                  Click <strong className="text-[#C8F031]">Run Firewall Scan</strong> on the default rug-pull scenario to watch {siteConfig.name} flag hidden Unicode/prompt overrides, exfiltration instructions, smuggling parameters, and breaking required-field drift in milliseconds.
+                  Click <strong className="text-[#C8F031]">Run Scan</strong> to check for breaking parameter changes and hidden prompt-injection tags in milliseconds.
                 </p>
               </div>
             ) : (
@@ -341,7 +354,7 @@ export default function LivePlaygroundSection() {
                     <div className="min-w-0">
                       <div className="font-bold text-white uppercase tracking-wider text-xs truncate">
                         {hasThreat
-                          ? `Firewall Triggered · ${result.overallRisk.toUpperCase()} Risk`
+                          ? `Issues Detected · ${result.overallRisk.toUpperCase()} Risk`
                           : 'Verified Clean Contract'}
                       </div>
                       <div className="text-[11px] text-[#C9C6BA]">

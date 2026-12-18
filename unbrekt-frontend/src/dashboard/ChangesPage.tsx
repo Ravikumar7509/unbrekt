@@ -122,18 +122,18 @@ export default function ChangesPage() {
       {/* Page Title */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-2 border-b border-[#DCD8CB]/70">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans truncate">
-              Changes &amp; Drift Feed
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0D0D0C] font-sans truncate">
+              Changes
             </h1>
             {data && data.total > 0 && (
-              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-full bg-[#0D0D0C] text-[#C8F031] whitespace-nowrap shrink-0">
+              <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#0D0D0C] text-[#C8F031] whitespace-nowrap shrink-0">
                 {data.total}
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
-            Every schema drift, parameter mutation, and MCP tool-poisoning alert detected across your endpoints.
+          <p className="text-sm text-[#6B675C] mt-1">
+            Schema mutations, breaking parameter changes, and security alerts detected across your endpoints.
           </p>
         </div>
 
@@ -237,28 +237,21 @@ export default function ChangesPage() {
 
       {/* Main Content Area */}
       {loading && !data ? (
-        <Spinner label="Loading drift events..." />
+        <Spinner label="Loading changes..." />
       ) : error ? (
         errorStatus === 403 || errorStatus === 404 || errorStatus === 400 ? (
-          <div className="rounded-xl border border-[#D8341B]/30 bg-white p-8 text-center shadow-xs space-y-3">
+          <div className="rounded-2xl border border-[#DCD8CB] bg-white p-8 text-center shadow-xs space-y-3">
             <div className="w-11 h-11 rounded-xl bg-[#FDE7E2] text-[#D8341B] flex items-center justify-center mx-auto">
               <ShieldAlert className="w-6 h-6" />
             </div>
-            <div className="inline-block px-2.5 py-0.5 rounded bg-[#FDE7E2] text-[#D8341B] font-mono text-[11px] font-bold uppercase tracking-wider">
+            <h2 className="font-sans font-bold text-lg text-[#0D0D0C] tracking-tight">
               {errorStatus === 403
-                ? 'HTTP 403 · Access Forbidden'
+                ? 'Access Restricted'
                 : errorStatus === 404
-                ? 'HTTP 404 · Project Not Found'
-                : 'HTTP 400 · Invalid Filter'}
-            </div>
-            <h2 className="font-sans font-bold text-lg uppercase text-[#0D0D0C] tracking-tight">
-              {errorStatus === 403
-                ? 'Unauthorized Project Access'
-                : errorStatus === 404
-                ? 'Requested Project Not Found'
-                : 'Invalid Project Parameter'}
+                ? 'Project Not Found'
+                : 'Invalid Filter'}
             </h2>
-            <p className="font-mono text-xs text-[#6B675C] max-w-md mx-auto leading-relaxed">
+            <p className="text-sm text-[#6B675C] max-w-md mx-auto leading-relaxed">
               {error}
             </p>
             <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
@@ -268,15 +261,15 @@ export default function ChangesPage() {
                   setSearchTerm('');
                   setSearchParams({});
                 }}
-                className="px-4 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] text-xs font-mono font-bold uppercase tracking-wider hover:bg-[#2A2B31] transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] text-xs font-bold hover:bg-[#2A2B31] transition-colors cursor-pointer"
               >
-                Show My Projects Feed
+                Show All Changes
               </button>
               <Link
                 to="/app/projects"
-                className="px-4 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] text-xs font-mono font-bold hover:bg-[#F3F1EA] transition-colors"
+                className="px-4 py-2 rounded-lg border border-[#DCD8CB] bg-white text-[#0D0D0C] text-xs font-semibold hover:bg-[#F3F1EA] transition-colors"
               >
-                Browse My Projects
+                Browse Projects
               </Link>
             </div>
           </div>

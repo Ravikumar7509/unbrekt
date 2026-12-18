@@ -181,11 +181,11 @@ export default function ChangeDetailPage() {
       }));
     } else {
       const fallbackBaseline = {
-        tool: changedToolName || 'unknown',
-        status: fromSnap?._id ? 'tool_not_present_in_baseline' : 'no_prior_baseline_snapshot',
+        tool: changedToolName || 'Tool',
+        status: fromSnap?._id ? 'Not present in previous snapshot' : 'Initial baseline scan',
         note: fromSnap?._id
           ? 'This tool did not exist in the previous snapshot.'
-          : 'Finding triggered on initial baseline registration scan.'
+          : 'Alert detected during the first baseline scan.'
       };
       oldLines = JSON.stringify(fallbackBaseline, null, 2)
         .split('\n')
@@ -202,8 +202,8 @@ export default function ChangeDetailPage() {
       }));
     } else {
       const fallbackCurrent = {
-        tool: changedToolName || 'unknown',
-        status: 'removed_or_unavailable_in_latest_snapshot',
+        tool: changedToolName || 'Tool',
+        status: 'Removed or missing in latest scan',
         findings: change.changes
           .filter((c) => !changedToolName || c.tool === changedToolName)
           .map((c) => ({
@@ -217,7 +217,7 @@ export default function ChangeDetailPage() {
         .split('\n')
         .map((line) => ({
           text: line,
-          highlight: matchesHighlight(line) || line.includes('removed_or_unavailable')
+          highlight: matchesHighlight(line) || line.includes('Removed or missing')
         }));
     }
 
@@ -232,30 +232,23 @@ export default function ChangeDetailPage() {
     if (errorStatus === 403 || errorStatus === 404 || errorStatus === 400) {
       return (
         <div className="space-y-4">
-          <HeadingBackButton fallback="/app/changes" label="Back to Changes Feed" />
-          <div className="rounded-xl border border-[#D8341B]/30 bg-white p-8 text-center shadow-xs space-y-3">
+          <HeadingBackButton fallback="/app/changes" label="Back to Changes" />
+          <div className="rounded-2xl border border-[#DCD8CB] bg-white p-8 text-center shadow-xs space-y-3">
             <div className="w-11 h-11 rounded-xl bg-[#FDE7E2] text-[#D8341B] flex items-center justify-center mx-auto">
               <ShieldAlert className="w-6 h-6" />
             </div>
-            <div className="inline-block px-2.5 py-0.5 rounded bg-[#FDE7E2] text-[#D8341B] font-mono text-[11px] font-bold uppercase tracking-wider">
-              {errorStatus === 403
-                ? 'HTTP 403 · Access Forbidden'
-                : errorStatus === 404
-                ? 'HTTP 404 · Not Found'
-                : 'HTTP 400 · Invalid Change ID'}
-            </div>
-            <h2 className="font-sans font-bold text-lg uppercase text-[#0D0D0C]">
-              {errorStatus === 403 ? 'Change Record Restricted' : 'Change Event Not Found'}
+            <h2 className="font-sans font-bold text-lg text-[#0D0D0C]">
+              {errorStatus === 403 ? 'Access Restricted' : 'Change Not Found'}
             </h2>
-            <p className="font-mono text-xs text-[#6B675C] max-w-md mx-auto">
-              {error || 'You do not have permission to view this change event.'}
+            <p className="text-sm text-[#6B675C] max-w-md mx-auto">
+              {error || 'You do not have permission to view this change.'}
             </p>
             <div className="pt-2">
               <Link
                 to="/app/changes"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] text-xs font-mono font-bold uppercase tracking-wider hover:bg-[#2A2B31] transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0D0D0C] text-[#C8F031] text-xs font-bold hover:bg-[#2A2B31] transition-colors"
               >
-                Return to My Changes Feed
+                Back to Changes
               </Link>
             </div>
           </div>

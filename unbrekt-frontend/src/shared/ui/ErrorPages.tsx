@@ -7,7 +7,8 @@ import {
   Wrench,
   Home,
   Compass,
-  Lock
+  Lock,
+  RotateCcw
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { DependencyGraphBg } from './DependencyGraphBg';
@@ -20,8 +21,8 @@ interface ErrorPageProps {
 }
 
 /**
- * Shared Editorial Error Screen matching Unbrekt's Cream & Stone surface system.
- * Uses security-safe, non-leaky copy (no internal roles, routes, emails, or stack traces).
+ * Clean Editorial Error Screen matching Unbrekt's Cream & Stone surface system.
+ * Uses calm, user-friendly messaging without internal telemetry or raw status tokens.
  */
 export function ErrorScreenLayout({
   code = '404',
@@ -30,53 +31,43 @@ export function ErrorScreenLayout({
 }: ErrorPageProps) {
   const metaByCode = {
     '404': {
-      badge: 'HTTP 404 · NOT FOUND',
+      badge: 'Page Not Found',
       pillClass: 'bg-[#E3EFE7] text-[#1F5A3A] border-[#1F5A3A]/20',
       icon: Compass,
-      defaultTitle: 'Page Not Found.',
+      defaultTitle: 'We could not find that page.',
       defaultSubtitle:
-        'The page you are looking for does not exist or may have been moved.',
-      statusSummary: 'status: HTTP_404_NOT_FOUND',
-      actionHint: 'action: route_unresolved'
+        'The page you are looking for does not exist or may have been moved.'
     },
     '403': {
-      badge: 'HTTP 403 · ACCESS DENIED',
+      badge: 'Access Restricted',
       pillClass: 'bg-[#FDE7E2] text-[#D8341B] border-[#D8341B]/20',
       icon: ShieldAlert,
-      defaultTitle: 'Access Restricted.',
+      defaultTitle: 'You do not have access to this page.',
       defaultSubtitle:
-        'You do not have permission to access this resource. Please verify you are signed in to the right account.',
-      statusSummary: 'status: HTTP_403_FORBIDDEN',
-      actionHint: 'action: request_blocked'
+        'Check that you are signed in with the right workspace account or ask a project admin for access.'
     },
     '500': {
-      badge: 'HTTP 500 · SERVER ERROR',
+      badge: 'Unexpected Error',
       pillClass: 'bg-[#FDE7E2] text-[#D8341B] border-[#D8341B]/20',
       icon: ServerCrash,
-      defaultTitle: 'Something Went Wrong.',
+      defaultTitle: 'Something went wrong on our side.',
       defaultSubtitle:
-        'An unexpected error occurred on our end. Your workspace data remains safe—please reload the page or return home.',
-      statusSummary: 'status: HTTP_500_INTERNAL_ERROR',
-      actionHint: 'action: safe_recovery_mode'
+        'Your projects and data are safe. Please reload the page or head back to your dashboard.'
     },
     '503': {
-      badge: 'HTTP 503 · MAINTENANCE',
+      badge: 'Maintenance',
       pillClass: 'bg-[#F6EFCF] text-[#8A6D00] border-[#8A6D00]/20',
       icon: Wrench,
-      defaultTitle: 'Scheduled Maintenance.',
-      defaultSubtitle: `${siteConfig.name} is currently undergoing brief system updates and will be back online shortly.`,
-      statusSummary: 'status: HTTP_503_UNAVAILABLE',
-      actionHint: 'action: maintenance_active'
+      defaultTitle: 'Briefly offline for updates.',
+      defaultSubtitle: `${siteConfig.name} is undergoing scheduled maintenance and will be back shortly.`
     },
     '429': {
-      badge: 'HTTP 429 · RATE LIMITED',
+      badge: 'Rate Limit',
       pillClass: 'bg-[#FBEBDD] text-[#C2570C] border-[#C2570C]/20',
       icon: Lock,
-      defaultTitle: 'Too Many Requests.',
+      defaultTitle: 'Too many requests.',
       defaultSubtitle:
-        'You have made too many requests in a short period. Please wait a moment and try again.',
-      statusSummary: 'status: HTTP_429_TOO_MANY_REQUESTS',
-      actionHint: 'action: retry_shortly'
+        'Please wait a few seconds and try your request again.'
     }
   }[code];
 
@@ -84,10 +75,8 @@ export function ErrorScreenLayout({
 
   return (
     <div className="relative min-h-screen bg-[#F3F1EA] text-[#0D0D0C] flex flex-col justify-between selection:bg-[#C8F031] selection:text-[#0D0D0C] overflow-x-clip">
-      {/* Subtle Background Dependency Graph matching Hero & Auth screens */}
       <DependencyGraphBg variant="auth" className="hidden lg:block opacity-35" />
 
-      {/* Top Sticky Bar matching NavBar */}
       <header className="relative z-10 border-b border-[#DCD8CB] bg-[#F3F1EA]/85 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[62px] flex items-center justify-between gap-3">
           <Link to="/" className="inline-flex items-center shrink-0">
@@ -99,20 +88,17 @@ export function ErrorScreenLayout({
         </div>
       </header>
 
-      {/* Main Editorial Card matching LoginPage & Legal Cards */}
       <main className="relative z-10 max-w-xl w-full mx-auto px-4 sm:px-6 py-12 my-auto">
-        <div className="rounded-xl border border-[#DCD8CB] bg-white shadow-sm p-6 sm:p-10 space-y-6">
-          {/* Status Pill */}
+        <div className="rounded-2xl border border-[#DCD8CB] bg-white shadow-sm p-6 sm:p-10 space-y-6">
           <div
-            className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md border font-mono text-[11px] font-bold uppercase tracking-wider ${metaByCode.pillClass}`}
+            className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-semibold ${metaByCode.pillClass}`}
           >
             <IconComponent className="w-3.5 h-3.5" />
             <span>{metaByCode.badge}</span>
           </div>
 
-          {/* Headline & Safe Subtitle */}
           <div className="space-y-2.5">
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C]">
+            <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C]">
               {title || metaByCode.defaultTitle}
             </h1>
             <p className="text-sm sm:text-base text-[#6B675C] leading-relaxed">
@@ -120,26 +106,26 @@ export function ErrorScreenLayout({
             </p>
           </div>
 
-          {/* Clean Cream Status Strip (Security-safe, no stack trace / role / route leaks) */}
-          <div className="rounded-lg bg-[#F3F1EA] border border-[#DCD8CB] px-4 py-3 flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-[#6B675C]">
-            <span>{metaByCode.statusSummary}</span>
-            <span className="font-semibold text-[#0D0D0C]">{metaByCode.actionHint}</span>
-          </div>
-
-          {/* Primary Return Home Action (automatically routes logged-in users to /app & guests to /) */}
-          <div className="pt-1">
+          <div className="pt-2 flex flex-wrap items-center gap-3">
             <Link
               to="/"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold uppercase tracking-wider transition-colors"
             >
               <Home className="w-4 h-4" />
               <span>Return Home</span>
             </Link>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#0D0D0C] text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reload Page</span>
+            </button>
           </div>
         </div>
       </main>
 
-      {/* Bottom Footer Bar */}
       <footer className="relative z-10 border-t border-[#DCD8CB] bg-[#F3F1EA] py-4 px-6 text-center font-mono text-xs text-[#6B675C]">
         {siteConfig.company} · {siteConfig.url.replace(/^https?:\/\//, '')}
       </footer>
@@ -169,24 +155,28 @@ export function RateLimitPage() {
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  errorMessage?: string;
 }
 
-/** Global React Error Boundary that catches unhandled UI crashes and renders a safe 500 screen. */
+/** Global React Error Boundary that catches unhandled UI crashes and lets users recover cleanly. */
 export class GlobalErrorBoundary extends React.Component<
   { children: React.ReactNode },
   ErrorBoundaryState
 > {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, errorMessage: undefined };
   }
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error?.message ? error.message.slice(0, 180) : undefined
+    };
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
-    console.error(`[${siteConfig.name} Fault Guard]`, error, errorInfo);
+    console.error(`[${siteConfig.name}]`, error, errorInfo);
   }
 
   render() {
@@ -207,35 +197,39 @@ export class GlobalErrorBoundary extends React.Component<
           </header>
 
           <main className="relative z-10 max-w-xl w-full mx-auto px-4 sm:px-6 py-12 my-auto">
-            <div className="rounded-xl border border-[#DCD8CB] bg-white shadow-sm p-6 sm:p-10 space-y-6">
-              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md border bg-[#FDE7E2] text-[#D8341B] border-[#D8341B]/20 font-mono text-[11px] font-bold uppercase tracking-wider">
+            <div className="rounded-2xl border border-[#DCD8CB] bg-white shadow-sm p-6 sm:p-10 space-y-6">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border bg-[#FDE7E2] text-[#D8341B] border-[#D8341B]/20 text-xs font-semibold">
                 <AlertTriangle className="w-3.5 h-3.5" />
-                <span>HTTP 500 · SERVER ERROR</span>
+                <span>Something Went Wrong</span>
               </div>
 
               <div className="space-y-2.5">
-                <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C]">
-                  Something Went Wrong.
+                <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight font-sans text-[#0D0D0C]">
+                  This screen ran into an unexpected error.
                 </h1>
                 <p className="text-sm sm:text-base text-[#6B675C] leading-relaxed">
-                  An unexpected error occurred on our end. Your workspace data remains safe—please reload the page or return home.
+                  {this.state.errorMessage ||
+                    'Your workspace data is safe. Reload the page or return to the dashboard.'}
                 </p>
               </div>
 
-              <div className="rounded-lg bg-[#F3F1EA] border border-[#DCD8CB] px-4 py-3 flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-[#6B675C]">
-                <span>status: HTTP_500_INTERNAL_ERROR</span>
-                <span className="font-semibold text-[#0D0D0C]">action: safe_recovery_mode</span>
-              </div>
-
-              <div className="pt-1">
+              <div className="pt-2 flex flex-wrap items-center gap-3">
                 <a
                   href="/"
-                  onClick={() => this.setState({ hasError: false })}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider transition-colors"
+                  onClick={() => this.setState({ hasError: false, errorMessage: undefined })}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] text-xs font-bold uppercase tracking-wider transition-colors"
                 >
                   <Home className="w-4 h-4" />
                   <span>Return Home</span>
                 </a>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#DCD8CB] bg-white hover:bg-[#F3F1EA] text-[#0D0D0C] text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reload Page</span>
+                </button>
               </div>
             </div>
           </main>

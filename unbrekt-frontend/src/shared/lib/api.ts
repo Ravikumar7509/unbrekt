@@ -139,14 +139,13 @@ export async function api<T = any>(
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         throw new ApiError(
-          `Request timed out after 20s while contacting ${BASE || 'the API server'}. Check your internet or server health.`,
+          'The request took too long to respond (timed out after 20s). Please try again.',
           504,
           'REQUEST_TIMEOUT'
         );
       }
-      const originLabel = BASE || window.location.origin;
       throw new ApiError(
-        `Unable to reach API server (${originLabel}). Check your network connection, CORS configuration, or browser privacy blocker.`,
+        'Could not reach the server. Check your internet connection and try again.',
         0,
         'NETWORK_UNREACHABLE'
       );
@@ -219,18 +218,31 @@ export async function api<T = any>(
   }
 
   if (!res.ok) {
-    const fallbackText =
-      rawText && !rawText.trim().startsWith('<')
-        ? rawText.trim().slice(0, 180)
-        : `Server returned HTTP ${res.status} (${res.statusText || 'Gateway Error'}).`;
+    const firstIssue =
+      Array.isArray(data?.issues) && typeof data.issues[0]?.message === 'string'
+        ? data.issues[0].message.trim()
+        : '';
+    const trimmedRaw = rawText ? rawText.trim() : '';
+    const looksLikeHtml = trimmedRaw.startsWith('<');
+    const cleanRaw = trimmedRaw && !looksLikeHtml ? trimmedRaw.slice(0, 220) : '';
+    const statusFallback =
+      res.status === 429
+        ? 'Too many requests right now. Please wait a moment and try again.'
+        : res.status >= 500
+        ? 'The server could not complete this request right now. Please try again shortly.'
+        : `Request failed (status ${res.status}).`;
+
+    const resolvedMessage =
+      (typeof data?.error === 'string' && data.error.trim()) ||
+      (typeof data?.message === 'string' && data.message.trim()) ||
+      firstIssue ||
+      cleanRaw ||
+      statusFallback;
+
     throw new ApiError(
-      typeof data.error === 'string' && data.error.trim()
-        ? data.error
-        : typeof data.message === 'string' && data.message.trim()
-        ? data.message
-        : fallbackText,
+      resolvedMessage,
       res.status,
-      typeof data.code === 'string' ? data.code : undefined
+      typeof data?.code === 'string' ? data.code : undefined
     );
   }
 

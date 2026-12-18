@@ -133,11 +133,11 @@ export default function AlertsPage() {
       {/* Page Title */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#DCD8CB]/70">
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-[#0D0D0C] font-sans truncate">
-            Alert Channels &amp; Rules
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0D0D0C] font-sans truncate">
+            Alerts
           </h1>
-          <p className="text-xs sm:text-sm text-[#6B675C] mt-1 font-mono">
-            Define schema drift and tool-poisoning severity thresholds for instant Email or Slack alerts.
+          <p className="text-sm text-[#6B675C] mt-1">
+            Choose which severity levels send Email or Slack notifications to your team.
           </p>
         </div>
 

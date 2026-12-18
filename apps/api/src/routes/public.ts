@@ -132,9 +132,12 @@ publicRouter.post('/playground-scan', playgroundLimiter, async (req: Request, re
           tools = await fetchMCPTools(targetUrl, undefined, 10000, { blockPrivate: true });
         }
       } catch (fetchErr: any) {
-        res.status(400).json({
-          error: safeErrorMessage(fetchErr, 'Unable to inspect public endpoint. Ensure it is publicly reachable.')
-        });
+        const rawMsg = typeof fetchErr?.message === 'string' ? fetchErr.message.trim() : '';
+        const cleanMsg =
+          rawMsg && rawMsg.length <= 260 && !rawMsg.includes('\n    at ')
+            ? rawMsg
+            : 'Unable to reach or parse the target endpoint. Verify the URL and protocol type.';
+        res.status(400).json({ error: cleanMsg });
         return;
       }
     } else {

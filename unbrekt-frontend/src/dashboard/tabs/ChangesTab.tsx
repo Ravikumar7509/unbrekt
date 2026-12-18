@@ -3,7 +3,7 @@ import { useApi } from '../hooks/useApi';
 import { ChangeCard, type ChangeEventData } from '../components/ChangeCard';
 import { ErrorBox } from '../components/ErrorBox';
 import { Spinner } from '../components/Spinner';
-import { ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { siteConfig } from '../../config/site';
 
 interface ChangesTabProps {
@@ -59,57 +59,43 @@ export default function ChangesTab({ projectId, onNavigateToAgents }: ChangesTab
 
   return (
     <div className="space-y-6">
-      {/* Top Header Row */}
+      {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#DCD8CB]/70">
         <div className="min-w-0 flex-1">
-          <h2 className="text-lg sm:text-xl font-bold font-sans uppercase tracking-tight text-[#0D0D0C]">
-            Detected Changes &amp; Drift
+          <h2 className="text-lg sm:text-xl font-extrabold font-sans text-[#0D0D0C]">
+            Detected Changes
           </h2>
-          <p className="text-xs text-[#6B675C] font-mono mt-0.5">
-            Audit history of tool schema modifications, additions, and removals.
+          <p className="text-xs sm:text-sm text-[#6B675C] mt-0.5">
+            History of schema updates, breaking changes, and security alerts for this project.
           </p>
         </div>
 
-        {/* Live Monitoring Indicator */}
         <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-[#E3EFE7] text-[#1F5A3A] border border-[#1F5A3A]/20 whitespace-nowrap">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#E3EFE7] text-[#1F5A3A] whitespace-nowrap">
             <span className="w-1.5 h-1.5 rounded-full bg-[#1F5A3A] animate-pulse" />
-            <span>Live Monitoring</span>
+            <span>Monitoring Active</span>
           </span>
         </div>
       </div>
 
       {/* Main Content Area */}
       {loading && !changes ? (
-        <Spinner label="Loading change history..." />
+        <Spinner label="Loading changes..." />
       ) : error ? (
         <ErrorBox message={error} onRetry={reload} />
       ) : hasNoChanges ? (
-        /* Zero-Changes Cohesive Hero State (No floating pill bar!) */
-        <div className="rounded-2xl border border-[#DCD8CB] bg-white p-8 sm:p-12 text-center shadow-xs space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#E3EFE7] border border-[#1F5A3A]/20 flex items-center justify-center mx-auto text-[#1F5A3A] shadow-2xs">
-            <ShieldCheck className="w-7 h-7" />
+        <div className="rounded-2xl border border-[#DCD8CB] bg-[#FAF9F5] p-8 sm:p-12 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#E3EFE7] flex items-center justify-center mx-auto text-[#1F5A3A]">
+            <ShieldCheck className="w-6 h-6" />
           </div>
 
           <div className="max-w-md mx-auto space-y-1.5">
-            <h3 className="font-extrabold text-base uppercase tracking-tight text-[#0D0D0C] font-sans">
-              No Upstream Changes Detected
+            <h3 className="font-bold text-base text-[#0D0D0C] font-sans">
+              Everything matches its baseline
             </h3>
-            <p className="text-xs text-[#6B675C] font-mono leading-relaxed">
-              All registered MCP tools and schema definitions match their baseline snapshots. When an upstream parameter, tool, or version changes, {siteConfig.name} will capture and log the audit diff here.
+            <p className="text-xs sm:text-sm text-[#6B675C] leading-relaxed">
+              Whenever an endpoint parameter, description, or schema changes, {siteConfig.name} will show the exact diff and affected agents here.
             </p>
-          </div>
-
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-[11px] font-mono text-[#6B675C]">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#F3F1EA] border border-[#DCD8CB]/60">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#1F5A3A]" />
-              <span className="font-bold text-[#0D0D0C]">Contract Fidelity: 100%</span>
-            </span>
-            <span className="text-[#DCD8CB] hidden sm:inline">·</span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#F3F1EA] border border-[#DCD8CB]/60">
-              <span>Active Schema Drifts:</span>
-              <span className="font-bold text-[#0D0D0C]">0</span>
-            </span>
           </div>
         </div>
       ) : (

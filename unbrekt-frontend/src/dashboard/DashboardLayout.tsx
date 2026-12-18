@@ -44,18 +44,18 @@ export default function DashboardLayout() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [toggleSidebar]);
 
-  // Dynamic header title based on current path
   const getPageTitle = () => {
     if (location.pathname === '/app') return 'Overview';
     if (location.pathname === '/app/projects') return 'Projects';
-    if (location.pathname.startsWith('/app/projects/')) return 'Project Details';
-    if (location.pathname === '/app/changes') return 'Changes & Drift';
-    if (location.pathname.startsWith('/app/changes/')) return 'Schema Diff';
-    if (location.pathname === '/app/alerts') return 'Alert Channels';
+    if (location.pathname.startsWith('/app/projects/')) return 'Project Workspace';
+    if (location.pathname === '/app/changes') return 'Changes';
+    if (location.pathname.startsWith('/app/changes/')) return 'Change Details';
+    if (location.pathname.startsWith('/app/impact')) return 'Blast Radius';
+    if (location.pathname === '/app/alerts') return 'Alerts';
     if (location.pathname === '/app/billing') return 'Plans & Billing';
-    if (location.pathname === '/app/settings') return 'Account & Plan';
+    if (location.pathname === '/app/settings') return 'Settings';
     if (location.pathname === '/app/support') return 'Help & Support';
-    return 'Console';
+    return 'Workspace';
   };
 
   return (

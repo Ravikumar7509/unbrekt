@@ -128,7 +128,7 @@ export default function AgentsTab({
       });
 
       setAgentsDraft(null);
-      toast.success('Agent mappings saved! Blast radius calculations are now active.');
+      toast.success('Agent mappings saved. Affected agents will now show up in alerts and Blast Radius.');
       if (onSaved) onSaved();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to save agent mappings.');
