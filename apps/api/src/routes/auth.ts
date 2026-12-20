@@ -2017,13 +2017,17 @@ authRouter.post('/upgrade', authLimiter, requireAuth, requireInteractiveSession,
       typeof (AdminAuditLog.create as any)?.mock !== 'undefined'
     ) {
       await AdminAuditLog.create({
-        adminUserId: req.user!.id,
-        adminEmail: req.user!.email,
+        adminId: req.user!.id,
+        adminEmail: req.user!.email || 'unknown',
         action: 'auth.direct_plan_upgrade',
         targetType: 'user',
         targetId: String(user._id),
-        targetLabel: user.email,
-        details: { previousPlan: prevPlan, newPlan: plan, usedSecret: hasValidSecret }
+        details: JSON.stringify({
+          targetEmail: user.email,
+          previousPlan: prevPlan,
+          newPlan: plan,
+          usedSecret: hasValidSecret
+        })
       }).catch(() => {});
     }
 

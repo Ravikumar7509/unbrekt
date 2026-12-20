@@ -9,47 +9,70 @@ import {
   Server,
   AlertTriangle,
   CheckCircle2,
-  XCircle
+  XCircle,
+  RotateCcw,
+  ChevronDown,
+  KeyRound
 } from 'lucide-react';
 import { api } from '../../shared/lib/api';
 import { useToast } from '../../shared/ui/useToast';
 import {
   evaluateClientGatePreview,
+  type ConfigSourceState,
+  type CredentialDraftInput,
   type EmailProviderMode,
   type PaymentProviderType,
   type SystemConfigData,
   type TrialEligibleTier
 } from '../adminTypes';
 
-interface EnvWarningBannerProps {
-  message: string | null;
+type ResetScope = 'all' | 'turnstile' | 'payments' | 'trial' | 'email' | 'auth' | 'scanner';
+
+function SourceBadge({ source }: { source?: ConfigSourceState }) {
+  if (source === 'admin') {
+    return (
+      <span className="px-2 py-0.5 rounded bg-[#0D0D0C] text-[#C8F031] font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
+        Admin Override
+      </span>
+    );
+  }
+  if (source === 'fallback_env') {
+    return (
+      <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
+        Fallback → .env
+      </span>
+    );
+  }
+  return (
+    <span className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] text-[#6B675C] font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
+      From .env
+    </span>
+  );
 }
 
-export function EnvWarningBanner({ message }: EnvWarningBannerProps) {
+export function EnvWarningBanner({ message }: { message: string | null }) {
   if (!message) return null;
   return (
     <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-mono text-amber-900">
       <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-      <div className="leading-relaxed">
-        <strong>Blocked by server .env:</strong> {message}
-      </div>
+      <div className="leading-relaxed">{message}</div>
     </div>
   );
 }
 
-interface EnvReadyPillProps {
-  label: string;
-  ok: boolean;
-  okText?: string;
-  failText?: string;
-}
+const WarningBanner = EnvWarningBanner;
 
 export function EnvReadyPill({
   label,
   ok,
-  okText = 'Configured in .env',
-  failText = 'Missing / Off in .env'
-}: EnvReadyPillProps) {
+  okText = 'Ready',
+  failText = 'Missing'
+}: {
+  label: string;
+  ok: boolean;
+  okText?: string;
+  failText?: string;
+}) {
   return (
     <span
       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] font-bold ${
@@ -73,7 +96,6 @@ export function EnvReadyPill({
 interface OperationalSwitchProps {
   label: string;
   adminValue: boolean;
-  envReady: boolean;
   envSummary: string;
   effective: boolean;
   warning: string | null;
@@ -83,7 +105,6 @@ interface OperationalSwitchProps {
 function OperationalSwitch({
   label,
   adminValue,
-  envReady,
   envSummary,
   effective,
   warning,
@@ -102,8 +123,8 @@ function OperationalSwitch({
               </strong>
             </span>
             <span>·</span>
-            <span className={envReady ? 'text-emerald-700' : 'text-amber-700'}>
-              .env Master: <strong>{envSummary}</strong>
+            <span>
+              .env Default: <strong>{envSummary}</strong>
             </span>
           </div>
         </div>
@@ -114,9 +135,7 @@ function OperationalSwitch({
             onClick={() => onChange(true)}
             className={`px-3 py-1 rounded transition-colors cursor-pointer ${
               adminValue
-                ? envReady
-                  ? 'bg-[#0D0D0C] text-[#C8F031]'
-                  : 'bg-amber-600 text-white'
+                ? 'bg-[#0D0D0C] text-[#C8F031]'
                 : 'text-[#6B675C] hover:text-[#0D0D0C]'
             }`}
           >
@@ -136,7 +155,7 @@ function OperationalSwitch({
         </div>
       </div>
 
-      <EnvWarningBanner message={warning} />
+      <WarningBanner message={warning} />
     </div>
   );
 }
@@ -146,6 +165,7 @@ interface LiveControlsPanelProps {
   setSysForm: React.Dispatch<React.SetStateAction<SystemConfigData | null>>;
   savingConfig: boolean;
   onSave: (e: React.FormEvent) => void;
+  onResetScope: (scope: ResetScope) => Promise<void>;
   defaultTestEmail: string;
 }
 
@@ -154,14 +174,60 @@ export function LiveControlsPanel({
   setSysForm,
   savingConfig,
   onSave,
+  onResetScope,
   defaultTestEmail
 }: LiveControlsPanelProps) {
   const toast = useToast();
   const [testEmailTo, setTestEmailTo] = useState(defaultTestEmail);
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [showEmailCreds, setShowEmailCreds] = useState(false);
+  const [showPaymentCreds, setShowPaymentCreds] = useState(false);
+  const [showOAuthCreds, setShowOAuthCreds] = useState(false);
 
   const env = sysForm.envStatus;
+  const creds = sysForm.credentials;
+  const sources = sysForm.sources;
+  const draft = sysForm.credentialDraft || {};
+  const clearedSet = new Set(sysForm.clearKeysDraft || []);
   const preview = evaluateClientGatePreview(sysForm);
+
+  const updateCredential = <K extends keyof CredentialDraftInput>(
+    key: K,
+    val: string
+  ) => {
+    setSysForm((prev) => {
+      if (!prev) return prev;
+      const nextCleared = (prev.clearKeysDraft || []).filter((item) => item !== key);
+      return {
+        ...prev,
+        credentialDraft: {
+          ...(prev.credentialDraft || {}),
+          [key]: val
+        },
+        clearKeysDraft: nextCleared
+      };
+    });
+  };
+
+  const clearCredentialOverride = (key: keyof CredentialDraftInput) => {
+    setSysForm((prev) => {
+      if (!prev) return prev;
+      const nextDraft = { ...(prev.credentialDraft || {}) };
+      delete nextDraft[key];
+      const nextCleared = Array.from(new Set([...(prev.clearKeysDraft || []), key]));
+      return {
+        ...prev,
+        credentialDraft: nextDraft,
+        clearKeysDraft: nextCleared
+      };
+    });
+  };
+
+  const getPlainValue = (key: keyof CredentialDraftInput, savedVal = '') => {
+    if (clearedSet.has(key)) return '';
+    if (draft[key] !== undefined) return draft[key]!;
+    return savedVal;
+  };
 
   const handleSendTestEmail = async () => {
     if (!testEmailTo.trim()) {
@@ -182,26 +248,45 @@ export function LiveControlsPanel({
     }
   };
 
+  const anyOverrideActive = Boolean(
+    sources &&
+      Object.values(sources).some((s) => s === 'admin' || s === 'fallback_env')
+  );
+
   return (
     <form onSubmit={onSave} className="space-y-6">
       {/* Top Action Bar */}
       <div className="bg-white rounded-xl border border-[#DCD8CB] p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
         <div className="min-w-0 flex-1 space-y-1">
           <h2 className="font-sans font-extrabold text-base text-[#0D0D0C] truncate">
-            Live Operational Controls (.env Master Gated)
+            Live Controls &amp; Overrides (.env Default + Auto-Fallback)
           </h2>
           <p className="text-xs font-mono text-[#6B675C]">
-            All API keys, secrets &amp; credentials stay securely in server <code className="px-1 bg-[#F3F1EA] rounded">.env</code>. Use these switches to turn features ON/OFF or switch methods. Formula: <strong>Live = (.env TRUE + keys) AND (Admin ON)</strong>.
+            Defaults match server <code className="px-1 bg-[#F3F1EA] rounded">.env</code>. Saving edits here overrides <code className="px-1 bg-[#F3F1EA] rounded">.env</code>; if an override fails or has missing credentials, Unbrekt automatically falls back to <code className="px-1 bg-[#F3F1EA] rounded">.env</code>.
           </p>
         </div>
-        <button
-          type="submit"
-          disabled={savingConfig}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-        >
-          <Save className="w-4 h-4" />
-          <span>{savingConfig ? 'Saving...' : 'Save Operational Controls'}</span>
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {anyOverrideActive && (
+            <button
+              type="button"
+              disabled={savingConfig}
+              onClick={() => void onResetScope('all')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-md border border-[#DCD8CB] bg-[#FAF9F5] hover:bg-[#F3F1EA] text-[#0D0D0C] font-mono text-xs font-bold uppercase cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset All to .env</span>
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={savingConfig}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            <span>{savingConfig ? 'Saving...' : 'Save Changes'}</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -217,28 +302,30 @@ export function LiveControlsPanel({
                   Cloudflare Turnstile Protection
                 </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
-                  Bot verification on Login · Signup OTP · Forgot Password · Contact
+                  Bot check on Login · Signup OTP · Forgot Password · Contact
                 </p>
               </div>
             </div>
-            <span
-              className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
-                preview.turnstileEffective
-                  ? 'bg-[#C8F031] text-[#0D0D0C]'
-                  : 'bg-[#F3F1EA] text-[#6B675C]'
-              }`}
-            >
-              {preview.turnstileEffective ? 'Live ON' : 'Live OFF'}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <SourceBadge source={sources?.turnstile} />
+              <span
+                className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase whitespace-nowrap ${
+                  preview.turnstileEffective
+                    ? 'bg-[#C8F031] text-[#0D0D0C]'
+                    : 'bg-[#F3F1EA] text-[#6B675C]'
+                }`}
+              >
+                {preview.turnstileEffective ? 'Live ON' : 'Live OFF'}
+              </span>
+            </div>
           </div>
 
           <OperationalSwitch
             label="Turnstile Verification"
             adminValue={sysForm.turnstileAdminEnabled}
-            envReady={Boolean(env?.turnstileEnvReady)}
             envSummary={
               env
-                ? `TURNSTILE_ENABLED=${env.turnstileEnvMode}${env.turnstileEnvReady ? ' (Keys Ready)' : ' (Keys Missing / Off)'}`
+                ? `${env.turnstileEnvEnabled ? 'ON' : 'OFF'} (TURNSTILE_ENABLED=${env.turnstileEnvMode}${env.turnstileEnvReady ? ', .env Keys Ready' : ', No .env Keys'})`
                 : 'unknown'
             }
             effective={preview.turnstileEffective}
@@ -246,18 +333,115 @@ export function LiveControlsPanel({
             onChange={(next) => setSysForm({ ...sysForm, turnstileAdminEnabled: next })}
           />
 
-          <div className="flex flex-wrap gap-2 pt-1">
+          {/* Cloudflare Turnstile Keys Directly Editable in Admin Panel */}
+          <div className="rounded-xl border border-[#DCD8CB] bg-[#FAF9F5] p-3.5 space-y-3 font-mono text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-[#0D0D0C] flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-[#1F5A3A]" />
+                <span>Cloudflare Turnstile Keys (Optional .env Override)</span>
+              </span>
+              {sources?.turnstile !== 'env' && (
+                <button
+                  type="button"
+                  disabled={savingConfig}
+                  onClick={() => void onResetScope('turnstile')}
+                  className="text-[10px] font-bold text-[#6B675C] hover:text-[#0D0D0C] underline cursor-pointer"
+                >
+                  Reset to .env
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] text-[#6B675C]">
+                Turnstile Site Key (Public)
+              </label>
+              <input
+                type="text"
+                value={getPlainValue('turnstileSiteKey', creds?.turnstileSiteKey || '')}
+                onChange={(e) => updateCredential('turnstileSiteKey', e.target.value)}
+                placeholder={
+                  creds?.turnstileEffectiveSiteKey
+                    ? `Active: ${creds.turnstileEffectiveSiteKey}`
+                    : '0x4AAAAAAA... (from Cloudflare Dashboard -> Turnstile)'
+                }
+                className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <label className="text-[11px] text-[#6B675C]">Secret Key</label>
+                  {creds?.hasTurnstileSecretOverride && !clearedSet.has('turnstileSecretKey') && (
+                    <button
+                      type="button"
+                      onClick={() => clearCredentialOverride('turnstileSecretKey')}
+                      className="text-[10px] text-[#D8341B] hover:underline cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  value={draft.turnstileSecretKey ?? ''}
+                  onChange={(e) => updateCredential('turnstileSecretKey', e.target.value)}
+                  placeholder={
+                    creds?.hasTurnstileSecretOverride && !clearedSet.has('turnstileSecretKey')
+                      ? `Saved override (${creds.turnstileSecretPreview})`
+                      : env?.turnstileEnvReady
+                      ? 'Using .env secret key'
+                      : '0x4AAAAAAA... secret key'
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <label className="text-[11px] text-[#6B675C]">Secondary Secret (Optional)</label>
+                  {creds?.hasTurnstileSecondaryOverride &&
+                    !clearedSet.has('turnstileSecondarySecretKey') && (
+                      <button
+                        type="button"
+                        onClick={() => clearCredentialOverride('turnstileSecondarySecretKey')}
+                        className="text-[10px] text-[#D8341B] hover:underline cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                </div>
+                <input
+                  type="password"
+                  value={draft.turnstileSecondarySecretKey ?? ''}
+                  onChange={(e) =>
+                    updateCredential('turnstileSecondarySecretKey', e.target.value)
+                  }
+                  placeholder={
+                    creds?.hasTurnstileSecondaryOverride &&
+                    !clearedSet.has('turnstileSecondarySecretKey')
+                      ? 'Saved rotation secret'
+                      : 'Optional backup secret'
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
             <EnvReadyPill
-              label="TURNSTILE_ENABLED"
-              ok={env?.turnstileEnvMode !== 'false'}
-              okText={env?.turnstileEnvMode || 'auto'}
-              failText="false"
+              label="Effective Keys"
+              ok={Boolean(env?.turnstileEffectiveReady || draft.turnstileSiteKey)}
+              okText="Configured"
+              failText="Not Set"
             />
             <EnvReadyPill
-              label="Site & Secret Keys"
+              label=".env Backup"
               ok={Boolean(env?.turnstileEnvReady)}
-              okText="Configured in .env"
-              failText="Missing in .env"
+              okText="Ready"
+              failText="Not in .env"
             />
           </div>
         </div>
@@ -274,18 +458,21 @@ export function LiveControlsPanel({
                   Email Delivery Method
                 </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
-                  Select live transport priority; API keys &amp; sender headers stay in <code className="px-1 bg-[#F3F1EA] rounded">.env</code>
+                  Auto-falls back to .env credentials if an override fails
                 </p>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0">
-              Live: {preview.emailEffective}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <SourceBadge source={sources?.email} />
+              <span className="px-2 py-0.5 rounded bg-[#F3F1EA] border border-[#DCD8CB] font-mono text-[10px] font-bold uppercase whitespace-nowrap">
+                {preview.emailEffective}
+              </span>
+            </div>
           </div>
 
           <div className="font-mono text-xs space-y-1.5">
             <label htmlFor="admin-email-provider-select" className="block text-[11px] text-[#6B675C]">
-              Delivery Routing Method
+              Delivery Routing Method (.env default: {env?.emailProviderEnv || 'auto'})
             </label>
             <select
               id="admin-email-provider-select"
@@ -305,29 +492,118 @@ export function LiveControlsPanel({
             </select>
           </div>
 
-          <EnvWarningBanner message={preview.emailWarning} />
+          <WarningBanner message={preview.emailWarning} />
 
-          <div className="flex flex-wrap gap-2">
-            <EnvReadyPill
-              label="EMAIL_PROVIDER"
-              ok={env?.emailProviderEnv !== 'disabled'}
-              okText={env?.emailProviderEnv || 'auto'}
-              failText="disabled"
-            />
-            <EnvReadyPill label="Resend Key" ok={Boolean(env?.resendConfigured)} />
-            <EnvReadyPill label="SMTP Credentials" ok={Boolean(env?.smtpConfigured)} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              <EnvReadyPill
+                label="Resend"
+                ok={Boolean(env?.effectiveResendConfigured ?? env?.resendConfigured)}
+                okText="Ready"
+              />
+              <EnvReadyPill
+                label="SMTP"
+                ok={Boolean(env?.effectiveSmtpConfigured ?? env?.smtpConfigured)}
+                okText="Ready"
+              />
+            </div>
+
+            {sources?.email !== 'env' && (
+              <button
+                type="button"
+                disabled={savingConfig}
+                onClick={() => void onResetScope('email')}
+                className="font-mono text-[10px] font-bold text-[#6B675C] hover:text-[#0D0D0C] underline cursor-pointer"
+              >
+                Reset to .env
+              </button>
+            )}
           </div>
 
-          {env && (
-            <div className="rounded-lg bg-[#F3F1EA]/70 border border-[#DCD8CB] px-3 py-2 font-mono text-[10px] text-[#6B675C] space-y-0.5">
-              <div className="truncate">
-                <strong>Alerts From (.env):</strong> {env.emailFromEnv}
+          {/* Collapsible Email Credential Overrides */}
+          <div className="rounded-xl border border-[#DCD8CB] bg-[#FAF9F5] p-3 font-mono text-xs">
+            <button
+              type="button"
+              onClick={() => setShowEmailCreds((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-[11px] font-bold text-[#0D0D0C] cursor-pointer"
+            >
+              <span>Override Email Keys / Sender (Optional)</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${showEmailCreds ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {showEmailCreds && (
+              <div className="pt-3 mt-2.5 border-t border-[#DCD8CB] space-y-2.5">
+                <div>
+                  <label className="block text-[11px] text-[#6B675C] mb-1">Resend API Key</label>
+                  <input
+                    type="password"
+                    value={draft.resendApiKey ?? ''}
+                    onChange={(e) => updateCredential('resendApiKey', e.target.value)}
+                    placeholder={
+                      creds?.hasResendKeyOverride
+                        ? `Saved override (${creds.resendKeyPreview})`
+                        : env?.resendConfigured
+                        ? 'Using .env RESEND_API_KEY'
+                        : 're_...'
+                    }
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">SMTP User</label>
+                    <input
+                      type="text"
+                      value={getPlainValue('smtpUser', creds?.smtpUser || '')}
+                      onChange={(e) => updateCredential('smtpUser', e.target.value)}
+                      placeholder={env?.smtpConfigured ? 'Using .env SMTP_USER' : 'alerts@gmail.com'}
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">SMTP App Password</label>
+                    <input
+                      type="password"
+                      value={draft.smtpPass ?? ''}
+                      onChange={(e) => updateCredential('smtpPass', e.target.value)}
+                      placeholder={
+                        creds?.hasSmtpPassOverride
+                          ? `Saved (${creds.smtpPassPreview})`
+                          : env?.smtpConfigured
+                          ? 'Using .env SMTP_PASS'
+                          : 'App password'
+                      }
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Alerts From</label>
+                    <input
+                      type="text"
+                      value={getPlainValue('emailFrom', creds?.emailFrom || '')}
+                      onChange={(e) => updateCredential('emailFrom', e.target.value)}
+                      placeholder={env?.emailFromEnv || 'Unbrekt <alerts@unbrekt.com>'}
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Reply-To</label>
+                    <input
+                      type="text"
+                      value={getPlainValue('emailReplyTo', creds?.emailReplyTo || '')}
+                      onChange={(e) => updateCredential('emailReplyTo', e.target.value)}
+                      placeholder={env?.emailReplyToEnv || 'support@unbrekt.com'}
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="truncate">
-                <strong>Reply-To (.env):</strong> {env.emailReplyToEnv || '(none)'}
-              </div>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Send Test Email */}
           <div className="pt-2 border-t border-[#DCD8CB] space-y-1.5">
@@ -364,37 +640,30 @@ export function LiveControlsPanel({
                   Payment Checkout &amp; Method
                 </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
-                  Toggle online checkout ON/OFF or switch payment method (<code className="px-1 bg-[#F3F1EA] rounded">.env</code> keys locked on server)
+                  Toggle checkout, switch gateway, or override gateway keys
                 </p>
               </div>
             </div>
-            <span
-              className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
-                preview.paymentsEffective
-                  ? 'bg-[#C8F031] text-[#0D0D0C]'
-                  : 'bg-[#F3F1EA] text-[#6B675C]'
-              }`}
-            >
-              {preview.paymentsEffective ? 'Live ON' : 'Live OFF'}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <SourceBadge source={sources?.payments} />
+              <span
+                className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase whitespace-nowrap ${
+                  preview.paymentsEffective
+                    ? 'bg-[#C8F031] text-[#0D0D0C]'
+                    : 'bg-[#F3F1EA] text-[#6B675C]'
+                }`}
+              >
+                {preview.paymentsEffective ? 'Live ON' : 'Live OFF'}
+              </span>
+            </div>
           </div>
 
           <OperationalSwitch
             label="Online Checkout Availability"
             adminValue={sysForm.paymentsAdminEnabled}
-            envReady={
-              Boolean(env?.paymentsEnvEnabled) &&
-              Boolean(env?.providersConfigured?.[sysForm.paymentProvider])
-            }
             envSummary={
               env
-                ? `PAYMENTS_ENABLED=${env.paymentsEnvEnabled ? 'true' : 'false'}${
-                    env.paymentsEnvEnabled
-                      ? env.providersConfigured?.[sysForm.paymentProvider]
-                        ? ` · ${sysForm.paymentProvider.toUpperCase()} Ready`
-                        : ` · ${sysForm.paymentProvider.toUpperCase()} Keys Missing`
-                      : ''
-                  }`
+                ? `${env.paymentsEnvEnabled ? 'ON' : 'OFF'} (${env.paymentProviderEnv.toUpperCase()})`
                 : 'unknown'
             }
             effective={preview.paymentsEffective}
@@ -403,9 +672,21 @@ export function LiveControlsPanel({
           />
 
           <div className="font-mono text-xs space-y-1.5">
-            <label htmlFor="admin-payment-method-select" className="block text-[11px] text-[#6B675C]">
-              Active Payment Method
-            </label>
+            <div className="flex items-center justify-between">
+              <label htmlFor="admin-payment-method-select" className="text-[11px] text-[#6B675C]">
+                Active Payment Method (.env default: {env?.paymentProviderEnv || 'upi_qr'})
+              </label>
+              {sources?.payments !== 'env' && (
+                <button
+                  type="button"
+                  disabled={savingConfig}
+                  onClick={() => void onResetScope('payments')}
+                  className="text-[10px] font-bold text-[#6B675C] hover:text-[#0D0D0C] underline cursor-pointer"
+                >
+                  Reset to .env
+                </button>
+              )}
+            </div>
             <select
               id="admin-payment-method-select"
               value={sysForm.paymentProvider}
@@ -424,25 +705,135 @@ export function LiveControlsPanel({
             </select>
           </div>
 
+          {/* Collapsible Payment Credentials Override */}
+          <div className="rounded-xl border border-[#DCD8CB] bg-[#FAF9F5] p-3 font-mono text-xs">
+            <button
+              type="button"
+              onClick={() => setShowPaymentCreds((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-[11px] font-bold text-[#0D0D0C] cursor-pointer"
+            >
+              <span>Gateway Credentials ({sysForm.paymentProvider.toUpperCase()} / All)</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${showPaymentCreds ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {showPaymentCreds && (
+              <div className="pt-3 mt-2.5 border-t border-[#DCD8CB] space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">UPI VPA</label>
+                    <input
+                      type="text"
+                      value={getPlainValue('upiVpa', creds?.upiVpa || '')}
+                      onChange={(e) => updateCredential('upiVpa', e.target.value)}
+                      placeholder={env?.providersConfigured?.upi_qr ? 'Using .env UPI_VPA' : 'merchant@upi'}
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">UPI Payee Name</label>
+                    <input
+                      type="text"
+                      value={getPlainValue('upiPayeeName', creds?.upiPayeeName || '')}
+                      onChange={(e) => updateCredential('upiPayeeName', e.target.value)}
+                      placeholder="Unbrekt"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Razorpay Key ID</label>
+                    <input
+                      type="text"
+                      value={getPlainValue('razorpayKeyId', creds?.razorpayKeyId || '')}
+                      onChange={(e) => updateCredential('razorpayKeyId', e.target.value)}
+                      placeholder={env?.razorpayKeyIdPreview || 'rzp_live_...'}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Razorpay Secret</label>
+                    <input
+                      type="password"
+                      value={draft.razorpayKeySecret ?? ''}
+                      onChange={(e) => updateCredential('razorpayKeySecret', e.target.value)}
+                      placeholder={
+                        creds?.hasRazorpaySecretOverride
+                          ? creds.razorpaySecretPreview
+                          : 'Secret override'
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Razorpay Webhook</label>
+                    <input
+                      type="password"
+                      value={draft.razorpayWebhookSecret ?? ''}
+                      onChange={(e) => updateCredential('razorpayWebhookSecret', e.target.value)}
+                      placeholder={
+                        creds?.hasRazorpayWebhookOverride
+                          ? creds.razorpayWebhookPreview
+                          : 'Webhook secret'
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Stripe Publishable</label>
+                    <input
+                      type="text"
+                      value={getPlainValue('stripePublishableKey', creds?.stripePublishableKey || '')}
+                      onChange={(e) => updateCredential('stripePublishableKey', e.target.value)}
+                      placeholder="pk_live_..."
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Stripe Secret</label>
+                    <input
+                      type="password"
+                      value={draft.stripeSecretKey ?? ''}
+                      onChange={(e) => updateCredential('stripeSecretKey', e.target.value)}
+                      placeholder={
+                        creds?.hasStripeSecretOverride
+                          ? creds.stripeSecretPreview
+                          : 'sk_live_...'
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Stripe Webhook</label>
+                    <input
+                      type="password"
+                      value={draft.stripeWebhookSecret ?? ''}
+                      onChange={(e) => updateCredential('stripeWebhookSecret', e.target.value)}
+                      placeholder={
+                        creds?.hasStripeWebhookOverride
+                          ? creds.stripeWebhookPreview
+                          : 'whsec_...'
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Free Trial + Auto-Pay Controls */}
           <div className="pt-2 border-t border-[#DCD8CB] space-y-3">
             <OperationalSwitch
               label="Free Trial + Auto-Pay Subscriptions"
               adminValue={sysForm.trialAdminEnabled ?? true}
-              envReady={
-                Boolean(env?.trialEnvEnabled ?? true) &&
-                preview.paymentsEffective &&
-                (sysForm.paymentProvider === 'razorpay' || sysForm.paymentProvider === 'stripe')
-              }
-              envSummary={
-                env
-                  ? `TRIAL_ENABLED=${env.trialEnvEnabled ? 'true' : 'false'}${
-                      sysForm.paymentProvider === 'razorpay' || sysForm.paymentProvider === 'stripe'
-                        ? ` · ${sysForm.paymentProvider.toUpperCase()} Mandate`
-                        : ' · Requires Razorpay/Stripe'
-                    }`
-                  : 'unknown'
-              }
+              envSummary={env ? `${env.trialEnvEnabled ? 'ON' : 'OFF'}` : 'unknown'}
               effective={preview.trialEffective}
               warning={preview.trialWarning}
               onChange={(next) => setSysForm({ ...sysForm, trialAdminEnabled: next })}
@@ -501,46 +892,19 @@ export function LiveControlsPanel({
             </div>
           </div>
 
-          {/* Read-only server .env gateway readiness badges */}
-          <div className="space-y-1.5 pt-1">
-            <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#6B675C]">
-              Server .env Gateway Readiness (Read-Only)
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <EnvReadyPill
-                label="PAYMENTS_ENABLED"
-                ok={Boolean(env?.paymentsEnvEnabled)}
-                okText="true"
-                failText="false"
-              />
-              <EnvReadyPill
-                label="TRIAL_ENABLED"
-                ok={Boolean(env?.trialEnvEnabled ?? true)}
-                okText="true"
-                failText="false"
-              />
-              <EnvReadyPill
-                label="Razorpay Keys"
-                ok={Boolean(env?.providersConfigured?.razorpay)}
-                okText={
-                  env?.razorpayKeyIdPreview ? `Ready (${env.razorpayKeyIdPreview})` : 'Ready'
-                }
-              />
-              <EnvReadyPill
-                label="Razorpay Webhook"
-                ok={Boolean(env?.razorpayWebhookConfigured)}
-                okText="Secret Set"
-                failText="Missing Secret"
-              />
-              <EnvReadyPill label="Stripe Key" ok={Boolean(env?.providersConfigured?.stripe)} />
-              <EnvReadyPill
-                label="Stripe Webhook"
-                ok={Boolean(env?.stripeWebhookConfigured)}
-                okText="Secret Set"
-                failText="Missing Secret"
-              />
-              <EnvReadyPill label="UPI VPA" ok={Boolean(env?.providersConfigured?.upi_qr)} />
-            </div>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <EnvReadyPill
+              label="Razorpay"
+              ok={Boolean(env?.effectiveProvidersConfigured?.razorpay ?? env?.providersConfigured?.razorpay)}
+            />
+            <EnvReadyPill
+              label="Stripe"
+              ok={Boolean(env?.effectiveProvidersConfigured?.stripe ?? env?.providersConfigured?.stripe)}
+            />
+            <EnvReadyPill
+              label="UPI VPA"
+              ok={Boolean(env?.effectiveProvidersConfigured?.upi_qr ?? env?.providersConfigured?.upi_qr)}
+            />
           </div>
         </div>
 
@@ -556,18 +920,29 @@ export function LiveControlsPanel({
                   Auth Access, Sessions &amp; Maintenance
                 </h3>
                 <p className="text-[11px] font-mono text-[#6B675C]">
-                  Toggle Signups, OAuth Sign-In, Session Expiry &amp; Maintenance Mode
+                  Signups, OAuth Sign-In, Token Expiry &amp; Maintenance
                 </p>
               </div>
             </div>
+            {(sources?.publicSignup === 'admin' ||
+              sources?.googleAuth === 'admin' ||
+              sources?.githubAuth === 'admin') && (
+              <button
+                type="button"
+                disabled={savingConfig}
+                onClick={() => void onResetScope('auth')}
+                className="font-mono text-[10px] font-bold text-[#6B675C] hover:text-[#0D0D0C] underline cursor-pointer shrink-0"
+              >
+                Reset to .env
+              </button>
+            )}
           </div>
 
           <div className="space-y-2.5">
             <OperationalSwitch
               label="Public Account Signups"
               adminValue={sysForm.enablePublicSignupAdmin}
-              envReady={Boolean(env?.publicSignupEnvEnabled)}
-              envSummary={`ENABLE_PUBLIC_SIGNUP=${env?.publicSignupEnvEnabled ? 'true' : 'false'}`}
+              envSummary={env?.publicSignupEnvEnabled ? 'ON' : 'OFF'}
               effective={preview.publicSignupEffective}
               warning={preview.publicSignupWarning}
               onChange={(next) => setSysForm({ ...sysForm, enablePublicSignupAdmin: next })}
@@ -575,14 +950,7 @@ export function LiveControlsPanel({
             <OperationalSwitch
               label="Google OAuth Sign-In"
               adminValue={sysForm.enableGoogleAuthAdmin}
-              envReady={Boolean(env?.googleEnvReady)}
-              envSummary={
-                env
-                  ? `ENABLE_GOOGLE_AUTH=${env.googleAuthEnvFlag ? 'true' : 'false'}${
-                      env.googleEnvReady ? ' (Keys Ready)' : ' (Off / Keys Missing)'
-                    }`
-                  : 'unknown'
-              }
+              envSummary={env?.googleEnvReady ? 'ON (Keys Ready)' : 'OFF / Missing'}
               effective={preview.googleAuthEffective}
               warning={preview.googleAuthWarning}
               onChange={(next) => setSysForm({ ...sysForm, enableGoogleAuthAdmin: next })}
@@ -590,18 +958,78 @@ export function LiveControlsPanel({
             <OperationalSwitch
               label="GitHub OAuth Sign-In"
               adminValue={sysForm.enableGithubAuthAdmin}
-              envReady={Boolean(env?.githubEnvReady)}
-              envSummary={
-                env
-                  ? `ENABLE_GITHUB_AUTH=${env.githubAuthEnvFlag ? 'true' : 'false'}${
-                      env.githubEnvReady ? ' (Keys Ready)' : ' (Off / Keys Missing)'
-                    }`
-                  : 'unknown'
-              }
+              envSummary={env?.githubEnvReady ? 'ON (Keys Ready)' : 'OFF / Missing'}
               effective={preview.githubAuthEffective}
               warning={preview.githubAuthWarning}
               onChange={(next) => setSysForm({ ...sysForm, enableGithubAuthAdmin: next })}
             />
+          </div>
+
+          {/* Collapsible OAuth Credentials Override */}
+          <div className="rounded-xl border border-[#DCD8CB] bg-[#FAF9F5] p-3 font-mono text-xs">
+            <button
+              type="button"
+              onClick={() => setShowOAuthCreds((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-[11px] font-bold text-[#0D0D0C] cursor-pointer"
+            >
+              <span>Override Google / GitHub OAuth &amp; Support Info</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${showOAuthCreds ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {showOAuthCreds && (
+              <div className="pt-3 mt-2.5 border-t border-[#DCD8CB] space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Google Client ID</label>
+                    <input
+                      type="text"
+                      value={getPlainValue('googleClientId', creds?.googleClientId || '')}
+                      onChange={(e) => updateCredential('googleClientId', e.target.value)}
+                      placeholder="Using .env if blank"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">Google Client Secret</label>
+                    <input
+                      type="password"
+                      value={draft.googleClientSecret ?? ''}
+                      onChange={(e) => updateCredential('googleClientSecret', e.target.value)}
+                      placeholder={
+                        creds?.hasGoogleSecretOverride ? 'Saved override' : 'Using .env if blank'
+                      }
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">GitHub Client ID</label>
+                    <input
+                      type="text"
+                      value={getPlainValue('githubClientId', creds?.githubClientId || '')}
+                      onChange={(e) => updateCredential('githubClientId', e.target.value)}
+                      placeholder="Using .env if blank"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B675C] mb-1">GitHub Client Secret</label>
+                    <input
+                      type="password"
+                      value={draft.githubClientSecret ?? ''}
+                      onChange={(e) => updateCredential('githubClientSecret', e.target.value)}
+                      placeholder={
+                        creds?.hasGithubSecretOverride ? 'Saved override' : 'Using .env if blank'
+                      }
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCD8CB] bg-white text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs pt-1">
@@ -625,10 +1053,6 @@ export function LiveControlsPanel({
                 <option value="7d">7 Days (7d)</option>
                 <option value="14d">14 Days (14d)</option>
                 <option value="30d">30 Days (30d)</option>
-                {sysForm.jwtExpiresIn &&
-                  !['1h', '12h', '1d', '3d', '7d', '14d', '30d'].includes(sysForm.jwtExpiresIn) && (
-                    <option value={sysForm.jwtExpiresIn}>Custom ({sysForm.jwtExpiresIn})</option>
-                  )}
               </select>
             </div>
 
@@ -651,12 +1075,6 @@ export function LiveControlsPanel({
                 <option value="1d">1 Day / 24h (1d)</option>
                 <option value="3d">3 Days (3d)</option>
                 <option value="7d">7 Days (7d)</option>
-                {sysForm.adminJwtExpiresIn &&
-                  !['1h', '6h', '12h', '1d', '3d', '7d'].includes(sysForm.adminJwtExpiresIn) && (
-                    <option value={sysForm.adminJwtExpiresIn}>
-                      Custom ({sysForm.adminJwtExpiresIn})
-                    </option>
-                  )}
               </select>
             </div>
           </div>
@@ -683,47 +1101,33 @@ export function LiveControlsPanel({
               className="w-full px-3 py-2 rounded-lg border border-[#DCD8CB] bg-[#F3F1EA]"
             />
           </div>
-
-          {env && (
-            <div className="rounded-lg bg-[#F3F1EA]/70 border border-[#DCD8CB] px-3 py-2 font-mono text-[10px] text-[#6B675C] space-y-0.5">
-              <div className="truncate">
-                <strong>Support Email (.env):</strong> {env.supportEmailEnv}
-              </div>
-              <div className="truncate">
-                <strong>Auth Tagline (.env):</strong> {env.appTaglineEnv}
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
-      {/* Bootstrap .env Security Checklist (Read-Only) */}
+      {/* Server Infrastructure Status */}
       {sysForm.bootstrapStatus && (
         <div className="bg-white rounded-xl border border-[#DCD8CB] p-5 space-y-3 shadow-2xs">
           <div className="flex items-center gap-2 min-w-0">
             <Server className="w-4 h-4 text-[#1F5A3A] shrink-0" />
             <h3 className="font-sans font-extrabold text-sm text-[#0D0D0C] truncate">
-              Server .env Infrastructure (Read-Only)
+              Server .env Infrastructure
             </h3>
           </div>
           <div className="flex flex-wrap gap-2 font-mono text-[11px]">
-            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] max-w-full">
+            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB]">
               ENV: <strong>{sysForm.bootstrapStatus.nodeEnv}</strong>
             </span>
-            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] max-w-full break-all">
+            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] break-all">
               APP_URL: <strong>{sysForm.bootstrapStatus.appUrl}</strong>
             </span>
-            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] max-w-full break-all">
+            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] break-all">
               API_URL: <strong>{sysForm.bootstrapStatus.apiUrl}</strong>
             </span>
-            <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 max-w-full">
+            <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
               JWT_SECRET: {sysForm.bootstrapStatus.jwtConfigured ? 'Configured' : 'Missing'}
             </span>
-            <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 max-w-full">
+            <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
               ENCRYPTION_KEY: {sysForm.bootstrapStatus.encryptionConfigured ? 'Configured' : 'Missing'}
-            </span>
-            <span className="px-2.5 py-1 rounded bg-[#F3F1EA] border border-[#DCD8CB] max-w-full">
-              Super-Admins: <strong>{sysForm.bootstrapStatus.superAdminCount}</strong>
             </span>
           </div>
         </div>
@@ -737,7 +1141,7 @@ export function LiveControlsPanel({
           className="inline-flex items-center gap-2 px-6 py-2.5 rounded-md bg-[#C8F031] hover:bg-[#B8DD22] text-[#0D0D0C] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap"
         >
           <Save className="w-4 h-4 shrink-0" />
-          <span>{savingConfig ? 'Saving...' : 'Save Operational Controls'}</span>
+          <span>{savingConfig ? 'Saving...' : 'Save Changes'}</span>
         </button>
       </div>
     </form>

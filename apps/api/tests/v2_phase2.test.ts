@@ -916,7 +916,7 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
     }
   });
 
-  it('enforces .env as master gate over operational-only admin toggles, surfaces gate warnings, and blocks legacy secret/import-env writes', async () => {
+  it('mirrors .env by default, prioritizes admin overrides + Turnstile credentials, falls back to .env on incomplete overrides, and resets cleanly', async () => {
     const prevPayEnabled = config.PAYMENTS_ENABLED;
     const prevPayProvider = config.PAYMENT_PROVIDER;
     const prevRzpKeyId = config.RAZORPAY_KEY_ID;
@@ -943,7 +943,7 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
       paymentsEnabled: null,
       paymentProvider: null,
       turnstileEnabled: null,
-      scanEnabled: true,
+      scanEnabled: null,
       plans: DEFAULT_PLAN_TIERS,
       maintenanceMode: false
     };
@@ -967,7 +967,13 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
       SystemConfig,
       'findOneAndUpdate',
       (_filter: any, update: any) => {
-        dbConfigDoc = { ...dbConfigDoc, ...(update?.$set || {}) };
+        const nextDoc = { ...dbConfigDoc, ...(update?.$set || {}) };
+        if (update?.$unset) {
+          for (const key of Object.keys(update.$unset)) {
+            delete nextDoc[key];
+          }
+        }
+        dbConfigDoc = nextDoc;
         return Promise.resolve(dbConfigDoc);
       }
     );
@@ -1117,26 +1123,32 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
       });
       assert.equal(((await offCfgRes.json()) as { paymentsEnabled: boolean }).paymentsEnabled, false);
 
-      // 5. .env=false + Admin=ON => Warning returned AND Live checkout remains OFF (cannot override .env)
+      // 5. .env=false + Admin=ON + Turnstile credentials => Admin overrides win! Legacy top-level secrets remain ignored.
       (config as any).PAYMENTS_ENABLED = false;
       (config as any).SCAN_ENABLED = false;
       (config as any).TURNSTILE_ENABLED = 'false';
+      (config as any).TURNSTILE_SITE_KEY = '';
+      (config as any).TURNSTILE_SECRET_KEY = '';
       invalidateSystemConfigCache();
 
-      const blockedRes = await nativeFetch(`${baseUrl}/api/admin/system-config`, {
+      const overrideRes = await nativeFetch(`${baseUrl}/api/admin/system-config`, {
         method: 'PUT',
         headers: { Authorization: `Bearer ${adminJwt}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           paymentsAdminEnabled: true,
           turnstileAdminEnabled: true,
           scanAdminEnabled: true,
+          credentials: {
+            turnstileSiteKey: '0x4AAAA_admin_site_key',
+            turnstileSecretKey: '0x4AAAA_admin_secret_key'
+          },
           // Attempted legacy secret fields must be ignored completely
           razorpayKeySecret: 'evil_override_attempt',
           secretUpdates: { razorpayKeySecret: 'evil_override_attempt' }
         })
       });
-      assert.equal(blockedRes.status, 200);
-      const blockedJson = (await blockedRes.json()) as {
+      assert.equal(overrideRes.status, 200);
+      const overrideJson = (await overrideRes.json()) as {
         success: boolean;
         warnings: string[];
         config: {
@@ -1144,37 +1156,49 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
           paymentsEnabled: boolean;
           turnstileEnabledEffective: boolean;
           scanEnabledEffective: boolean;
+          sources: { payments: string; turnstile: string; scanner: string };
+          credentials: {
+            turnstileSiteKey: string;
+            hasTurnstileSecretOverride: boolean;
+            turnstileSecretPreview: string | null;
+          };
           warnings: { payments: string | null; turnstile: string | null; scanner: string | null };
         };
       };
-      assert.equal(blockedJson.config.paymentsAdminEnabled, true);
-      assert.equal(blockedJson.config.paymentsEnabled, false);
-      assert.equal(blockedJson.config.turnstileEnabledEffective, false);
-      assert.equal(blockedJson.config.scanEnabledEffective, false);
-      assert.ok(blockedJson.config.warnings.payments);
-      assert.ok(blockedJson.config.warnings.turnstile);
-      assert.ok(blockedJson.config.warnings.scanner);
-      assert.ok(blockedJson.warnings.length >= 3);
+      assert.equal(overrideJson.config.paymentsAdminEnabled, true);
+      assert.equal(overrideJson.config.paymentsEnabled, true);
+      assert.equal(overrideJson.config.turnstileEnabledEffective, true);
+      assert.equal(overrideJson.config.scanEnabledEffective, true);
+      assert.equal(overrideJson.config.sources.payments, 'admin');
+      assert.equal(overrideJson.config.sources.turnstile, 'admin');
+      assert.equal(overrideJson.config.sources.scanner, 'admin');
+      assert.equal(overrideJson.config.credentials.turnstileSiteKey, '0x4AAAA_admin_site_key');
+      assert.equal(overrideJson.config.credentials.hasTurnstileSecretOverride, true);
+      assert.ok(overrideJson.config.credentials.turnstileSecretPreview?.includes('••••'));
+      assert.ok(!JSON.stringify(overrideJson).includes('0x4AAAA_admin_secret_key'));
       assert.equal(config.RAZORPAY_KEY_SECRET, process.env.RAZORPAY_KEY_SECRET);
 
-      const stillOffRes = await nativeFetch(`${baseUrl}/api/billing/config`, {
+      const adminOnCfgRes = await nativeFetch(`${baseUrl}/api/billing/config`, {
         headers: { Authorization: `Bearer ${userJwt}` }
       });
-      assert.equal(((await stillOffRes.json()) as { paymentsEnabled: boolean }).paymentsEnabled, false);
+      assert.equal(((await adminOnCfgRes.json()) as { paymentsEnabled: boolean }).paymentsEnabled, true);
 
       const effectiveRuntime = await getEffectiveRuntimeConfig(true);
-      assert.equal(effectiveRuntime.scanEnabled, false);
-      assert.equal(effectiveRuntime.paymentsEnabled, false);
-      assert.equal(effectiveRuntime.turnstileEnabled, false);
+      assert.equal(effectiveRuntime.scanEnabled, true);
+      assert.equal(effectiveRuntime.paymentsEnabled, true);
+      assert.equal(effectiveRuntime.turnstileEnabled, true);
+      assert.equal(effectiveRuntime.turnstileSiteKey, '0x4AAAA_admin_site_key');
 
       const pubRes = await nativeFetch(`${baseUrl}/api/auth/public-config`);
-      assert.equal(((await pubRes.json()) as { turnstileEnabled: boolean }).turnstileEnabled, false);
+      const pubJson = (await pubRes.json()) as { turnstileEnabled: boolean; turnstileSiteKey: string };
+      assert.equal(pubJson.turnstileEnabled, true);
+      assert.equal(pubJson.turnstileSiteKey, '0x4AAAA_admin_site_key');
 
-      // 6. .env PAYMENTS_ENABLED=true, but Admin switches to unconfigured method ('stripe') => Warning & stays OFF
+      // 6. .env PAYMENTS_ENABLED=true + Razorpay configured, Admin switches to unconfigured 'stripe' => Automatic fallback to .env!
       (config as any).PAYMENTS_ENABLED = true;
       invalidateSystemConfigCache();
 
-      const missingMethodRes = await nativeFetch(`${baseUrl}/api/admin/system-config`, {
+      const fallbackMethodRes = await nativeFetch(`${baseUrl}/api/admin/system-config`, {
         method: 'PUT',
         headers: { Authorization: `Bearer ${adminJwt}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1182,19 +1206,57 @@ describe('Unbrekt V2 Phase 2 (v2.1.0) Backend Features', () => {
           paymentProvider: 'stripe'
         })
       });
-      assert.equal(missingMethodRes.status, 200);
-      const missingMethodJson = (await missingMethodRes.json()) as {
+      assert.equal(fallbackMethodRes.status, 200);
+      const fallbackMethodJson = (await fallbackMethodRes.json()) as {
         warnings: string[];
         config: {
-          paymentProvider: string;
+          paymentProvider: string | null;
+          paymentProviderEffective: string;
           paymentsEnabled: boolean;
+          sources: { payments: string };
           warnings: { payments: string | null };
         };
       };
-      assert.equal(missingMethodJson.config.paymentProvider, 'stripe');
-      assert.equal(missingMethodJson.config.paymentsEnabled, false);
-      assert.ok(missingMethodJson.config.warnings.payments?.includes('STRIPE'));
+      assert.equal(fallbackMethodJson.config.paymentProvider, 'stripe');
+      assert.equal(fallbackMethodJson.config.paymentProviderEffective, 'razorpay');
+      assert.equal(fallbackMethodJson.config.paymentsEnabled, true);
+      assert.equal(fallbackMethodJson.config.sources.payments, 'fallback_env');
+      assert.ok(fallbackMethodJson.config.warnings.payments?.includes('fell back to .env'));
       assert.ok(auditLogs.some((log) => log.action === 'system_config.update'));
+
+      // 7. Reset endpoint clears Admin overrides cleanly back to .env defaults
+      const resetRes = await nativeFetch(`${baseUrl}/api/admin/system-config/reset`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminJwt}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'all' })
+      });
+      assert.equal(resetRes.status, 200);
+      const resetJson = (await resetRes.json()) as {
+        success: boolean;
+        config: {
+          paymentsAdminEnabled: boolean;
+          paymentsEnabled: boolean;
+          turnstileAdminEnabled: boolean;
+          turnstileEnabledEffective: boolean;
+          paymentProvider: string;
+          paymentProviderEffective: string;
+          credentials: { turnstileSiteKey: string; hasTurnstileSecretOverride: boolean };
+          sources: { payments: string; turnstile: string; scanner: string };
+        };
+      };
+      assert.equal(resetJson.success, true);
+      assert.equal(resetJson.config.paymentsAdminEnabled, true);
+      assert.equal(resetJson.config.paymentsEnabled, true);
+      assert.equal(resetJson.config.turnstileAdminEnabled, false);
+      assert.equal(resetJson.config.turnstileEnabledEffective, false);
+      assert.equal(resetJson.config.paymentProvider, 'razorpay');
+      assert.equal(resetJson.config.paymentProviderEffective, 'razorpay');
+      assert.equal(resetJson.config.credentials.turnstileSiteKey, '');
+      assert.equal(resetJson.config.credentials.hasTurnstileSecretOverride, false);
+      assert.equal(resetJson.config.sources.payments, 'env');
+      assert.equal(resetJson.config.sources.turnstile, 'env');
+      assert.equal(resetJson.config.sources.scanner, 'env');
+      assert.ok(auditLogs.some((log) => log.action === 'system_config.reset'));
     } finally {
       (config as any).PAYMENTS_ENABLED = prevPayEnabled;
       (config as any).PAYMENT_PROVIDER = prevPayProvider;

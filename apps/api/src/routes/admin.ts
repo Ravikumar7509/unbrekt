@@ -25,7 +25,13 @@ import {
   invalidateSystemConfigCache,
   sanitizePlanTiers
 } from '../models/SystemConfig.js';
-import { isValidObjectId, maskAlertRecipient, safeErrorMessage } from '../lib/security.js';
+import { encryptToken } from '../lib/crypto.js';
+import {
+  isMaskedWebhookPlaceholder,
+  isValidObjectId,
+  maskAlertRecipient,
+  safeErrorMessage
+} from '../lib/security.js';
 import { ScanJob } from '../models/ScanJob.js';
 import { AlertOutbox } from '../models/AlertOutbox.js';
 import { getQueueOverviewStats } from '../services/queue.js';
@@ -465,33 +471,171 @@ adminRouter.get('/system-config', async (_req: Request, res: Response): Promise<
   }
 });
 
-/** Updates operational Super-Admin switches & plan pricing while keeping all API keys/secrets strictly in .env. */
+const OVERRIDE_CLEARABLE_KEYS = new Set([
+  'turnstileSiteKey',
+  'turnstileSecretKey',
+  'turnstileSecondarySecretKey',
+  'upiVpa',
+  'upiPayeeName',
+  'razorpayKeyId',
+  'razorpayKeySecret',
+  'razorpayWebhookSecret',
+  'stripePublishableKey',
+  'stripeSecretKey',
+  'stripeWebhookSecret',
+  'resendApiKey',
+  'smtpUser',
+  'smtpPass',
+  'emailFrom',
+  'emailReplyTo',
+  'googleClientId',
+  'googleClientSecret',
+  'githubClientId',
+  'githubClientSecret',
+  'supportEmail',
+  'appTagline'
+]);
+
+const CLEAR_TO_DB_FIELD: Record<string, string> = {
+  turnstileSiteKey: 'turnstileSiteKey',
+  turnstileSecretKey: 'encryptedTurnstileSecretKey',
+  turnstileSecondarySecretKey: 'encryptedTurnstileSecondarySecretKey',
+  upiVpa: 'upiVpa',
+  upiPayeeName: 'upiPayeeName',
+  razorpayKeyId: 'razorpayKeyId',
+  razorpayKeySecret: 'encryptedRazorpayKeySecret',
+  razorpayWebhookSecret: 'encryptedRazorpayWebhookSecret',
+  stripePublishableKey: 'stripePublishableKey',
+  stripeSecretKey: 'encryptedStripeSecretKey',
+  stripeWebhookSecret: 'encryptedStripeWebhookSecret',
+  resendApiKey: 'encryptedResendApiKey',
+  smtpUser: 'smtpUser',
+  smtpPass: 'encryptedSmtpPass',
+  emailFrom: 'emailFrom',
+  emailReplyTo: 'emailReplyTo',
+  googleClientId: 'googleClientId',
+  googleClientSecret: 'encryptedGoogleClientSecret',
+  githubClientId: 'githubClientId',
+  githubClientSecret: 'encryptedGithubClientSecret',
+  supportEmail: 'supportEmail',
+  appTagline: 'appTagline'
+};
+
+function buildResetScopeFields(
+  scope: 'all' | 'turnstile' | 'payments' | 'trial' | 'email' | 'auth' | 'scanner'
+): Record<string, any> {
+  const fields: Record<string, any> = {};
+  if (scope === 'turnstile' || scope === 'all') {
+    fields.turnstileEnabled = null;
+    fields.turnstileSiteKey = '';
+    fields.encryptedTurnstileSecretKey = '';
+    fields.encryptedTurnstileSecondarySecretKey = '';
+  }
+  if (scope === 'payments' || scope === 'all') {
+    fields.paymentsEnabled = null;
+    fields.paymentProvider = null;
+    fields.upiVpa = '';
+    fields.upiPayeeName = '';
+    fields.razorpayKeyId = '';
+    fields.encryptedRazorpayKeySecret = '';
+    fields.encryptedRazorpayWebhookSecret = '';
+    fields.stripePublishableKey = '';
+    fields.encryptedStripeSecretKey = '';
+    fields.encryptedStripeWebhookSecret = '';
+  }
+  if (scope === 'trial' || scope === 'payments' || scope === 'all') {
+    fields.trialEnabled = null;
+    fields.trialDays = 7;
+    fields.trialEligiblePlans = ['developer', 'team', 'pro'];
+  }
+  if (scope === 'email' || scope === 'all') {
+    fields.emailProvider = null;
+    fields.encryptedResendApiKey = '';
+    fields.smtpUser = '';
+    fields.encryptedSmtpPass = '';
+    fields.emailFrom = '';
+    fields.emailNoreplyFrom = '';
+    fields.emailSupportFrom = '';
+    fields.emailReplyTo = '';
+  }
+  if (scope === 'auth' || scope === 'all') {
+    fields.enablePublicSignup = null;
+    fields.enableGoogleAuth = null;
+    fields.enableGithubAuth = null;
+    fields.googleClientId = '';
+    fields.encryptedGoogleClientSecret = '';
+    fields.githubClientId = '';
+    fields.encryptedGithubClientSecret = '';
+    fields.supportEmail = '';
+    fields.appTagline = '';
+    fields.jwtExpiresIn = '';
+    fields.adminJwtExpiresIn = '';
+  }
+  if (scope === 'scanner' || scope === 'all') {
+    fields.scanEnabled = null;
+  }
+  return fields;
+}
+
+const credentialsOverrideSchema = z
+  .object({
+    turnstileSiteKey: z.string().max(256).optional(),
+    turnstileSecretKey: z.string().max(512).optional(),
+    turnstileSecondarySecretKey: z.string().max(512).optional(),
+    upiVpa: z.string().max(200).optional(),
+    upiPayeeName: z.string().max(120).optional(),
+    razorpayKeyId: z.string().max(200).optional(),
+    razorpayKeySecret: z.string().max(512).optional(),
+    razorpayWebhookSecret: z.string().max(512).optional(),
+    stripePublishableKey: z.string().max(300).optional(),
+    stripeSecretKey: z.string().max(512).optional(),
+    stripeWebhookSecret: z.string().max(512).optional(),
+    resendApiKey: z.string().max(512).optional(),
+    smtpUser: z.string().max(200).optional(),
+    smtpPass: z.string().max(512).optional(),
+    emailFrom: z.string().max(200).optional(),
+    emailReplyTo: z.string().max(200).optional(),
+    googleClientId: z.string().max(300).optional(),
+    googleClientSecret: z.string().max(512).optional(),
+    githubClientId: z.string().max(300).optional(),
+    githubClientSecret: z.string().max(512).optional(),
+    supportEmail: z.string().max(200).optional(),
+    appTagline: z.string().max(200).optional()
+  })
+  .optional();
+
+/** Updates Admin overrides & encrypted credential overrides with automatic .env fallback. */
 const updateSystemConfigSchema = z.object({
-  paymentsAdminEnabled: z.boolean().optional(),
-  paymentsEnabled: z.boolean().optional(),
-  paymentProvider: z.enum(['upi_qr', 'razorpay', 'stripe', 'manual']).optional(),
-  trialAdminEnabled: z.boolean().optional(),
-  trialEnabled: z.boolean().optional(),
+  paymentsAdminEnabled: z.boolean().nullable().optional(),
+  paymentsEnabled: z.boolean().nullable().optional(),
+  paymentProvider: z.enum(['upi_qr', 'razorpay', 'stripe', 'manual']).nullable().optional(),
+  trialAdminEnabled: z.boolean().nullable().optional(),
+  trialEnabled: z.boolean().nullable().optional(),
   trialDays: z.number().finite().min(1).max(30).optional(),
   trialEligiblePlans: z.array(z.enum(['developer', 'team', 'pro'])).optional(),
-  turnstileAdminEnabled: z.boolean().optional(),
-  turnstileEnabled: z.boolean().optional(),
-  emailProvider: z.enum(['auto', 'resend_only', 'smtp_only', 'disabled']).optional(),
-  enablePublicSignupAdmin: z.boolean().optional(),
-  enablePublicSignup: z.boolean().optional(),
-  enableGoogleAuthAdmin: z.boolean().optional(),
-  enableGoogleAuth: z.boolean().optional(),
-  enableGithubAuthAdmin: z.boolean().optional(),
-  enableGithubAuth: z.boolean().optional(),
+  turnstileAdminEnabled: z.boolean().nullable().optional(),
+  turnstileEnabled: z.boolean().nullable().optional(),
+  emailProvider: z.enum(['auto', 'resend_only', 'smtp_only', 'disabled']).nullable().optional(),
+  enablePublicSignupAdmin: z.boolean().nullable().optional(),
+  enablePublicSignup: z.boolean().nullable().optional(),
+  enableGoogleAuthAdmin: z.boolean().nullable().optional(),
+  enableGoogleAuth: z.boolean().nullable().optional(),
+  enableGithubAuthAdmin: z.boolean().nullable().optional(),
+  enableGithubAuth: z.boolean().nullable().optional(),
   jwtExpiresIn: z.string().max(32).optional(),
   adminJwtExpiresIn: z.string().max(32).optional(),
-  scanAdminEnabled: z.boolean().optional(),
-  scanEnabled: z.boolean().optional(),
+  scanAdminEnabled: z.boolean().nullable().optional(),
+  scanEnabled: z.boolean().nullable().optional(),
   scanTimeoutMs: z.number().finite().min(3000).max(60000).optional(),
   maxConcurrentScans: z.number().finite().min(1).max(50).optional(),
   maintenanceMode: z.boolean().optional(),
   maintenanceMessage: z.string().max(500).optional(),
-  plans: z.array(z.record(z.string(), z.unknown())).optional()
+  plans: z.array(z.record(z.string(), z.unknown())).optional(),
+  credentials: credentialsOverrideSchema,
+  clearKeys: z.array(z.string().max(80)).optional(),
+  resetScope: z
+    .enum(['all', 'turnstile', 'payments', 'trial', 'email', 'auth', 'scanner'])
+    .optional()
 });
 
 adminRouter.put('/system-config', async (req: Request, res: Response): Promise<void> => {
@@ -527,33 +671,31 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       maxConcurrentScans,
       maintenanceMode,
       maintenanceMessage,
-      plans
+      plans,
+      credentials,
+      clearKeys,
+      resetScope
     } = parse.data;
 
     const updateFields: Record<string, any> = {
       updatedBy: req.user?.email || 'admin'
     };
 
+    if (resetScope) {
+      Object.assign(updateFields, buildResetScopeFields(resetScope));
+    }
+
     const nextPaymentsAdmin =
-      typeof paymentsAdminEnabled === 'boolean'
-        ? paymentsAdminEnabled
-        : typeof paymentsEnabled === 'boolean'
-        ? paymentsEnabled
-        : undefined;
+      paymentsAdminEnabled !== undefined ? paymentsAdminEnabled : paymentsEnabled;
     if (nextPaymentsAdmin !== undefined) {
       updateFields.paymentsEnabled = nextPaymentsAdmin;
     }
 
-    if (paymentProvider) {
+    if (paymentProvider !== undefined) {
       updateFields.paymentProvider = paymentProvider;
     }
 
-    const nextTrialAdmin =
-      typeof trialAdminEnabled === 'boolean'
-        ? trialAdminEnabled
-        : typeof trialEnabled === 'boolean'
-        ? trialEnabled
-        : undefined;
+    const nextTrialAdmin = trialAdminEnabled !== undefined ? trialAdminEnabled : trialEnabled;
     if (nextTrialAdmin !== undefined) {
       updateFields.trialEnabled = nextTrialAdmin;
     }
@@ -567,45 +709,29 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
     }
 
     const nextTurnstileAdmin =
-      typeof turnstileAdminEnabled === 'boolean'
-        ? turnstileAdminEnabled
-        : typeof turnstileEnabled === 'boolean'
-        ? turnstileEnabled
-        : undefined;
+      turnstileAdminEnabled !== undefined ? turnstileAdminEnabled : turnstileEnabled;
     if (nextTurnstileAdmin !== undefined) {
       updateFields.turnstileEnabled = nextTurnstileAdmin;
     }
 
-    if (emailProvider) {
+    if (emailProvider !== undefined) {
       updateFields.emailProvider = emailProvider;
     }
 
     const nextSignupAdmin =
-      typeof enablePublicSignupAdmin === 'boolean'
-        ? enablePublicSignupAdmin
-        : typeof enablePublicSignup === 'boolean'
-        ? enablePublicSignup
-        : undefined;
+      enablePublicSignupAdmin !== undefined ? enablePublicSignupAdmin : enablePublicSignup;
     if (nextSignupAdmin !== undefined) {
       updateFields.enablePublicSignup = nextSignupAdmin;
     }
 
     const nextGoogleAdmin =
-      typeof enableGoogleAuthAdmin === 'boolean'
-        ? enableGoogleAuthAdmin
-        : typeof enableGoogleAuth === 'boolean'
-        ? enableGoogleAuth
-        : undefined;
+      enableGoogleAuthAdmin !== undefined ? enableGoogleAuthAdmin : enableGoogleAuth;
     if (nextGoogleAdmin !== undefined) {
       updateFields.enableGoogleAuth = nextGoogleAdmin;
     }
 
     const nextGithubAdmin =
-      typeof enableGithubAuthAdmin === 'boolean'
-        ? enableGithubAuthAdmin
-        : typeof enableGithubAuth === 'boolean'
-        ? enableGithubAuth
-        : undefined;
+      enableGithubAuthAdmin !== undefined ? enableGithubAuthAdmin : enableGithubAuth;
     if (nextGithubAdmin !== undefined) {
       updateFields.enableGithubAuth = nextGithubAdmin;
     }
@@ -642,12 +768,7 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       }
     }
 
-    const nextScanAdmin =
-      typeof scanAdminEnabled === 'boolean'
-        ? scanAdminEnabled
-        : typeof scanEnabled === 'boolean'
-        ? scanEnabled
-        : undefined;
+    const nextScanAdmin = scanAdminEnabled !== undefined ? scanAdminEnabled : scanEnabled;
     if (nextScanAdmin !== undefined) {
       updateFields.scanEnabled = nextScanAdmin;
     }
@@ -675,6 +796,67 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
       updateFields.plans = sanitizePlanTiers(plans);
     }
 
+    // Plaintext non-secret overrides
+    if (credentials) {
+      const plainKeys: Array<keyof typeof credentials> = [
+        'turnstileSiteKey',
+        'upiVpa',
+        'upiPayeeName',
+        'razorpayKeyId',
+        'stripePublishableKey',
+        'smtpUser',
+        'emailFrom',
+        'emailReplyTo',
+        'googleClientId',
+        'githubClientId',
+        'supportEmail',
+        'appTagline'
+      ];
+      for (const k of plainKeys) {
+        if (typeof credentials[k] === 'string') {
+          updateFields[k] = credentials[k]!.trim();
+        }
+      }
+
+      // Encrypted secret overrides (only update if non-empty and not a masked placeholder)
+      const secretMappings: Array<{
+        inputKey: keyof typeof credentials;
+        dbField: string;
+      }> = [
+        { inputKey: 'turnstileSecretKey', dbField: 'encryptedTurnstileSecretKey' },
+        { inputKey: 'turnstileSecondarySecretKey', dbField: 'encryptedTurnstileSecondarySecretKey' },
+        { inputKey: 'razorpayKeySecret', dbField: 'encryptedRazorpayKeySecret' },
+        { inputKey: 'razorpayWebhookSecret', dbField: 'encryptedRazorpayWebhookSecret' },
+        { inputKey: 'stripeSecretKey', dbField: 'encryptedStripeSecretKey' },
+        { inputKey: 'stripeWebhookSecret', dbField: 'encryptedStripeWebhookSecret' },
+        { inputKey: 'resendApiKey', dbField: 'encryptedResendApiKey' },
+        { inputKey: 'smtpPass', dbField: 'encryptedSmtpPass' },
+        { inputKey: 'googleClientSecret', dbField: 'encryptedGoogleClientSecret' },
+        { inputKey: 'githubClientSecret', dbField: 'encryptedGithubClientSecret' }
+      ];
+      for (const { inputKey, dbField } of secretMappings) {
+        const val = credentials[inputKey];
+        if (typeof val === 'string') {
+          const trimmed = val.trim();
+          if (trimmed && !isMaskedWebhookPlaceholder(trimmed)) {
+            updateFields[dbField] = encryptToken(trimmed);
+          }
+        }
+      }
+    }
+
+    // Explicit clearKeys resets selected override fields back to .env defaults
+    if (Array.isArray(clearKeys)) {
+      for (const rawKey of clearKeys) {
+        if (OVERRIDE_CLEARABLE_KEYS.has(rawKey)) {
+          const dbField = CLEAR_TO_DB_FIELD[rawKey];
+          if (dbField) {
+            updateFields[dbField] = '';
+          }
+        }
+      }
+    }
+
     await SystemConfig.findOneAndUpdate(
       { key: 'global' },
       { $set: updateFields },
@@ -692,6 +874,41 @@ adminRouter.put('/system-config', async (req: Request, res: Response): Promise<v
     res.status(200).json({ success: true, warnings: activeWarnings, config: sanitized });
   } catch (err: any) {
     res.status(500).json({ error: safeErrorMessage(err, 'Failed to update system configuration') });
+  }
+});
+
+const resetSystemConfigSchema = z.object({
+  scope: z.enum(['all', 'turnstile', 'payments', 'trial', 'email', 'auth', 'scanner']).default('all')
+});
+
+/** Clears selected Admin overrides so runtime mirrors and uses original server .env values cleanly. */
+adminRouter.post('/system-config/reset', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const parse = resetSystemConfigSchema.safeParse(req.body || {});
+    if (!parse.success) {
+      res.status(400).json({ error: 'Invalid reset scope' });
+      return;
+    }
+
+    const resetFields = {
+      ...buildResetScopeFields(parse.data.scope),
+      updatedBy: req.user?.email || 'admin'
+    };
+
+    await SystemConfig.findOneAndUpdate(
+      { key: 'global' },
+      { $set: resetFields },
+      { new: true, upsert: true }
+    );
+
+    invalidateSystemConfigCache();
+    await recordAdminAudit(req, 'system_config.reset', 'system_config', 'global', {
+      scope: parse.data.scope
+    });
+    const sanitized = await getSanitizedAdminConfig(true);
+    res.status(200).json({ success: true, scope: parse.data.scope, config: sanitized });
+  } catch (err: any) {
+    res.status(500).json({ error: safeErrorMessage(err, 'Failed to reset system overrides') });
   }
 });
 

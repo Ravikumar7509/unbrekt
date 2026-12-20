@@ -33,7 +33,10 @@ import {
   isDiscountEligibleTier
 } from '../models/SystemConfig.js';
 import { dispatchEmail } from '../services/notify.js';
-import { getEffectiveRuntimeConfig } from '../services/runtimeConfig.js';
+import {
+  getEffectiveRuntimeConfig,
+  getEffectiveRuntimeWithFallback
+} from '../services/runtimeConfig.js';
 
 export const billingRouter = Router();
 
@@ -277,10 +280,11 @@ billingRouter.post(
         return;
       }
 
-      const [sys, runtime] = await Promise.all([
+      const [sys, { effective: primaryRuntime, envFallback, sources }] = await Promise.all([
         getSystemConfig(),
-        getEffectiveRuntimeConfig()
+        getEffectiveRuntimeWithFallback()
       ]);
+      let runtime = primaryRuntime;
 
       const pricing = computeServerOrderPricing(sys, plan, billingCycle, currency);
       const { baseAmount, discountPercent, perMonthAmount, recurringAmount } = pricing;
@@ -304,7 +308,7 @@ billingRouter.post(
         return;
       }
 
-      const activeProvider = runtime.paymentProvider;
+      let activeProvider = runtime.paymentProvider;
       let effectiveBillingMode: 'one_time' | 'recurring' = billingMode;
       let trialDays = 0;
 
@@ -358,8 +362,8 @@ billingRouter.post(
         return;
       }
 
-      const effectiveUpiVpa = runtime.upiVpa;
-      if (activeProvider === 'upi_qr' && !effectiveUpiVpa) {
+      const effectiveUpiVpa = () => runtime.upiVpa;
+      if (activeProvider === 'upi_qr' && !effectiveUpiVpa()) {
         res.status(400).json({
           error: 'UPI payment VPA is not configured on the server. Please contact support.'
         });
@@ -402,26 +406,87 @@ billingRouter.post(
         ? Math.floor(Date.now() / 1000) + trialDays * 24 * 60 * 60
         : undefined;
 
-      if (activeProvider === 'razorpay') {
-        const auth = Buffer.from(
-          `${runtime.razorpayKeyId}:${runtime.razorpayKeySecret}`,
-          'utf8'
-        ).toString('base64');
+      const initializeGatewayOrder = async (cfg: typeof runtime) => {
+        const prov = cfg.paymentProvider;
+        let modeForAttempt = effectiveBillingMode;
+        if (modeForAttempt === 'recurring' && (prov === 'upi_qr' || prov === 'manual')) {
+          if (startTrial) {
+            throw new BillingError(400, 'Free trial requires Stripe or Razorpay.');
+          }
+          modeForAttempt = 'one_time';
+        }
 
-        if (effectiveBillingMode === 'recurring') {
-          const amountPaise = Math.round(recurringAmount * 100);
-          let { planId, cacheKey } = await resolveOrCreateRazorpayPlanId({
-            authHeader: auth,
-            razorpayKeyId: runtime.razorpayKeyId || '',
-            plan,
-            billingCycle,
-            currency,
-            amountPaise
-          });
+        if (prov === 'razorpay') {
+          const auth = Buffer.from(
+            `${cfg.razorpayKeyId}:${cfg.razorpayKeySecret}`,
+            'utf8'
+          ).toString('base64');
 
-          const createSubRequest = (targetPlanId: string) =>
-            fetchGateway<any>(
-              'https://api.razorpay.com/v1/subscriptions',
+          if (modeForAttempt === 'recurring') {
+            const amountPaise = Math.round(recurringAmount * 100);
+            let { planId, cacheKey } = await resolveOrCreateRazorpayPlanId({
+              authHeader: auth,
+              razorpayKeyId: cfg.razorpayKeyId || '',
+              plan,
+              billingCycle,
+              currency,
+              amountPaise
+            });
+
+            const createSubRequest = (targetPlanId: string) =>
+              fetchGateway<any>(
+                'https://api.razorpay.com/v1/subscriptions',
+                {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Basic ${auth}`,
+                    'Content-Type': 'application/json'
+                  },
+                  body: JSON.stringify({
+                    plan_id: targetPlanId,
+                    total_count: billingCycle === 'annual' ? 10 : 120,
+                    customer_notify: 1,
+                    ...(trialStartAtSec ? { start_at: trialStartAtSec } : {}),
+                    notes: {
+                      orderId,
+                      plan,
+                      billingCycle,
+                      userId: user.id,
+                      ...(startTrial ? { isTrial: 'true', trialDays: String(trialDays) } : {})
+                    }
+                  })
+                },
+                'Razorpay'
+              );
+
+            let subData: any;
+            try {
+              subData = await createSubRequest(planId);
+            } catch (subErr: any) {
+              if (subErr instanceof GatewayError && subErr.status === 400) {
+                await invalidateRazorpayPlanId(cacheKey);
+                const refreshed = await resolveOrCreateRazorpayPlanId({
+                  authHeader: auth,
+                  razorpayKeyId: cfg.razorpayKeyId || '',
+                  plan,
+                  billingCycle,
+                  currency,
+                  amountPaise
+                });
+                planId = refreshed.planId;
+                subData = await createSubRequest(planId);
+              } else {
+                throw subErr;
+              }
+            }
+
+            if (!subData?.id) {
+              throw new GatewayError(502, 'Razorpay', 'Razorpay did not return a subscription ID.');
+            }
+            providerSubscriptionId = String(subData.id);
+          } else {
+            const rzpData = await fetchGateway<any>(
+              'https://api.razorpay.com/v1/orders',
               {
                 method: 'POST',
                 headers: {
@@ -429,127 +494,107 @@ billingRouter.post(
                   'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
-                  plan_id: targetPlanId,
-                  total_count: billingCycle === 'annual' ? 10 : 120,
-                  customer_notify: 1,
-                  ...(trialStartAtSec ? { start_at: trialStartAtSec } : {}),
+                  amount: Math.round(chargeNowAmount * 100),
+                  currency,
+                  receipt: orderId,
                   notes: {
                     orderId,
                     plan,
                     billingCycle,
-                    userId: user.id,
-                    ...(startTrial ? { isTrial: 'true', trialDays: String(trialDays) } : {})
+                    userId: user.id
                   }
                 })
               },
               'Razorpay'
             );
-
-          let subData: any;
-          try {
-            subData = await createSubRequest(planId);
-          } catch (subErr: any) {
-            if (subErr instanceof GatewayError && subErr.status === 400) {
-              await invalidateRazorpayPlanId(cacheKey);
-              const refreshed = await resolveOrCreateRazorpayPlanId({
-                authHeader: auth,
-                razorpayKeyId: runtime.razorpayKeyId || '',
-                plan,
-                billingCycle,
-                currency,
-                amountPaise
-              });
-              planId = refreshed.planId;
-              subData = await createSubRequest(planId);
-            } else {
-              throw subErr;
+            if (!rzpData?.id) {
+              throw new GatewayError(502, 'Razorpay', 'Razorpay did not return an order ID.');
             }
+            providerOrderId = String(rzpData.id);
           }
+        } else if (prov === 'stripe') {
+          const isRecurring = modeForAttempt === 'recurring';
+          const params = new URLSearchParams({
+            mode: isRecurring ? 'subscription' : 'payment',
+            client_reference_id: orderId,
+            customer_email: user.email,
+            success_url: `${config.APP_URL}/app/billing?stripe_session_id={CHECKOUT_SESSION_ID}&order_id=${encodeURIComponent(orderId)}`,
+            cancel_url: `${config.APP_URL}/app/billing?payment_cancelled=1&order_id=${encodeURIComponent(orderId)}`,
+            'line_items[0][price_data][currency]': currency.toLowerCase(),
+            'line_items[0][price_data][product_data][name]': `Unbrekt ${plan.toUpperCase()} (${billingCycle})`,
+            'line_items[0][price_data][unit_amount]': String(Math.round(recurringAmount * 100)),
+            'line_items[0][quantity]': '1',
+            'metadata[orderId]': orderId,
+            'metadata[userId]': user.id,
+            'metadata[plan]': plan,
+            'metadata[billingCycle]': billingCycle,
+            ...(startTrial ? { 'metadata[isTrial]': 'true', 'metadata[trialDays]': String(trialDays) } : {}),
+            ...(isRecurring
+              ? {
+                  'line_items[0][price_data][recurring][interval]':
+                    billingCycle === 'annual' ? 'year' : 'month',
+                  'subscription_data[metadata][orderId]': orderId,
+                  'subscription_data[metadata][userId]': user.id,
+                  'subscription_data[metadata][plan]': plan,
+                  'subscription_data[metadata][billingCycle]': billingCycle,
+                  ...(startTrial
+                    ? {
+                        'subscription_data[trial_period_days]': String(trialDays),
+                        'subscription_data[metadata][isTrial]': 'true'
+                      }
+                    : {})
+                }
+              : {})
+          });
 
-          if (!subData?.id) {
-            throw new GatewayError(502, 'Razorpay', 'Razorpay did not return a subscription ID.');
-          }
-          providerSubscriptionId = String(subData.id);
-        } else {
-          const rzpData = await fetchGateway<any>(
-            'https://api.razorpay.com/v1/orders',
+          const stripeData = await fetchGateway<any>(
+            'https://api.stripe.com/v1/checkout/sessions',
             {
               method: 'POST',
               headers: {
-                Authorization: `Basic ${auth}`,
-                'Content-Type': 'application/json'
+                Authorization: `Bearer ${cfg.stripeSecretKey}`,
+                'Content-Type': 'application/x-www-form-urlencoded'
               },
-              body: JSON.stringify({
-                amount: Math.round(chargeNowAmount * 100),
-                currency,
-                receipt: orderId,
-                notes: {
-                  orderId,
-                  plan,
-                  billingCycle,
-                  userId: user.id
-                }
-              })
+              body: params.toString()
             },
-            'Razorpay'
+            'Stripe'
           );
-          if (!rzpData?.id) {
-            throw new GatewayError(502, 'Razorpay', 'Razorpay did not return an order ID.');
+          if (!stripeData?.id || !stripeData?.url) {
+            throw new GatewayError(502, 'Stripe', 'Stripe did not return a valid Checkout session URL.');
           }
-          providerOrderId = String(rzpData.id);
+          providerSessionId = String(stripeData.id);
+          stripeCheckoutUrl = String(stripeData.url);
         }
-      } else if (activeProvider === 'stripe') {
-        const isRecurring = effectiveBillingMode === 'recurring';
-        const params = new URLSearchParams({
-          mode: isRecurring ? 'subscription' : 'payment',
-          client_reference_id: orderId,
-          customer_email: user.email,
-          success_url: `${config.APP_URL}/app/billing?stripe_session_id={CHECKOUT_SESSION_ID}&order_id=${encodeURIComponent(orderId)}`,
-          cancel_url: `${config.APP_URL}/app/billing?payment_cancelled=1&order_id=${encodeURIComponent(orderId)}`,
-          'line_items[0][price_data][currency]': currency.toLowerCase(),
-          'line_items[0][price_data][product_data][name]': `Unbrekt ${plan.toUpperCase()} (${billingCycle})`,
-          'line_items[0][price_data][unit_amount]': String(Math.round(recurringAmount * 100)),
-          'line_items[0][quantity]': '1',
-          'metadata[orderId]': orderId,
-          'metadata[userId]': user.id,
-          'metadata[plan]': plan,
-          'metadata[billingCycle]': billingCycle,
-          ...(startTrial ? { 'metadata[isTrial]': 'true', 'metadata[trialDays]': String(trialDays) } : {}),
-          ...(isRecurring
-            ? {
-                'line_items[0][price_data][recurring][interval]':
-                  billingCycle === 'annual' ? 'year' : 'month',
-                'subscription_data[metadata][orderId]': orderId,
-                'subscription_data[metadata][userId]': user.id,
-                'subscription_data[metadata][plan]': plan,
-                'subscription_data[metadata][billingCycle]': billingCycle,
-                ...(startTrial
-                  ? {
-                      'subscription_data[trial_period_days]': String(trialDays),
-                      'subscription_data[metadata][isTrial]': 'true'
-                    }
-                  : {})
-              }
-            : {})
-        });
 
-        const stripeData = await fetchGateway<any>(
-          'https://api.stripe.com/v1/checkout/sessions',
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${runtime.stripeSecretKey}`,
-              'Content-Type': 'application/x-www-form-urlencoded'
-            },
-            body: params.toString()
-          },
-          'Stripe'
-        );
-        if (!stripeData?.id || !stripeData?.url) {
-          throw new GatewayError(502, 'Stripe', 'Stripe did not return a valid Checkout session URL.');
+        return { prov, modeForAttempt };
+      };
+
+      try {
+        const resAttempt = await initializeGatewayOrder(runtime);
+        activeProvider = resAttempt.prov;
+        effectiveBillingMode = resAttempt.modeForAttempt;
+      } catch (gwErr) {
+        const canFallbackToEnv =
+          gwErr instanceof GatewayError &&
+          sources.payments === 'admin' &&
+          envFallback.paymentsEnabled &&
+          (!startTrial || envFallback.trialEnabled) &&
+          (runtime.paymentProvider !== envFallback.paymentProvider ||
+            runtime.razorpayKeyId !== envFallback.razorpayKeyId ||
+            runtime.razorpayKeySecret !== envFallback.razorpayKeySecret ||
+            runtime.stripeSecretKey !== envFallback.stripeSecretKey);
+
+        if (!canFallbackToEnv) {
+          throw gwErr;
         }
-        providerSessionId = String(stripeData.id);
-        stripeCheckoutUrl = String(stripeData.url);
+        providerOrderId = undefined;
+        providerSessionId = undefined;
+        providerSubscriptionId = undefined;
+        stripeCheckoutUrl = undefined;
+        runtime = envFallback;
+        const fallbackAttempt = await initializeGatewayOrder(envFallback);
+        activeProvider = fallbackAttempt.prov;
+        effectiveBillingMode = fallbackAttempt.modeForAttempt;
       }
 
       await PaymentTransaction.create({
@@ -571,11 +616,12 @@ billingRouter.post(
         status: 'pending'
       });
 
+      const resolvedUpiVpa = effectiveUpiVpa();
       const payee = runtime.upiPayeeName || 'Unbrekt';
       let upiUrl = '';
-      if (activeProvider === 'upi_qr' && currency === 'INR' && effectiveUpiVpa) {
+      if (activeProvider === 'upi_qr' && currency === 'INR' && resolvedUpiVpa) {
         const note = `Unbrekt ${plan.toUpperCase()} ${orderId}`;
-        upiUrl = `upi://pay?pa=${encodeURIComponent(effectiveUpiVpa)}&pn=${encodeURIComponent(payee)}&am=${chargeNowAmount}&tn=${encodeURIComponent(note)}&cu=INR`;
+        upiUrl = `upi://pay?pa=${encodeURIComponent(resolvedUpiVpa)}&pn=${encodeURIComponent(payee)}&am=${chargeNowAmount}&tn=${encodeURIComponent(note)}&cu=INR`;
       }
 
       res.json({
@@ -599,7 +645,7 @@ billingRouter.post(
         currency,
         provider: activeProvider,
         upiUrl,
-        upiVpa: effectiveUpiVpa,
+        upiVpa: resolvedUpiVpa,
         upiPayeeName: payee,
         razorpayKeyId: runtime.razorpayKeyId
       });

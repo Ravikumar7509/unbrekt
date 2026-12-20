@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import type { Request } from 'express';
 import { config } from '../config.js';
-import { getEffectiveRuntimeConfig } from './runtimeConfig.js';
+import { getEffectiveRuntimeWithFallback } from './runtimeConfig.js';
 
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
@@ -68,14 +68,14 @@ async function callSiteVerify(
 }
 
 /**
- * Validates a Cloudflare Turnstile response token against the active secret key(s).
- * Returns `{ ok: true, bypassed: true }` when Turnstile protection is disabled in runtime config.
+ * Validates a Cloudflare Turnstile token against active secrets (Admin override first,
+ * falling back automatically to original .env configuration if an admin override secret fails).
  */
 export async function verifyTurnstileToken(
   token?: string | null,
   remoteIp?: string
 ): Promise<TurnstileVerificationResult> {
-  const runtime = await getEffectiveRuntimeConfig();
+  const { effective: runtime, envFallback, sources } = await getEffectiveRuntimeWithFallback();
 
   if (!runtime.turnstileEnabled) {
     return { ok: true, bypassed: true };
@@ -85,6 +85,9 @@ export async function verifyTurnstileToken(
   const secondarySecret = runtime.turnstileSecondarySecretKey.trim();
 
   if (!primarySecret && !secondarySecret) {
+    if (!envFallback.turnstileEnabled) {
+      return { ok: true, bypassed: true };
+    }
     return {
       ok: false,
       error:
@@ -101,7 +104,15 @@ export async function verifyTurnstileToken(
   }
 
   try {
-    const secretsToTry = [primarySecret, secondarySecret].filter(Boolean);
+    // Include .env fallback secrets as backup only if Admin overrode keys
+    const rawSecrets = [
+      primarySecret,
+      secondarySecret,
+      ...(sources.turnstile === 'admin'
+        ? [envFallback.turnstileSecretKey.trim(), envFallback.turnstileSecondarySecretKey.trim()]
+        : [])
+    ];
+    const secretsToTry = Array.from(new Set(rawSecrets.filter(Boolean)));
     let lastCodes: string[] = [];
 
     for (let i = 0; i < secretsToTry.length; i++) {
@@ -112,7 +123,6 @@ export async function verifyTurnstileToken(
       }
 
       lastCodes = Array.isArray(data['error-codes']) ? data['error-codes'] : [];
-      // If a secondary rotation secret exists and Cloudflare says invalid-input-secret, retry with secondary
       const shouldTryNext =
         i < secretsToTry.length - 1 &&
         (lastCodes.includes('invalid-input-secret') || lastCodes.length === 0);
@@ -130,7 +140,12 @@ export async function verifyTurnstileToken(
       };
     }
 
+    // If an Admin secret override failed with invalid-input-secret and .env had Turnstile OFF, fall back to .env (bypass) so users are never locked out
     if (lastCodes.includes('invalid-input-secret')) {
+      if (sources.turnstile === 'admin' && !envFallback.turnstileEnabled) {
+        console.warn('[TURNSTILE] Admin Turnstile Secret Key rejected by Cloudflare; falling back to .env (OFF).');
+        return { ok: true, bypassed: true };
+      }
       return {
         ok: false,
         error: 'Server Turnstile Secret Key mismatch. Contact administrator.'
@@ -143,6 +158,10 @@ export async function verifyTurnstileToken(
     };
   } catch (err: any) {
     console.warn(`[TURNSTILE] Siteverify request error: ${err.message}`);
+    if (sources.turnstile === 'admin' && !envFallback.turnstileEnabled) {
+      console.warn('[TURNSTILE] Admin Turnstile override check unreachable; falling back to .env (OFF).');
+      return { ok: true, bypassed: true };
+    }
     return {
       ok: false,
       error: 'Unable to reach Cloudflare security verification. Please try again.'

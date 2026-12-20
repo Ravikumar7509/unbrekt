@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { escapeHtml } from '../lib/security.js';
 import { logger } from '../lib/logger.js';
 import type { IChangeEvent } from '../models/ChangeEvent.js';
-import { getEffectiveRuntimeConfig } from './runtimeConfig.js';
+import { getEffectiveRuntimeConfig, getEffectiveRuntimeWithFallback } from './runtimeConfig.js';
 
 function sanitizeSlackText(input: string, maxLength = 300): string {
   const cleaned = String(input || '')
@@ -68,7 +68,7 @@ export interface DispatchEmailResult {
   error?: string;
 }
 
-/** Unified server-side email dispatcher using live runtime config (Resend API & Gmail SMTP). */
+/** Unified server-side email dispatcher with automatic .env fallback if Admin overrides fail. */
 export async function dispatchEmailDetailed(
   to: string,
   subject: string,
@@ -76,85 +76,115 @@ export async function dispatchEmailDetailed(
   html?: string,
   options?: DispatchEmailOptions
 ): Promise<DispatchEmailResult> {
-  const runtime = await getEffectiveRuntimeConfig();
-  if (runtime.emailProvider === 'disabled') {
-    const errMsg = 'Email delivery is disabled in Admin System Controls.';
-    console.warn(`[EMAIL] ${errMsg}`);
-    return { ok: false, error: errMsg };
-  }
+  const { effective: runtime, envFallback, sources } = await getEffectiveRuntimeWithFallback();
 
-  const safeTo = to.replace(/[\r\n]/g, '').trim();
-  const safeSubject = subject.replace(/[\r\n]/g, ' ').trim();
-  const safeFrom = (options?.from || runtime.emailFrom || config.EMAIL_FROM || 'Unbrekt <alerts@unbrekt.com>')
-    .replace(/[\r\n]/g, '')
-    .trim();
-  const rawReplyTo =
-    options?.replyTo === null
-      ? undefined
-      : options?.replyTo !== undefined
-      ? options.replyTo
-      : runtime.emailReplyTo || config.EMAIL_REPLY_TO;
-  const safeReplyTo = rawReplyTo ? rawReplyTo.replace(/[\r\n]/g, '').trim() : undefined;
-
-  let lastError = 'No active email transport configured.';
-
-  // 1. Primary: Resend API (unless mode is smtp_only)
-  if (runtime.emailProvider !== 'smtp_only' && runtime.resendApiKey) {
-    try {
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${runtime.resendApiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          from: safeFrom,
-          to: safeTo,
-          subject: safeSubject,
-          text,
-          ...(safeReplyTo ? { reply_to: safeReplyTo } : {}),
-          ...(html ? { html } : {})
-        }),
-        signal: AbortSignal.timeout(10000)
-      });
-
-      if (res.ok) {
-        logger.info('email.sent', { provider: 'resend' });
-        return { ok: true, provider: 'resend' };
-      }
-      const errorData = await res.json().catch(() => ({} as any));
-      lastError = errorData?.message || res.statusText || `Resend HTTP ${res.status}`;
-      logger.warn('email.provider_error', { provider: 'resend', error: lastError });
-    } catch (err: any) {
-      lastError = err.message || 'Resend request error';
-      logger.warn('email.provider_error', { provider: 'resend', error: lastError });
+  const trySendWithConfig = async (
+    cfg: typeof runtime
+  ): Promise<DispatchEmailResult> => {
+    if (cfg.emailProvider === 'disabled') {
+      return { ok: false, error: 'Email delivery is disabled in Admin System Controls.' };
     }
-  }
 
-  // 2. Fallback or explicit SMTP mode: Gmail SMTP via App Password
-  if (runtime.emailProvider !== 'resend_only') {
-    const safeSmtpUser = (runtime.smtpUser || '').replace(/[\r\n"<>]/g, '').trim();
-    const transporter = getSmtpTransporter(safeSmtpUser, runtime.smtpPass);
-    if (transporter) {
+    const safeTo = to.replace(/[\r\n]/g, '').trim();
+    const safeSubject = subject.replace(/[\r\n]/g, ' ').trim();
+    const safeFrom = (options?.from || cfg.emailFrom || config.EMAIL_FROM || 'Unbrekt <alerts@unbrekt.com>')
+      .replace(/[\r\n]/g, '')
+      .trim();
+    const rawReplyTo =
+      options?.replyTo === null
+        ? undefined
+        : options?.replyTo !== undefined
+        ? options.replyTo
+        : cfg.emailReplyTo || config.EMAIL_REPLY_TO;
+    const safeReplyTo = rawReplyTo ? rawReplyTo.replace(/[\r\n]/g, '').trim() : undefined;
+
+    let lastError = 'No active email transport configured.';
+
+    if (cfg.emailProvider !== 'smtp_only' && cfg.resendApiKey) {
       try {
-        await transporter.sendMail({
-          from: `"Unbrekt Security" <${safeSmtpUser}>`,
-          to: safeTo,
-          subject: safeSubject,
-          text,
-          ...(safeReplyTo ? { replyTo: safeReplyTo } : {}),
-          ...(html ? { html } : {})
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cfg.resendApiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            from: safeFrom,
+            to: safeTo,
+            subject: safeSubject,
+            text,
+            ...(safeReplyTo ? { reply_to: safeReplyTo } : {}),
+            ...(html ? { html } : {})
+          }),
+          signal: AbortSignal.timeout(10000)
         });
-        logger.info('email.sent', { provider: 'smtp' });
-        return { ok: true, provider: 'smtp' };
+
+        if (res.ok) {
+          logger.info('email.sent', { provider: 'resend' });
+          return { ok: true, provider: 'resend' };
+        }
+        const errorData = await res.json().catch(() => ({} as any));
+        lastError = errorData?.message || res.statusText || `Resend HTTP ${res.status}`;
+        logger.warn('email.provider_error', { provider: 'resend', error: lastError });
       } catch (err: any) {
-        lastError = err.message || 'Gmail SMTP error';
-        logger.error('email.provider_error', { provider: 'smtp', error: lastError });
+        lastError = err.message || 'Resend request error';
+        logger.warn('email.provider_error', { provider: 'resend', error: lastError });
       }
+    }
+
+    if (cfg.emailProvider !== 'resend_only') {
+      const safeSmtpUser = (cfg.smtpUser || '').replace(/[\r\n"<>]/g, '').trim();
+      const transporter = getSmtpTransporter(safeSmtpUser, cfg.smtpPass);
+      if (transporter) {
+        try {
+          await transporter.sendMail({
+            from: `"Unbrekt Security" <${safeSmtpUser}>`,
+            to: safeTo,
+            subject: safeSubject,
+            text,
+            ...(safeReplyTo ? { replyTo: safeReplyTo } : {}),
+            ...(html ? { html } : {})
+          });
+          logger.info('email.sent', { provider: 'smtp' });
+          return { ok: true, provider: 'smtp' };
+        } catch (err: any) {
+          lastError = err.message || 'Gmail SMTP error';
+          logger.error('email.provider_error', { provider: 'smtp', error: lastError });
+        }
+      }
+    }
+
+    return { ok: false, error: lastError };
+  };
+
+  const primaryResult = await trySendWithConfig(runtime);
+  if (primaryResult.ok) {
+    return primaryResult;
+  }
+
+  // If Admin override failed and .env has a different active configuration, automatically fall back to .env
+  const envDiffers =
+    sources.email === 'admin' &&
+    envFallback.emailProvider !== 'disabled' &&
+    (runtime.emailProvider !== envFallback.emailProvider ||
+      runtime.resendApiKey !== envFallback.resendApiKey ||
+      runtime.smtpUser !== envFallback.smtpUser ||
+      runtime.smtpPass !== envFallback.smtpPass);
+
+  if (envDiffers) {
+    logger.warn('email.admin_override_fallback_to_env', {
+      primaryError: primaryResult.error
+    });
+    const fallbackResult = await trySendWithConfig(envFallback);
+    if (fallbackResult.ok) {
+      return fallbackResult;
     }
   }
 
-  return { ok: false, error: lastError };
+  if (runtime.emailProvider === 'disabled') {
+    console.warn(`[EMAIL] ${primaryResult.error}`);
+  }
+  return primaryResult;
 }
 
 /** Unified server-side email dispatcher returning boolean success status. */

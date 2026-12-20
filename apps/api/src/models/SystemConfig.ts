@@ -152,7 +152,7 @@ export interface ISystemConfig extends Document {
   appTagline?: string;
   jwtExpiresIn?: string;
   adminJwtExpiresIn?: string;
-  scanEnabled: boolean;
+  scanEnabled?: boolean | null;
   scanTimeoutMs: number;
   maxConcurrentScans: number;
   maintenanceMode: boolean;
@@ -349,7 +349,7 @@ const SystemConfigSchema = new Schema<ISystemConfig>(
     appTagline: { type: String, default: '' },
     jwtExpiresIn: { type: String, default: '' },
     adminJwtExpiresIn: { type: String, default: '' },
-    scanEnabled: { type: Boolean, default: config.SCAN_ENABLED },
+    scanEnabled: { type: Boolean, default: null },
     scanTimeoutMs: { type: Number, default: config.SCAN_TIMEOUT_MS },
     maxConcurrentScans: { type: Number, default: config.MAX_CONCURRENT_SCANS },
     maintenanceMode: { type: Boolean, default: false },
@@ -464,7 +464,7 @@ export async function getSystemConfig(forceRefresh = false): Promise<ISystemConf
       trialEligiblePlans: ['developer', 'team', 'pro'],
       upiVpa: '',
       upiPayeeName: '',
-      scanEnabled: config.SCAN_ENABLED,
+      scanEnabled: null,
       scanTimeoutMs: config.SCAN_TIMEOUT_MS,
       maxConcurrentScans: config.MAX_CONCURRENT_SCANS,
       maintenanceMode: false,

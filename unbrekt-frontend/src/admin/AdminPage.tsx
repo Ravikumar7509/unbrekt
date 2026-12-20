@@ -521,6 +521,10 @@ export default function AdminPage() {
         maxConcurrentScans: Math.min(50, Math.max(1, sysForm.maxConcurrentScans || 5)),
         maintenanceMode: sysForm.maintenanceMode,
         maintenanceMessage: sysForm.maintenanceMessage,
+        ...(sysForm.credentialDraft ? { credentials: sysForm.credentialDraft } : {}),
+        ...(sysForm.clearKeysDraft && sysForm.clearKeysDraft.length > 0
+          ? { clearKeys: sysForm.clearKeysDraft }
+          : {}),
         plans: sysForm.plans.map((tier) => ({
           ...tier,
           maxProjects: Math.max(1, tier.maxProjects || 1),
@@ -1778,6 +1782,32 @@ export default function AdminPage() {
                     setSysForm={setSysForm}
                     savingConfig={savingConfig}
                     onSave={handleSaveSystemConfig}
+                    onResetScope={async (scope) => {
+                      try {
+                        setSavingConfig(true);
+                        const res = await api<{
+                          success: boolean;
+                          config?: SystemConfigData;
+                        }>('/admin/system-config/reset', {
+                          method: 'POST',
+                          body: { scope }
+                        });
+                        if (res?.config) {
+                          setSysConfigData(res.config);
+                        }
+                        setSysDraft(null);
+                        showNotification(
+                          scope === 'all'
+                            ? 'All overrides cleared — now mirroring server .env.'
+                            : `${scope.toUpperCase()} reset to server .env defaults.`
+                        );
+                        await Promise.all([reloadSysConfig(), reloadMetrics(), refreshPublicConfig()]);
+                      } catch (err: any) {
+                        showError(err?.message || 'Failed to reset to .env defaults');
+                      } finally {
+                        setSavingConfig(false);
+                      }
+                    }}
                     defaultTestEmail={user?.email || ''}
                   />
                 ) : null

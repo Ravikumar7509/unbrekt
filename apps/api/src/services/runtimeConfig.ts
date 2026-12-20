@@ -1,4 +1,5 @@
 import { config, normalizeJwtDuration } from '../config.js';
+import { decryptToken } from '../lib/crypto.js';
 import {
   type EmailProviderMode,
   type IDynamicPlanTier,
@@ -7,8 +8,10 @@ import {
   getSystemConfig
 } from '../models/SystemConfig.js';
 
+export type ConfigSourceState = 'env' | 'admin' | 'fallback_env';
+
 export interface EffectiveRuntimeConfig {
-  // Payment & Billing (All keys/credentials sourced strictly from .env; .env && Admin gate)
+  // Payment & Billing (Admin override with automatic .env fallback)
   paymentsEnabled: boolean;
   paymentProvider: PaymentProviderType;
   trialEnabled: boolean;
@@ -23,13 +26,13 @@ export interface EffectiveRuntimeConfig {
   stripeSecretKey: string;
   stripeWebhookSecret: string;
 
-  // Cloudflare Turnstile (Keys from .env; .env && Admin gate)
+  // Cloudflare Turnstile (Admin override with automatic .env fallback)
   turnstileEnabled: boolean;
   turnstileSiteKey: string;
   turnstileSecretKey: string;
   turnstileSecondarySecretKey: string;
 
-  // Email Engine (API keys & headers from .env; .env mode gate)
+  // Email Engine (Admin override with automatic .env fallback)
   emailProvider: EmailProviderMode;
   resendApiKey: string;
   emailFrom: string;
@@ -39,7 +42,7 @@ export interface EffectiveRuntimeConfig {
   smtpUser: string;
   smtpPass: string;
 
-  // Public Auth & Brand (OAuth keys & brand copy from .env; .env && Admin gate)
+  // Public Auth & Brand
   enablePublicSignup: boolean;
   enableGoogleAuth: boolean;
   enableGithubAuth: boolean;
@@ -52,7 +55,7 @@ export interface EffectiveRuntimeConfig {
   jwtExpiresIn: string;
   adminJwtExpiresIn: string;
 
-  // Scanner & Governance (.env && Admin gate for scanner ON/OFF)
+  // Scanner & Governance
   scanEnabled: boolean;
   scanTimeoutMs: number;
   maxConcurrentScans: number;
@@ -80,21 +83,28 @@ export interface EnvReadinessStatus {
   trialEnvEnabled: boolean;
   paymentProviderEnv: PaymentProviderType;
   providersConfigured: Record<PaymentProviderType, boolean>;
+  effectiveProvidersConfigured: Record<PaymentProviderType, boolean>;
   razorpayKeyIdPreview: string | null;
   razorpayWebhookConfigured: boolean;
   stripeWebhookConfigured: boolean;
   turnstileEnvMode: 'auto' | 'true' | 'false';
+  turnstileEnvEnabled: boolean;
   turnstileEnvReady: boolean;
+  turnstileEffectiveReady: boolean;
   emailProviderEnv: EmailProviderMode;
   resendConfigured: boolean;
+  effectiveResendConfigured: boolean;
   smtpConfigured: boolean;
+  effectiveSmtpConfigured: boolean;
   emailFromEnv: string;
   emailReplyToEnv: string;
   publicSignupEnvEnabled: boolean;
   googleAuthEnvFlag: boolean;
   googleEnvReady: boolean;
+  googleEffectiveReady: boolean;
   githubAuthEnvFlag: boolean;
   githubEnvReady: boolean;
+  githubEffectiveReady: boolean;
   scanEnvEnabled: boolean;
   supportEmailEnv: string;
   appTaglineEnv: string;
@@ -113,11 +123,59 @@ export interface AdminRuntimeWarnings {
   scanner: string | null;
 }
 
+export interface AdminCredentialStatus {
+  turnstileSiteKey: string;
+  hasTurnstileSecretOverride: boolean;
+  turnstileSecretPreview: string;
+  hasTurnstileSecondaryOverride: boolean;
+  turnstileEffectiveSiteKey: string;
+
+  upiVpa: string;
+  upiPayeeName: string;
+  razorpayKeyId: string;
+  hasRazorpaySecretOverride: boolean;
+  razorpaySecretPreview: string;
+  hasRazorpayWebhookOverride: boolean;
+  razorpayWebhookPreview: string;
+  stripePublishableKey: string;
+  hasStripeSecretOverride: boolean;
+  stripeSecretPreview: string;
+  hasStripeWebhookOverride: boolean;
+  stripeWebhookPreview: string;
+
+  hasResendKeyOverride: boolean;
+  resendKeyPreview: string;
+  smtpUser: string;
+  hasSmtpPassOverride: boolean;
+  smtpPassPreview: string;
+  emailFrom: string;
+  emailReplyTo: string;
+
+  googleClientId: string;
+  hasGoogleSecretOverride: boolean;
+  githubClientId: string;
+  hasGithubSecretOverride: boolean;
+  supportEmail: string;
+  appTagline: string;
+}
+
+export interface AdminOverrideSources {
+  turnstile: ConfigSourceState;
+  payments: ConfigSourceState;
+  trial: ConfigSourceState;
+  email: ConfigSourceState;
+  publicSignup: ConfigSourceState;
+  googleAuth: ConfigSourceState;
+  githubAuth: ConfigSourceState;
+  scanner: ConfigSourceState;
+}
+
 export interface SanitizedAdminConfig {
   // Operational toggles & live effective states
   paymentsAdminEnabled: boolean;
   paymentsEnabled: boolean;
   paymentProvider: PaymentProviderType;
+  paymentProviderEffective: PaymentProviderType;
   trialAdminEnabled: boolean;
   trialEnabledEffective: boolean;
   trialDays: number;
@@ -149,6 +207,9 @@ export interface SanitizedAdminConfig {
   maintenanceMessage: string;
   plans: IDynamicPlanTier[];
 
+  credentials: AdminCredentialStatus;
+  sources: AdminOverrideSources;
+
   envStatus: EnvReadinessStatus;
   warnings: AdminRuntimeWarnings;
   bootstrapStatus: {
@@ -177,8 +238,33 @@ const VALID_EMAIL_MODES: ReadonlySet<string> = new Set([
   'disabled'
 ]);
 
-function evaluateRuntimeSnapshot(sys: ISystemConfig) {
-  // 1. All API keys, secrets, client IDs & sender addresses read strictly from .env
+function safeDecryptOverride(encrypted?: string | null): { value: string; failed: boolean } {
+  const trimmed = (encrypted || '').trim();
+  if (!trimmed) return { value: '', failed: false };
+  try {
+    return { value: decryptToken(trimmed).trim(), failed: false };
+  } catch {
+    return { value: '', failed: true };
+  }
+}
+
+function maskSecretValue(plain?: string | null, prefix = ''): string {
+  const clean = (plain || '').trim();
+  if (!clean) return '';
+  const suffix = clean.length >= 4 ? clean.slice(-4) : '';
+  return suffix ? `${prefix}••••${suffix}` : `${prefix}••••`;
+}
+
+function buildEnvBaselineConfig(plans: IDynamicPlanTier[]): {
+  envConfig: EffectiveRuntimeConfig;
+  providersConfiguredEnv: Record<PaymentProviderType, boolean>;
+  turnstileEnvReady: boolean;
+  turnstileEnvEnabled: boolean;
+  resendConfiguredEnv: boolean;
+  smtpConfiguredEnv: boolean;
+  googleEnvReady: boolean;
+  githubEnvReady: boolean;
+} {
   const upiVpa = (config.UPI_VPA || '').trim();
   const upiPayeeName = (config.UPI_PAYEE_NAME || 'Unbrekt').trim() || 'Unbrekt';
   const razorpayKeyId = (config.RAZORPAY_KEY_ID || '').trim();
@@ -188,45 +274,265 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
   const stripeSecretKey = (config.STRIPE_SECRET_KEY || '').trim();
   const stripeWebhookSecret = (config.STRIPE_WEBHOOK_SECRET || '').trim();
 
-  const turnstileSiteKey = (config.TURNSTILE_SITE_KEY || '').trim();
-  const turnstileSecretKey = (config.TURNSTILE_SECRET_KEY || '').trim();
-  const turnstileSecondarySecretKey = (config.TURNSTILE_SECONDARY_SECRET_KEY || '').trim();
-
-  const resendApiKey = (config.RESEND_API_KEY || '').trim();
-  const smtpUser = (config.SMTP_USER || '').trim();
-  const smtpPass = (config.SMTP_PASS || '').trim();
-
-  const googleClientId = (config.GOOGLE_CLIENT_ID || '').trim();
-  const googleClientSecret = (config.GOOGLE_CLIENT_SECRET || '').trim();
-  const githubClientId = (config.GITHUB_CLIENT_ID || '').trim();
-  const githubClientSecret = (config.GITHUB_CLIENT_SECRET || '').trim();
-
-  // 2. Payment operational gate: Master .env && Provider .env keys && Admin switch
-  const paymentProvider: PaymentProviderType =
-    sys.paymentProvider && VALID_PAYMENT_PROVIDERS.has(sys.paymentProvider)
-      ? sys.paymentProvider
-      : config.PAYMENT_PROVIDER;
-
-  const providersConfigured: Record<PaymentProviderType, boolean> = {
+  const providersConfiguredEnv: Record<PaymentProviderType, boolean> = {
     razorpay: Boolean(razorpayKeyId && razorpayKeySecret),
     stripe: Boolean(stripeSecretKey),
     upi_qr: Boolean(upiVpa),
     manual: true
   };
 
-  const paymentsAdminEnabled = sys.paymentsEnabled !== false;
-  const providerReadyInEnv = providersConfigured[paymentProvider];
-  const paymentsEnabled = config.PAYMENTS_ENABLED && providerReadyInEnv && paymentsAdminEnabled;
+  const paymentsEnabled =
+    config.PAYMENTS_ENABLED && Boolean(providersConfiguredEnv[config.PAYMENT_PROVIDER]);
+  const supportsRecurringEnv =
+    config.PAYMENT_PROVIDER === 'razorpay' || config.PAYMENT_PROVIDER === 'stripe';
+  const trialEnabled = paymentsEnabled && config.TRIAL_ENABLED && supportsRecurringEnv;
 
-  let paymentsWarning: string | null = null;
-  if (paymentsAdminEnabled && !config.PAYMENTS_ENABLED) {
-    paymentsWarning =
-      'Admin Checkout switch is ON, but PAYMENTS_ENABLED=false in server .env — online checkout remains OFF.';
-  } else if (paymentsAdminEnabled && config.PAYMENTS_ENABLED && !providerReadyInEnv) {
-    paymentsWarning = `Admin selected ${paymentProvider.toUpperCase()}, but its credentials are missing in server .env — checkout remains OFF.`;
+  const turnstileSiteKey = (config.TURNSTILE_SITE_KEY || '').trim();
+  const turnstileSecretKey = (config.TURNSTILE_SECRET_KEY || '').trim();
+  const turnstileSecondarySecretKey = (config.TURNSTILE_SECONDARY_SECRET_KEY || '').trim();
+  const turnstileEnvReady = Boolean(
+    turnstileSiteKey && (turnstileSecretKey || turnstileSecondarySecretKey)
+  );
+  const turnstileEnvEnabled = config.TURNSTILE_ENABLED !== 'false' && turnstileEnvReady;
+
+  const resendApiKey = (config.RESEND_API_KEY || '').trim();
+  const smtpUser = (config.SMTP_USER || '').trim();
+  const smtpPass = (config.SMTP_PASS || '').trim();
+  const resendConfiguredEnv = Boolean(resendApiKey);
+  const smtpConfiguredEnv = Boolean(smtpUser && smtpPass);
+
+  const googleClientId = (config.GOOGLE_CLIENT_ID || '').trim();
+  const googleClientSecret = (config.GOOGLE_CLIENT_SECRET || '').trim();
+  const githubClientId = (config.GITHUB_CLIENT_ID || '').trim();
+  const githubClientSecret = (config.GITHUB_CLIENT_SECRET || '').trim();
+
+  const googleEnvReady = config.ENABLE_GOOGLE_AUTH && Boolean(googleClientId && googleClientSecret);
+  const githubEnvReady = config.ENABLE_GITHUB_AUTH && Boolean(githubClientId && githubClientSecret);
+
+  const envConfig: EffectiveRuntimeConfig = {
+    paymentsEnabled,
+    paymentProvider: config.PAYMENT_PROVIDER,
+    trialEnabled,
+    trialDays: 7,
+    trialEligiblePlans: ['developer', 'team', 'pro'],
+    upiVpa,
+    upiPayeeName,
+    razorpayKeyId,
+    razorpayKeySecret,
+    razorpayWebhookSecret,
+    stripePublishableKey,
+    stripeSecretKey,
+    stripeWebhookSecret,
+
+    turnstileEnabled: turnstileEnvEnabled,
+    turnstileSiteKey,
+    turnstileSecretKey,
+    turnstileSecondarySecretKey,
+
+    emailProvider: config.EMAIL_PROVIDER,
+    resendApiKey,
+    emailFrom: config.EMAIL_FROM,
+    emailNoreplyFrom: config.EMAIL_NOREPLY_FROM,
+    emailSupportFrom: config.EMAIL_SUPPORT_FROM,
+    emailReplyTo: config.EMAIL_REPLY_TO,
+    smtpUser,
+    smtpPass,
+
+    enablePublicSignup: config.ENABLE_PUBLIC_SIGNUP,
+    enableGoogleAuth: googleEnvReady,
+    enableGithubAuth: githubEnvReady,
+    googleClientId,
+    googleClientSecret,
+    githubClientId,
+    githubClientSecret,
+    supportEmail: (config.SUPPORT_EMAIL || config.EMAIL_REPLY_TO).trim(),
+    appTagline: config.APP_TAGLINE.trim(),
+    jwtExpiresIn: config.JWT_EXPIRES_IN,
+    adminJwtExpiresIn: config.ADMIN_JWT_EXPIRES_IN,
+
+    scanEnabled: config.SCAN_ENABLED,
+    scanTimeoutMs: config.SCAN_TIMEOUT_MS,
+    maxConcurrentScans: config.MAX_CONCURRENT_SCANS,
+    maintenanceMode: false,
+    maintenanceMessage: 'Unbrekt is undergoing scheduled governance upgrades. Back online shortly.',
+    plans
+  };
+
+  return {
+    envConfig,
+    providersConfiguredEnv,
+    turnstileEnvReady,
+    turnstileEnvEnabled,
+    resendConfiguredEnv,
+    smtpConfiguredEnv,
+    googleEnvReady,
+    githubEnvReady
+  };
+}
+
+function evaluateRuntimeSnapshot(sys: ISystemConfig) {
+  const baseline = buildEnvBaselineConfig(sys.plans);
+  const {
+    envConfig,
+    providersConfiguredEnv,
+    turnstileEnvReady,
+    turnstileEnvEnabled,
+    resendConfiguredEnv,
+    smtpConfiguredEnv,
+    googleEnvReady,
+    githubEnvReady
+  } = baseline;
+
+  // --- Decrypt admin overrides safely (any failure triggers automatic fallback to .env) ---
+  const rzpSecretDec = safeDecryptOverride(sys.encryptedRazorpayKeySecret);
+  const rzpWebhookDec = safeDecryptOverride(sys.encryptedRazorpayWebhookSecret);
+  const stripeSecretDec = safeDecryptOverride(sys.encryptedStripeSecretKey);
+  const stripeWebhookDec = safeDecryptOverride(sys.encryptedStripeWebhookSecret);
+  const tsSecretDec = safeDecryptOverride(sys.encryptedTurnstileSecretKey);
+  const tsSecSecretDec = safeDecryptOverride(sys.encryptedTurnstileSecondarySecretKey);
+  const resendDec = safeDecryptOverride(sys.encryptedResendApiKey);
+  const smtpPassDec = safeDecryptOverride(sys.encryptedSmtpPass);
+  const googleSecretDec = safeDecryptOverride(sys.encryptedGoogleClientSecret);
+  const githubSecretDec = safeDecryptOverride(sys.encryptedGithubClientSecret);
+
+  // --- 1. Cloudflare Turnstile (Admin Override > .env fallback) ---
+  const adminTsSite = (sys.turnstileSiteKey || '').trim();
+  const adminTsSecret = tsSecretDec.value;
+  const adminTsSecSecret = tsSecSecretDec.value;
+
+  let turnstileSiteKey = adminTsSite || envConfig.turnstileSiteKey;
+  let turnstileSecretKey = adminTsSecret || envConfig.turnstileSecretKey;
+  let turnstileSecondarySecretKey = adminTsSecSecret || envConfig.turnstileSecondarySecretKey;
+  let turnstileEffectiveReady = Boolean(
+    turnstileSiteKey && (turnstileSecretKey || turnstileSecondarySecretKey)
+  );
+
+  const hasTsKeyOverride = Boolean(adminTsSite || adminTsSecret || adminTsSecSecret);
+  const hasTsToggleOverride = typeof sys.turnstileEnabled === 'boolean';
+  let turnstileSource: ConfigSourceState =
+    hasTsKeyOverride || hasTsToggleOverride ? 'admin' : 'env';
+  let turnstileWarning: string | null = null;
+
+  // Guard against broken partial admin Turnstile override when .env has valid Turnstile config
+  const partialAdminSiteWithoutSecret =
+    Boolean(adminTsSite) &&
+    !adminTsSecret &&
+    !adminTsSecSecret &&
+    Boolean(envConfig.turnstileSiteKey && adminTsSite !== envConfig.turnstileSiteKey);
+
+  if ((tsSecretDec.failed || partialAdminSiteWithoutSecret) && turnstileEnvReady) {
+    turnstileSiteKey = envConfig.turnstileSiteKey;
+    turnstileSecretKey = envConfig.turnstileSecretKey;
+    turnstileSecondarySecretKey = envConfig.turnstileSecondarySecretKey;
+    turnstileEffectiveReady = turnstileEnvReady;
+    turnstileSource = 'fallback_env';
+    turnstileWarning = tsSecretDec.failed
+      ? 'Admin Turnstile Secret Key could not be decrypted — fell back to .env Turnstile keys.'
+      : 'Admin Turnstile Site Key override had no matching Secret Key — fell back to .env Turnstile keys.';
   }
 
-  // 2B. 7-Day Free Trial + Auto-Pay operational gate
+  const turnstileAdminEnabled =
+    typeof sys.turnstileEnabled === 'boolean' ? sys.turnstileEnabled : turnstileEnvEnabled;
+
+  let turnstileEnabled = turnstileAdminEnabled && turnstileEffectiveReady;
+  if (turnstileAdminEnabled && !turnstileEffectiveReady) {
+    if (turnstileEnvEnabled && turnstileSource !== 'fallback_env') {
+      // Fallback to working .env Turnstile
+      turnstileSiteKey = envConfig.turnstileSiteKey;
+      turnstileSecretKey = envConfig.turnstileSecretKey;
+      turnstileSecondarySecretKey = envConfig.turnstileSecondarySecretKey;
+      turnstileEffectiveReady = turnstileEnvReady;
+      turnstileEnabled = true;
+      turnstileSource = 'fallback_env';
+      turnstileWarning =
+        'Admin Turnstile override keys were incomplete — fell back to working .env Turnstile configuration.';
+    } else if (!turnstileWarning) {
+      turnstileWarning =
+        'Turnstile is ON, but Site Key and Secret Key are not set yet. Enter your Cloudflare Turnstile keys below or in server .env.';
+    }
+  }
+
+  // --- 2. Payment Checkout & Gateways (Admin Override > .env fallback) ---
+  const adminUpiVpa = (sys.upiVpa || '').trim();
+  const adminUpiPayee = (sys.upiPayeeName || '').trim();
+  const adminRzpId = (sys.razorpayKeyId || '').trim();
+  const adminRzpSec = rzpSecretDec.value;
+  const adminRzpWebhook = rzpWebhookDec.value;
+  const adminStripePub = (sys.stripePublishableKey || '').trim();
+  const adminStripeSec = stripeSecretDec.value;
+  const adminStripeWebhook = stripeWebhookDec.value;
+
+  let upiVpa = adminUpiVpa || envConfig.upiVpa;
+  let upiPayeeName = adminUpiPayee || envConfig.upiPayeeName;
+  let razorpayKeyId = adminRzpId || envConfig.razorpayKeyId;
+  let razorpayKeySecret = adminRzpSec || envConfig.razorpayKeySecret;
+  let razorpayWebhookSecret = adminRzpWebhook || envConfig.razorpayWebhookSecret;
+  let stripePublishableKey = adminStripePub || envConfig.stripePublishableKey;
+  let stripeSecretKey = adminStripeSec || envConfig.stripeSecretKey;
+  let stripeWebhookSecret = adminStripeWebhook || envConfig.stripeWebhookSecret;
+
+  const effectiveProvidersConfigured: Record<PaymentProviderType, boolean> = {
+    razorpay: Boolean(razorpayKeyId && razorpayKeySecret),
+    stripe: Boolean(stripeSecretKey),
+    upi_qr: Boolean(upiVpa),
+    manual: true
+  };
+
+  const hasPaymentKeyOverride = Boolean(
+    adminUpiVpa ||
+      adminUpiPayee ||
+      adminRzpId ||
+      adminRzpSec ||
+      adminRzpWebhook ||
+      adminStripePub ||
+      adminStripeSec ||
+      adminStripeWebhook
+  );
+  const hasPaymentToggleOverride =
+    typeof sys.paymentsEnabled === 'boolean' || Boolean(sys.paymentProvider);
+
+  const chosenProvider: PaymentProviderType =
+    sys.paymentProvider && VALID_PAYMENT_PROVIDERS.has(sys.paymentProvider)
+      ? sys.paymentProvider
+      : envConfig.paymentProvider;
+
+  const paymentsAdminEnabled =
+    typeof sys.paymentsEnabled === 'boolean' ? sys.paymentsEnabled : envConfig.paymentsEnabled;
+
+  let paymentProviderEffective: PaymentProviderType = chosenProvider;
+  let paymentsEnabled = paymentsAdminEnabled && effectiveProvidersConfigured[chosenProvider];
+  let paymentsSource: ConfigSourceState =
+    hasPaymentKeyOverride || hasPaymentToggleOverride ? 'admin' : 'env';
+  let paymentsWarning: string | null = null;
+
+  if (rzpSecretDec.failed || stripeSecretDec.failed) {
+    razorpayKeyId = envConfig.razorpayKeyId;
+    razorpayKeySecret = envConfig.razorpayKeySecret;
+    stripeSecretKey = envConfig.stripeSecretKey;
+    effectiveProvidersConfigured.razorpay = providersConfiguredEnv.razorpay;
+    effectiveProvidersConfigured.stripe = providersConfiguredEnv.stripe;
+    paymentsWarning =
+      'One or more saved Admin payment secrets could not be decrypted — fell back to .env credentials.';
+    paymentsSource = 'fallback_env';
+  }
+
+  // Fallback to .env working payment config if Admin override is ON but lacks credentials while .env works
+  if (
+    paymentsAdminEnabled &&
+    !effectiveProvidersConfigured[chosenProvider] &&
+    envConfig.paymentsEnabled &&
+    providersConfiguredEnv[envConfig.paymentProvider] &&
+    chosenProvider !== envConfig.paymentProvider
+  ) {
+    paymentProviderEffective = envConfig.paymentProvider;
+    paymentsEnabled = true;
+    paymentsSource = 'fallback_env';
+    paymentsWarning = `Admin selected ${chosenProvider.toUpperCase()} without valid credentials — automatically fell back to .env (${envConfig.paymentProvider.toUpperCase()}).`;
+  } else if (paymentsAdminEnabled && !effectiveProvidersConfigured[chosenProvider] && !paymentsWarning) {
+    paymentsWarning = `Online checkout is ON with ${chosenProvider.toUpperCase()}, but credentials are missing. Add them below or in server .env.`;
+  }
+
+  // --- 2B. Free Trial + Auto-Pay ---
   const VALID_TRIAL_PLANS = new Set(['developer', 'team', 'pro']);
   const trialDays =
     typeof sys.trialDays === 'number' && Number.isFinite(sys.trialDays)
@@ -237,110 +543,142 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
         'developer' | 'team' | 'pro'
       >)
     : ['developer', 'team', 'pro'];
-  const trialAdminEnabled = sys.trialEnabled !== false;
-  const supportsRecurringMandate = paymentProvider === 'razorpay' || paymentProvider === 'stripe';
+  const trialAdminEnabled =
+    typeof sys.trialEnabled === 'boolean' ? sys.trialEnabled : config.TRIAL_ENABLED;
+  const trialSource: ConfigSourceState = typeof sys.trialEnabled === 'boolean' ? 'admin' : 'env';
+  const supportsRecurringMandate =
+    paymentProviderEffective === 'razorpay' || paymentProviderEffective === 'stripe';
   const trialEnabled =
-    config.TRIAL_ENABLED &&
     paymentsEnabled &&
     trialAdminEnabled &&
     supportsRecurringMandate &&
     trialEligiblePlans.length > 0;
 
   let trialWarning: string | null = null;
-  if (trialAdminEnabled && !config.TRIAL_ENABLED) {
-    trialWarning =
-      'Admin Free Trial switch is ON, but TRIAL_ENABLED=false in server .env — free trials remain OFF.';
-  } else if (trialAdminEnabled && !supportsRecurringMandate) {
-    trialWarning = `Free Trial requires Razorpay or Stripe auto-pay mandates — unavailable with ${paymentProvider.toUpperCase()}.`;
+  if (trialAdminEnabled && !supportsRecurringMandate) {
+    trialWarning = `Free Trial requires Razorpay or Stripe auto-pay mandates (current method: ${paymentProviderEffective.toUpperCase()}).`;
   } else if (trialAdminEnabled && !paymentsEnabled) {
-    trialWarning =
-      'Free Trial is ON, but online checkout is currently OFF — enable checkout to offer trials.';
+    trialWarning = 'Free Trial is ON, but online checkout is currently OFF.';
   }
 
-  // 3. Turnstile operational gate: Master .env && Keys in .env && Admin switch
-  const hasTurnstileKeys = Boolean(
-    turnstileSiteKey && (turnstileSecretKey || turnstileSecondarySecretKey)
+  // --- 3. Email Delivery (Admin Override > .env fallback) ---
+  const resendApiKey = resendDec.value || envConfig.resendApiKey;
+  const smtpUser = (sys.smtpUser || '').trim() || envConfig.smtpUser;
+  const smtpPass = smtpPassDec.value || envConfig.smtpPass;
+  const emailFrom = (sys.emailFrom || '').trim() || envConfig.emailFrom;
+  const emailNoreplyFrom = (sys.emailNoreplyFrom || '').trim() || envConfig.emailNoreplyFrom;
+  const emailSupportFrom = (sys.emailSupportFrom || '').trim() || envConfig.emailSupportFrom;
+  const emailReplyTo = (sys.emailReplyTo || '').trim() || envConfig.emailReplyTo;
+
+  const effectiveResendConfigured = Boolean(resendApiKey);
+  const effectiveSmtpConfigured = Boolean(smtpUser && smtpPass);
+
+  const hasEmailOverride = Boolean(
+    sys.emailProvider ||
+      resendDec.value ||
+      (sys.smtpUser || '').trim() ||
+      smtpPassDec.value ||
+      (sys.emailFrom || '').trim() ||
+      (sys.emailReplyTo || '').trim()
   );
-  const turnstileEnvReady = config.TURNSTILE_ENABLED !== 'false' && hasTurnstileKeys;
-  const turnstileAdminEnabled = sys.turnstileEnabled !== false;
-  const turnstileEnabled = turnstileEnvReady && turnstileAdminEnabled;
 
-  let turnstileWarning: string | null = null;
-  if (turnstileAdminEnabled && config.TURNSTILE_ENABLED === 'false') {
-    turnstileWarning =
-      'Admin Turnstile switch is ON, but TURNSTILE_ENABLED=false in server .env — Turnstile stays OFF.';
-  } else if (turnstileAdminEnabled && !hasTurnstileKeys) {
-    turnstileWarning =
-      'Turnstile keys (TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY) are missing in server .env — Turnstile stays OFF.';
-  }
-
-  // 4. Email delivery operational gate: Master .env not disabled && Admin provider choice
-  const resendConfigured = Boolean(resendApiKey);
-  const smtpConfigured = Boolean(smtpUser && smtpPass);
-  const emailProviderChoice: EmailProviderMode =
+  let emailProviderEffective: EmailProviderMode =
     sys.emailProvider && VALID_EMAIL_MODES.has(sys.emailProvider)
       ? sys.emailProvider
-      : config.EMAIL_PROVIDER;
-
-  const emailProviderEffective: EmailProviderMode =
-    config.EMAIL_PROVIDER === 'disabled' ? 'disabled' : emailProviderChoice;
-
+      : envConfig.emailProvider;
+  let emailSource: ConfigSourceState = hasEmailOverride ? 'admin' : 'env';
   let emailWarning: string | null = null;
-  if (config.EMAIL_PROVIDER === 'disabled' && emailProviderChoice !== 'disabled') {
+
+  if (resendDec.failed || smtpPassDec.failed) {
+    emailWarning = 'Saved Admin email credentials could not be decrypted — using .env credentials.';
+    emailSource = 'fallback_env';
+  } else if (
+    emailProviderEffective === 'resend_only' &&
+    !effectiveResendConfigured &&
+    smtpConfiguredEnv &&
+    envConfig.emailProvider !== 'disabled' &&
+    envConfig.emailProvider !== 'resend_only'
+  ) {
+    emailProviderEffective = envConfig.emailProvider;
+    emailSource = 'fallback_env';
     emailWarning =
-      'EMAIL_PROVIDER=disabled in server .env — email delivery remains disabled despite Admin mode.';
-  } else if (emailProviderEffective === 'resend_only' && !resendConfigured) {
-    emailWarning = 'RESEND_API_KEY is missing in server .env — Resend delivery cannot send.';
-  } else if (emailProviderEffective === 'smtp_only' && !smtpConfigured) {
-    emailWarning = 'SMTP_USER / SMTP_PASS are missing in server .env — SMTP delivery cannot send.';
-  } else if (emailProviderEffective === 'auto' && !resendConfigured && !smtpConfigured) {
+      'Resend Only was selected without a Resend API key — fell back to .env email routing (SMTP).';
+  } else if (
+    emailProviderEffective === 'smtp_only' &&
+    !effectiveSmtpConfigured &&
+    resendConfiguredEnv &&
+    envConfig.emailProvider !== 'disabled' &&
+    envConfig.emailProvider !== 'smtp_only'
+  ) {
+    emailProviderEffective = envConfig.emailProvider;
+    emailSource = 'fallback_env';
     emailWarning =
-      'Neither RESEND_API_KEY nor SMTP credentials are configured in server .env.';
+      'SMTP Only was selected without SMTP credentials — fell back to .env email routing (Resend).';
+  } else if (emailProviderEffective === 'resend_only' && !effectiveResendConfigured) {
+    emailWarning = 'Resend API Key is missing — add it below or in server .env.';
+  } else if (emailProviderEffective === 'smtp_only' && !effectiveSmtpConfigured) {
+    emailWarning = 'SMTP User / App Password are missing — add them below or in server .env.';
+  } else if (
+    emailProviderEffective === 'auto' &&
+    !effectiveResendConfigured &&
+    !effectiveSmtpConfigured
+  ) {
+    emailWarning = 'Neither Resend API key nor SMTP credentials are configured yet.';
   }
 
-  // 5. Auth operational gates: Master .env && OAuth keys && Admin switch
-  const enablePublicSignupAdmin = sys.enablePublicSignup !== false;
-  const enablePublicSignup = config.ENABLE_PUBLIC_SIGNUP && enablePublicSignupAdmin;
-  const publicSignupWarning =
-    enablePublicSignupAdmin && !config.ENABLE_PUBLIC_SIGNUP
-      ? 'Admin Signup switch is ON, but ENABLE_PUBLIC_SIGNUP=false in server .env — signups stay OFF.'
-      : null;
+  // --- 4. Auth & OAuth (Admin Override > .env fallback) ---
+  const googleClientId = (sys.googleClientId || '').trim() || envConfig.googleClientId;
+  const googleClientSecret = googleSecretDec.value || envConfig.googleClientSecret;
+  const githubClientId = (sys.githubClientId || '').trim() || envConfig.githubClientId;
+  const githubClientSecret = githubSecretDec.value || envConfig.githubClientSecret;
 
-  const googleEnvReady = config.ENABLE_GOOGLE_AUTH && Boolean(googleClientId && googleClientSecret);
-  const enableGoogleAuthAdmin = sys.enableGoogleAuth !== false;
-  const enableGoogleAuth = googleEnvReady && enableGoogleAuthAdmin;
+  const googleEffectiveReady = Boolean(googleClientId && googleClientSecret);
+  const githubEffectiveReady = Boolean(githubClientId && githubClientSecret);
+
+  const enablePublicSignupAdmin =
+    typeof sys.enablePublicSignup === 'boolean'
+      ? sys.enablePublicSignup
+      : envConfig.enablePublicSignup;
+  const enablePublicSignup = enablePublicSignupAdmin;
+  const publicSignupSource: ConfigSourceState =
+    typeof sys.enablePublicSignup === 'boolean' ? 'admin' : 'env';
+
+  const enableGoogleAuthAdmin =
+    typeof sys.enableGoogleAuth === 'boolean' ? sys.enableGoogleAuth : envConfig.enableGoogleAuth;
+  const enableGoogleAuth = enableGoogleAuthAdmin && googleEffectiveReady;
+  const googleAuthSource: ConfigSourceState =
+    typeof sys.enableGoogleAuth === 'boolean' || (sys.googleClientId || '').trim() || googleSecretDec.value
+      ? 'admin'
+      : 'env';
   let googleAuthWarning: string | null = null;
-  if (enableGoogleAuthAdmin && !config.ENABLE_GOOGLE_AUTH) {
+  if (enableGoogleAuthAdmin && !googleEffectiveReady) {
     googleAuthWarning =
-      'Admin Google OAuth switch is ON, but ENABLE_GOOGLE_AUTH=false in server .env — Google Sign-In stays OFF.';
-  } else if (enableGoogleAuthAdmin && (!googleClientId || !googleClientSecret)) {
-    googleAuthWarning =
-      'GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are missing in server .env — Google Sign-In stays OFF.';
+      'Google Sign-In is ON, but Google Client ID / Client Secret are missing in Admin & .env.';
   }
 
-  const githubEnvReady = config.ENABLE_GITHUB_AUTH && Boolean(githubClientId && githubClientSecret);
-  const enableGithubAuthAdmin = sys.enableGithubAuth !== false;
-  const enableGithubAuth = githubEnvReady && enableGithubAuthAdmin;
+  const enableGithubAuthAdmin =
+    typeof sys.enableGithubAuth === 'boolean' ? sys.enableGithubAuth : envConfig.enableGithubAuth;
+  const enableGithubAuth = enableGithubAuthAdmin && githubEffectiveReady;
+  const githubAuthSource: ConfigSourceState =
+    typeof sys.enableGithubAuth === 'boolean' || (sys.githubClientId || '').trim() || githubSecretDec.value
+      ? 'admin'
+      : 'env';
   let githubAuthWarning: string | null = null;
-  if (enableGithubAuthAdmin && !config.ENABLE_GITHUB_AUTH) {
+  if (enableGithubAuthAdmin && !githubEffectiveReady) {
     githubAuthWarning =
-      'Admin GitHub OAuth switch is ON, but ENABLE_GITHUB_AUTH=false in server .env — GitHub Sign-In stays OFF.';
-  } else if (enableGithubAuthAdmin && (!githubClientId || !githubClientSecret)) {
-    githubAuthWarning =
-      'GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET are missing in server .env — GitHub Sign-In stays OFF.';
+      'GitHub Sign-In is ON, but GitHub Client ID / Client Secret are missing in Admin & .env.';
   }
 
-  // 6. Scanner operational gate: Master .env SCAN_ENABLED && Admin switch
-  const scanAdminEnabled = sys.scanEnabled !== false;
-  const scanEnabled = config.SCAN_ENABLED && scanAdminEnabled;
-  const scannerWarning =
-    scanAdminEnabled && !config.SCAN_ENABLED
-      ? 'Admin Scanner switch is ON, but SCAN_ENABLED=false in server .env — background scans remain OFF.'
-      : null;
+  // --- 5. Scanner ---
+  const scanAdminEnabled =
+    typeof sys.scanEnabled === 'boolean' ? sys.scanEnabled : envConfig.scanEnabled;
+  const scanEnabled = scanAdminEnabled;
+  const scannerSource: ConfigSourceState =
+    typeof sys.scanEnabled === 'boolean' ? 'admin' : 'env';
 
   const effective: EffectiveRuntimeConfig = {
     paymentsEnabled,
-    paymentProvider,
+    paymentProvider: paymentProviderEffective,
     trialEnabled,
     trialDays,
     trialEligiblePlans,
@@ -360,10 +698,10 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
 
     emailProvider: emailProviderEffective,
     resendApiKey,
-    emailFrom: config.EMAIL_FROM,
-    emailNoreplyFrom: config.EMAIL_NOREPLY_FROM,
-    emailSupportFrom: config.EMAIL_SUPPORT_FROM,
-    emailReplyTo: config.EMAIL_REPLY_TO,
+    emailFrom,
+    emailNoreplyFrom,
+    emailSupportFrom,
+    emailReplyTo,
     smtpUser,
     smtpPass,
 
@@ -374,8 +712,8 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
     googleClientSecret,
     githubClientId,
     githubClientSecret,
-    supportEmail: (config.SUPPORT_EMAIL || config.EMAIL_REPLY_TO).trim(),
-    appTagline: config.APP_TAGLINE.trim(),
+    supportEmail: (sys.supportEmail || '').trim() || envConfig.supportEmail,
+    appTagline: (sys.appTagline || '').trim() || envConfig.appTagline,
     jwtExpiresIn: normalizeJwtDuration(sys.jwtExpiresIn) || config.JWT_EXPIRES_IN,
     adminJwtExpiresIn: normalizeJwtDuration(sys.adminJwtExpiresIn) || config.ADMIN_JWT_EXPIRES_IN,
 
@@ -391,27 +729,70 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
     paymentsEnvEnabled: config.PAYMENTS_ENABLED,
     trialEnvEnabled: config.TRIAL_ENABLED,
     paymentProviderEnv: config.PAYMENT_PROVIDER,
-    providersConfigured,
+    providersConfigured: providersConfiguredEnv,
+    effectiveProvidersConfigured,
     razorpayKeyIdPreview: razorpayKeyId ? `${razorpayKeyId.slice(0, 12)}…` : null,
     razorpayWebhookConfigured: Boolean(razorpayWebhookSecret),
     stripeWebhookConfigured: Boolean(stripeWebhookSecret),
     turnstileEnvMode: config.TURNSTILE_ENABLED,
+    turnstileEnvEnabled,
     turnstileEnvReady,
+    turnstileEffectiveReady,
     emailProviderEnv: config.EMAIL_PROVIDER,
-    resendConfigured,
-    smtpConfigured,
+    resendConfigured: resendConfiguredEnv,
+    effectiveResendConfigured,
+    smtpConfigured: smtpConfiguredEnv,
+    effectiveSmtpConfigured,
     emailFromEnv: config.EMAIL_FROM,
     emailReplyToEnv: config.EMAIL_REPLY_TO,
     publicSignupEnvEnabled: config.ENABLE_PUBLIC_SIGNUP,
     googleAuthEnvFlag: config.ENABLE_GOOGLE_AUTH,
     googleEnvReady,
+    googleEffectiveReady,
     githubAuthEnvFlag: config.ENABLE_GITHUB_AUTH,
     githubEnvReady,
+    githubEffectiveReady,
     scanEnvEnabled: config.SCAN_ENABLED,
-    supportEmailEnv: effective.supportEmail,
-    appTaglineEnv: effective.appTagline,
+    supportEmailEnv: envConfig.supportEmail,
+    appTaglineEnv: envConfig.appTagline,
     jwtExpiresInEnv: config.JWT_EXPIRES_IN,
     adminJwtExpiresInEnv: config.ADMIN_JWT_EXPIRES_IN
+  };
+
+  const credentials: AdminCredentialStatus = {
+    turnstileSiteKey: adminTsSite,
+    hasTurnstileSecretOverride: Boolean(adminTsSecret),
+    turnstileSecretPreview: maskSecretValue(adminTsSecret),
+    hasTurnstileSecondaryOverride: Boolean(adminTsSecSecret),
+    turnstileEffectiveSiteKey: turnstileSiteKey,
+
+    upiVpa: adminUpiVpa,
+    upiPayeeName: adminUpiPayee,
+    razorpayKeyId: adminRzpId,
+    hasRazorpaySecretOverride: Boolean(adminRzpSec),
+    razorpaySecretPreview: maskSecretValue(adminRzpSec),
+    hasRazorpayWebhookOverride: Boolean(adminRzpWebhook),
+    razorpayWebhookPreview: maskSecretValue(adminRzpWebhook),
+    stripePublishableKey: adminStripePub,
+    hasStripeSecretOverride: Boolean(adminStripeSec),
+    stripeSecretPreview: maskSecretValue(adminStripeSec),
+    hasStripeWebhookOverride: Boolean(adminStripeWebhook),
+    stripeWebhookPreview: maskSecretValue(adminStripeWebhook),
+
+    hasResendKeyOverride: Boolean(resendDec.value),
+    resendKeyPreview: maskSecretValue(resendDec.value, 're_'),
+    smtpUser: (sys.smtpUser || '').trim(),
+    hasSmtpPassOverride: Boolean(smtpPassDec.value),
+    smtpPassPreview: maskSecretValue(smtpPassDec.value),
+    emailFrom: (sys.emailFrom || '').trim(),
+    emailReplyTo: (sys.emailReplyTo || '').trim(),
+
+    googleClientId: (sys.googleClientId || '').trim(),
+    hasGoogleSecretOverride: Boolean(googleSecretDec.value),
+    githubClientId: (sys.githubClientId || '').trim(),
+    hasGithubSecretOverride: Boolean(githubSecretDec.value),
+    supportEmail: (sys.supportEmail || '').trim(),
+    appTagline: (sys.appTagline || '').trim()
   };
 
   const warnings: AdminRuntimeWarnings = {
@@ -419,23 +800,39 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
     trial: trialWarning,
     turnstile: turnstileWarning,
     email: emailWarning,
-    publicSignup: publicSignupWarning,
+    publicSignup: null,
     googleAuth: googleAuthWarning,
     githubAuth: githubAuthWarning,
-    scanner: scannerWarning
+    scanner: null
+  };
+
+  const sources: AdminOverrideSources = {
+    turnstile: turnstileSource,
+    payments: paymentsSource,
+    trial: trialSource,
+    email: emailSource,
+    publicSignup: publicSignupSource,
+    googleAuth: googleAuthSource,
+    githubAuth: githubAuthSource,
+    scanner: scannerSource
   };
 
   return {
     effective,
+    envFallback: envConfig,
     envStatus,
+    credentials,
+    sources,
     warnings,
     adminToggles: {
       paymentsAdminEnabled,
+      paymentProviderChoice: chosenProvider,
+      paymentProviderEffective,
       trialAdminEnabled,
       trialDays,
       trialEligiblePlans,
       turnstileAdminEnabled,
-      emailProviderChoice,
+      emailProviderChoice: emailProviderEffective,
       enablePublicSignupAdmin,
       enableGoogleAuthAdmin,
       enableGithubAuthAdmin,
@@ -444,12 +841,27 @@ function evaluateRuntimeSnapshot(sys: ISystemConfig) {
   };
 }
 
-/** Resolves full live runtime configuration strictly honoring .env as master over Admin operational toggles. */
+/** Resolves live runtime config: Admin overrides when explicitly configured, defaulting and falling back cleanly to .env. */
 export async function getEffectiveRuntimeConfig(
   forceRefresh = false
 ): Promise<EffectiveRuntimeConfig> {
   const sys = await getSystemConfig(forceRefresh);
   return evaluateRuntimeSnapshot(sys).effective;
+}
+
+/** Resolves both active config and pure .env fallback snapshot for automatic runtime failover on errors. */
+export async function getEffectiveRuntimeWithFallback(forceRefresh = false): Promise<{
+  effective: EffectiveRuntimeConfig;
+  envFallback: EffectiveRuntimeConfig;
+  sources: AdminOverrideSources;
+}> {
+  const sys = await getSystemConfig(forceRefresh);
+  const snap = evaluateRuntimeSnapshot(sys);
+  return {
+    effective: snap.effective,
+    envFallback: snap.envFallback,
+    sources: snap.sources
+  };
 }
 
 /** Returns public-safe non-secret config for login, signup, password reset, and contact forms. */
@@ -472,12 +884,13 @@ export async function getPublicRuntimeConfig(
   };
 }
 
-/** Returns sanitized Super-Admin operational controls, .env readiness status, and active warnings. */
+/** Returns sanitized Super-Admin controls, override statuses, .env defaults, and active warnings. */
 export async function getSanitizedAdminConfig(
   forceRefresh = false
 ): Promise<SanitizedAdminConfig> {
   const sys = await getSystemConfig(forceRefresh);
-  const { effective, envStatus, warnings, adminToggles } = evaluateRuntimeSnapshot(sys);
+  const { effective, envStatus, credentials, sources, warnings, adminToggles } =
+    evaluateRuntimeSnapshot(sys);
 
   const superAdminCount = config.SUPERADMIN_EMAILS.split(',')
     .map((s) => s.trim())
@@ -486,7 +899,8 @@ export async function getSanitizedAdminConfig(
   return {
     paymentsAdminEnabled: adminToggles.paymentsAdminEnabled,
     paymentsEnabled: effective.paymentsEnabled,
-    paymentProvider: effective.paymentProvider,
+    paymentProvider: adminToggles.paymentProviderChoice,
+    paymentProviderEffective: effective.paymentProvider,
     trialAdminEnabled: adminToggles.trialAdminEnabled,
     trialEnabledEffective: effective.trialEnabled,
     trialDays: adminToggles.trialDays,
@@ -518,6 +932,8 @@ export async function getSanitizedAdminConfig(
     maintenanceMessage: sys.maintenanceMessage,
     plans: sys.plans,
 
+    credentials,
+    sources,
     envStatus,
     warnings,
     bootstrapStatus: {
